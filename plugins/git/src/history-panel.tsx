@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
+import { useT, type GitCommit, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { cn } from "cn"
+import { CloudIcon, CopyIcon, FolderIcon, GitBranchIcon, SearchIcon, TagIcon, XIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { shortOid } from "./format.ts"
+import { GraphCell } from "./graph-cell.tsx"
+import { createBranchFilter } from "./branch-filter.tsx"
+import type { DiffStore } from "./diff-store.ts"
+import type { RefMenus } from "./ref-menus.ts"
+import type { History } from "./history.ts"
+import { useObservable } from "./observable.ts"
+import type { Badge } from "./refs.ts"
+import { REPO_PAGE, type Repos } from "./repos.ts"
+import { useVisibleRange } from "./virtual.ts"
+
+/** Высота строки истории, px. */
+const ROW = 28
+/** Шире стольких дорожек граф обрезается — сообщение коммита важнее. */
+const MAX_LANES = 16
+const OVERSCAN = 15
+
+export function createHistoryPanel(ctx: PluginContext, repos: Repos, history: History, diff: DiffStore, DiffView: React.ComponentType<{ className?: string }>, menus: RefMenus) {
+  const BranchFilter = createBranchFilter(ctx, history)
+  const t = (key: string) => () => ctx.i18n.t(key)
+
+  function menuFor(c: GitCommit): MenuItem[] {
+    return [
+      ...(history.path ? menus.commitItems(history.path, c.oid) : []),
+      { label: t("menu.copyHash"), icon: CopyIcon, onSelect: () => void repos.copy(c.oid, "copiedHash") },
+      { label: t("menu.copySubject"), icon: CopyIcon, onSelect: () => void repos.copy(c.subject, "copiedText") },
+    ]
+  }
+
+  /** Меню метки ветки, удалённой ветки или тега — вместо меню коммита. */
+  function badgeMenu(e: MouseEvent, b: Badge) {
+    const path = history.path
+    if (!path) return
+    const items =
+      b.kind === "branch" ? menus.branchMenu(path, b.name) : b.kind === "remote" ? menus.remoteMenu(path, b.name) : b.kind === "tag" ? menus.tagMenu(path, b.name) : null
+    if (!items) return
+    e.preventDefault()
+    e.stopPropagation()
+    ctx.ui.contextMenu(e, items)
+  }
+
+  /** `index` — место метки в строке: дальние ужимаются первыми, первая (текущая ветка) — последней. */
+  function BadgeView({ badge, index }: { badge: Badge; index: number }) {
+    const tr = useT(ctx)
+    // Меток много — метка ужимается с многоточием в имени (не меньше значка), а не обрезается посередине.
+    const base = "inline-flex h-5 max-w-48 min-w-8 items-center gap-1 rounded-md border px-1.5 text-xs font-medium"
+    const style = { flexShrink: 10 ** Math.min(index, 6) }
+    switch (badge.kind) {
+      case "branch":
+        return (
+          <span
+            className={cn(base, badge.current ? "border-primary bg-primary text-primary-foreground" : "bg-background")} style={style}
+            title={badge.remotes.length ? tr("badge.branchRemotes", { name: badge.name, remotes: badge.remotes.join(", ") }) : badge.name}
+            data-git-badge="branch"
+            data-name={badge.name}
+            data-current={badge.current || undefined}
+          >
+            <GitBranchIcon className="size-3 shrink-0" />
+            <span className="truncate">{badge.name}</span>
+            {badge.remotes.length > 0 && <CloudIcon className="size-3 shrink-0 opacity-70" />}
+          </span>
+        )
+      case "remote":
+        return (
+          <span className={cn(base, "border-dashed text-muted-foreground")} style={style} title={badge.name} data-git-badge="remote" data-name={badge.name}>
+            <CloudIcon className="size-3 shrink-0" />
+            <span className="truncate">{badge.name}</span>
+          </span>
+        )
+      case "tag":
+        return (
+          <span
+            className={cn(base, "git-badge-tag")} style={style}
+            title={badge.message ? `${badge.name}: ${badge.message}` : badge.name}
+            data-git-badge="tag"
+            data-name={badge.name}
+          >
+            <TagIcon className="size-3 shrink-0" />
+            <span className="truncate">{badge.name}</span>
+          </span>
+        )
+      case "worktree":
+        return (
+          <span
+            className={cn(base, "git-badge-worktree")} style={style}
+            title={tr("badge.worktree", { path: badge.path })}
+            data-git-badge="worktree"
+            data-name={badge.name}
+          >
+            <FolderIcon className="size-3 shrink-0" />
+            <span className="truncate">{badge.name}</span>
+          </span>
+        )
+      case "head":
+        return (
+          <span className={cn(base, "border-primary text-primary")} style={style} title={tr("detached")} data-git-badge="head">
+            HEAD
+          </span>
+        )
+    }
+  }
+
+  function Toolbar() {
+    const tr = useT(ctx)
+    const [text, setText] = useState(history.search)
+    // Поиск — после паузы в наборе, чтобы не запускать git на каждую букву.
+    useEffect(() => {
+      if (text === history.search) return
+      const timer = setTimeout(() => history.setSearch(text), 300)
+      return () => clearTimeout(timer)
+    }, [text])
+    return (
+      <div className="sticky top-(--app-header) z-10 -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2">
+        <BranchFilter />
+        <div className="relative min-w-40 flex-1">
+          <SearchIcon className="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" />
+          <Input
+            value={text}
+            placeholder={tr("search.placeholder")}
+            aria-label={tr("search.placeholder")}
+            className="pr-8 pl-8"
+            data-git-search
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setText("")
+            }}
+          />
+          {text && (
+            <Button variant="ghost" size="icon-xs" className="absolute top-1 right-1" aria-label={tr("search.clear")} onClick={() => setText("")}>
+              <XIcon />
+            </Button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return function HistoryPanel() {
+    const tr = useT(ctx)
+    useObservable(history)
+    useObservable(diff)
+    const list = useRef<HTMLDivElement>(null)
+    const target = diff.target
+    // Diff файла выбранного коммита — вместо списка (список не размонтируется: прокрутка сохраняется).
+    const diffOpen = target?.kind === "commit" && target.path === history.path && target.oid === history.selected
+    useEffect(() => {
+      if (target?.kind === "commit" && !diffOpen) diff.close()
+    }, [target, diffOpen])
+    const { commits, layout } = history
+    const [start, end] = useVisibleRange(list, commits.length, ROW, OVERSCAN)
+    // Клик по ветке слева: прокрутить к выбранному коммиту (строка может быть ещё не отрисована).
+    const revealed = history.revealed
+    useEffect(() => {
+      if (!revealed || !list.current) return
+      const i = commits.findIndex((c) => c.oid === history.selected)
+      if (i < 0) return
+      const top = list.current.getBoundingClientRect().top + i * ROW
+      if (top < 0 || top + ROW > window.innerHeight) list.current.scrollIntoView({ block: "start" })
+      requestAnimationFrame(() =>
+        list.current?.querySelector(`[data-git-commit="${commits[i].oid}"]`)?.scrollIntoView({ block: "nearest" }),
+      )
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- только по новому `revealed`
+    }, [revealed])
+    const headOid = repos.current?.tree.info?.head.oid ?? null
+    const lanes = useMemo(
+      () => Math.min(MAX_LANES, layout ? Math.max(1, ...layout.rows.slice(start, end).map((r) => r.width)) : 0),
+      [layout, start, end],
+    )
+    const lang = ctx.i18n.language
+    const date = useMemo(() => new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }), [lang])
+
+    // Дошли до конца загруженного — следующая порция.
+    useEffect(() => {
+      if (end >= commits.length - 20) void history.loadMore()
+    }, [end, commits.length])
+
+    const selectAt = (i: number) => {
+      const c = commits[Math.max(0, Math.min(commits.length - 1, i))]
+      if (!c) return
+      void history.select(c.oid)
+      ctx.pages.open(REPO_PAGE) // правая панель «Коммит» появляется только с выбранным коммитом
+      requestAnimationFrame(() =>
+        list.current?.querySelector(`[data-git-commit="${c.oid}"]`)?.scrollIntoView({ block: "nearest" }),
+      )
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const i = commits.findIndex((c) => c.oid === history.selected)
+      const page = Math.max(1, Math.floor(window.innerHeight / ROW) - 4)
+      const to: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: commits.length - 1, PageDown: i + page, PageUp: i - page }
+      if (!(e.key in to)) return
+      e.preventDefault()
+      selectAt(e.key === "ArrowDown" && i === -1 ? 0 : to[e.key])
+    }
+
+    return (
+      <>
+        {diffOpen && <DiffView />}
+        <section
+          className="flex min-w-0 flex-col"
+          style={diffOpen ? { display: "none" } : undefined}
+          data-testid="git-history"
+          data-count={commits.length}
+          data-loading={history.loading || undefined}
+          data-graph={layout ? "on" : "off"}
+        >
+          <Toolbar />
+          {history.error && (
+            <div className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">{history.error}</div>
+          )}
+          {!history.loading && !history.error && commits.length === 0 && (
+            <p className="py-2 text-sm text-muted-foreground" data-testid="git-history-empty">
+              {history.searching ? tr("history.notFound") : tr("history.empty")}
+            </p>
+          )}
+          <div
+            ref={list}
+            tabIndex={0}
+            role="listbox"
+            aria-label={tr("tab.history")}
+            className="relative w-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ height: commits.length * ROW }}
+            onKeyDown={onKeyDown}
+          >
+            {commits.slice(start, end).map((c, k) => {
+              const i = start + k
+              const row = layout?.rows[i]
+              const selected = c.oid === history.selected
+              return (
+                <div
+                  key={c.oid}
+                  role="option"
+                  aria-selected={selected}
+                  className={cn(
+                    "absolute right-0 left-0 flex cursor-default items-center gap-3 rounded-md pr-2 text-sm",
+                    selected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
+                    !layout && "pl-2",
+                  )}
+                  style={{ top: i * ROW, height: ROW, scrollMarginTop: 112, scrollMarginBottom: 8 }}
+                  data-git-commit={c.oid}
+                  onClick={() => selectAt(i)}
+                  // Двойной клик — подробности коммита в правой панели (развернуть, если свёрнута).
+                  onDoubleClick={() => {
+                    selectAt(i)
+                    ctx.sidebar.reveal("commit")
+                  }}
+                  onContextMenu={(e: MouseEvent) => {
+                    e.preventDefault()
+                    ctx.ui.contextMenu(e, menuFor(c))
+                  }}
+                >
+                  {row && <GraphCell row={row} lanes={lanes} height={ROW} head={c.oid === headOid} />}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    {/* Меток много — они ужимаются (имена с многоточием), тема коммита остаётся видна. */}
+                    {history.badges.has(c.oid) && (
+                      <span className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
+                        {history.badges.get(c.oid)!.map((b, n) => (
+                          <span key={n} className="contents" onContextMenu={(e: MouseEvent) => badgeMenu(e, b)}>
+                            <BadgeView badge={b} index={n} />
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    <span className="min-w-24 flex-1 basis-24 truncate" title={c.subject}>
+                      {c.subject}
+                    </span>
+                  </div>
+                  <span className="w-36 shrink-0 truncate text-xs text-muted-foreground max-lg:hidden" title={c.authorEmail}>
+                    {c.author}
+                  </span>
+                  <span className="w-36 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums">
+                    {date.format(new Date(c.authorTime * 1000))}
+                  </span>
+                  <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">{shortOid(c.oid)}</span>
+                </div>
+              )
+            })}
+          </div>
+          {history.loading && <p className="py-2 text-sm text-muted-foreground">{tr("loading")}</p>}
+        </section>
+      </>
+    )
+  }
+}

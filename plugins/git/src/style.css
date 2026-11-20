@@ -1,0 +1,107 @@
+/* Только утилиты Tailwind, без preflight: базовые стили задаёт приложение. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
+@import "@nakama/plugin-api/theme.css";
+
+@source "./";
+
+/* Цвета букв состояния файлов (src/changes.ts → toneOf) для светлой и тёмной темы. */
+:root {
+  --git-added: oklch(0.52 0.14 150);
+  --git-modified: oklch(0.58 0.14 70);
+  --git-deleted: oklch(0.55 0.2 25);
+  --git-renamed: oklch(0.52 0.15 255);
+  --git-conflict: oklch(0.55 0.22 15);
+}
+.dark {
+  --git-added: oklch(0.75 0.15 150);
+  --git-modified: oklch(0.8 0.14 80);
+  --git-deleted: oklch(0.72 0.17 25);
+  --git-renamed: oklch(0.74 0.12 255);
+  --git-conflict: oklch(0.72 0.19 15);
+}
+.git-tone-added { color: var(--git-added); }
+.git-tone-modified { color: var(--git-modified); }
+.git-tone-deleted { color: var(--git-deleted); }
+.git-tone-renamed { color: var(--git-renamed); }
+.git-tone-conflict { color: var(--git-conflict); }
+
+/* Цвета дорожек графа истории (src/history-panel.tsx) и меток тегов/worktree. */
+:root {
+  --git-lane-0: oklch(0.55 0.17 255);
+  --git-lane-1: oklch(0.58 0.17 30);
+  --git-lane-2: oklch(0.55 0.15 150);
+  --git-lane-3: oklch(0.55 0.2 310);
+  --git-lane-4: oklch(0.62 0.15 70);
+  --git-lane-5: oklch(0.55 0.12 200);
+  --git-lane-6: oklch(0.55 0.2 0);
+  --git-lane-7: oklch(0.5 0.1 100);
+  --git-tag: oklch(0.55 0.13 70);
+  --git-worktree: oklch(0.5 0.14 200);
+}
+.dark {
+  --git-lane-0: oklch(0.72 0.14 255);
+  --git-lane-1: oklch(0.74 0.15 30);
+  --git-lane-2: oklch(0.74 0.15 150);
+  --git-lane-3: oklch(0.72 0.16 310);
+  --git-lane-4: oklch(0.8 0.14 80);
+  --git-lane-5: oklch(0.75 0.11 200);
+  --git-lane-6: oklch(0.72 0.17 0);
+  --git-lane-7: oklch(0.75 0.1 100);
+  --git-tag: oklch(0.8 0.13 80);
+  --git-worktree: oklch(0.76 0.12 200);
+}
+.git-badge-tag { color: var(--git-tag); border-color: color-mix(in oklch, var(--git-tag), transparent 50%); }
+.git-badge-worktree { color: var(--git-worktree); border-color: color-mix(in oklch, var(--git-worktree), transparent 50%); }
+
+/* Просмотр diff (src/diff-view.tsx): фон строк, изменённая часть строки, токены подсветки. */
+:root {
+  --git-diff-add-bg: oklch(0.6 0.15 150 / 0.14);
+  --git-diff-del-bg: oklch(0.6 0.19 25 / 0.13);
+  --git-diff-add-mark: oklch(0.6 0.15 150 / 0.32);
+  --git-diff-del-mark: oklch(0.6 0.19 25 / 0.3);
+  --git-diff-empty-bg: color-mix(in oklch, var(--muted), transparent 40%);
+  --git-diff-current: oklch(0.6 0.15 255);
+  --git-tok-keyword: oklch(0.5 0.2 300);
+  --git-tok-string: oklch(0.5 0.13 150);
+  --git-tok-number: oklch(0.55 0.15 50);
+  --git-tok-type: oklch(0.5 0.12 200);
+  --git-tok-function: oklch(0.5 0.15 260);
+  --git-tok-link: oklch(0.5 0.17 255);
+}
+.dark {
+  --git-diff-add-bg: oklch(0.65 0.15 150 / 0.16);
+  --git-diff-del-bg: oklch(0.65 0.17 25 / 0.16);
+  --git-diff-add-mark: oklch(0.65 0.15 150 / 0.36);
+  --git-diff-del-mark: oklch(0.65 0.17 25 / 0.36);
+  --git-diff-current: oklch(0.72 0.14 255);
+  --git-tok-keyword: oklch(0.75 0.15 300);
+  --git-tok-string: oklch(0.78 0.13 150);
+  --git-tok-number: oklch(0.8 0.13 60);
+  --git-tok-type: oklch(0.78 0.1 200);
+  --git-tok-function: oklch(0.78 0.12 260);
+  --git-tok-link: oklch(0.75 0.13 255);
+}
+.git-diff-add { background: var(--git-diff-add-bg); }
+.git-diff-del { background: var(--git-diff-del-bg); }
+.git-diff-add-mark { background: var(--git-diff-add-mark); border-radius: 2px; }
+.git-diff-del-mark { background: var(--git-diff-del-mark); border-radius: 2px; }
+.git-diff-empty { background: var(--git-diff-empty-bg); }
+.git-diff-current { box-shadow: inset 3px 0 0 var(--git-diff-current); }
+/* Выбранные строки (частичное индексирование): рамка слева и затемнённый номер. */
+.git-diff-selected { box-shadow: inset 3px 0 0 var(--primary); }
+.git-diff-picked { background: color-mix(in oklch, var(--primary) 18%, transparent); font-weight: 600; }
+.git-tok-keyword { color: var(--git-tok-keyword); }
+.git-tok-string { color: var(--git-tok-string); }
+.git-tok-number { color: var(--git-tok-number); }
+.git-tok-comment { color: var(--muted-foreground); font-style: italic; }
+.git-tok-type { color: var(--git-tok-type); }
+.git-tok-function { color: var(--git-tok-function); }
+.git-tok-strong { font-weight: 700; }
+.git-tok-em { font-style: italic; }
+.git-tok-link { color: var(--git-tok-link); }
+
+/* Поиск в diff (Ctrl+F): совпадения и текущее совпадение. */
+.git-find-mark { background: color-mix(in oklch, oklch(0.83 0.16 85) 45%, transparent); border-radius: 2px; }
+.git-find-current { background: color-mix(in oklch, oklch(0.75 0.18 55) 75%, transparent); outline: 1px solid oklch(0.65 0.19 50); }

@@ -1,0 +1,596 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { findInText, useFind, useT, type FindState, type PluginContext } from "@nakama/plugin-api"
+import { FindBar } from "@nakama/plugin-api/ui"
+import { cn } from "cn"
+import { ArrowLeftIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { dirName, fileName } from "./changes.ts"
+import { changedRange, countLines, pairedLines, splitRows, type DiffLine, type FileDiff, type Hunk } from "./diff.ts"
+import type { DiffStore } from "./diff-store.ts"
+import { highlightLines, languageFor, markRange, type Token } from "./highlight.ts"
+import { useObservable } from "./observable.ts"
+import { buildPatch } from "./patch.ts"
+import type { Repos } from "./repos.ts"
+import type { Sequence } from "./sequence.ts"
+import { useVisibleRange } from "./virtual.ts"
+
+/** Высота строки diff, px. */
+const ROW = 20
+/** Сверху остаётся место под закреплённую шапку diff при переходе к изменению. */
+const HEADER_SPACE = 96
+
+type Row =
+  | { type: "hunk"; hunk: Hunk }
+  | { type: "line"; line: DiffLine }
+  | { type: "pair"; left?: DiffLine; right?: DiffLine }
+
+const isChange = (r: Row) =>
+  r.type === "line" ? r.line.kind !== "ctx" : r.type === "pair" ? r.left !== r.right : false
+
+function buildRows(file: FileDiff, split: boolean): Row[] {
+  const rows: Row[] = []
+  for (const hunk of file.hunks) {
+    rows.push({ type: "hunk", hunk })
+    if (split && !file.combined) for (const r of splitRows(hunk)) rows.push({ type: "pair", ...r })
+    else for (const line of hunk.lines) rows.push({ type: "line", line })
+  }
+  return rows
+}
+
+/** Подсветка обеих сторон: строка diff → токены (контекст — из новой версии). */
+function highlightFile(file: FileDiff): { old: Map<DiffLine, Token[]>; new: Map<DiffLine, Token[]> } {
+  const sides = { old: new Map<DiffLine, Token[]>(), new: new Map<DiffLine, Token[]>() }
+  if (file.combined) return sides
+  for (const side of ["old", "new"] as const) {
+    const language = languageFor((side === "old" ? file.oldPath : file.newPath) ?? file.newPath ?? file.oldPath ?? "")
+    const lines = file.hunks.flatMap((h) => h.lines.filter((l) => l.kind === "ctx" || l.kind === (side === "old" ? "del" : "add")))
+    const tokens = highlightLines(
+      lines.map((l) => l.text),
+      language,
+    )
+    if (tokens) lines.forEach((l, i) => sides[side].set(l, tokens[i]))
+  }
+  return sides
+}
+
+/** Ближайший прокручиваемый предок (область страницы приложения). */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY
+    if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight) return p
+  }
+  return null
+}
+
+/** Совпадение поиска в строке diff: в одной колонке (`line`) или в стороне двух колонок. */
+interface Hit {
+  row: number
+  side: "line" | "old" | "new"
+  start: number
+  end: number
+}
+/** Подсветка совпадений внутри одной строки текста. */
+type Marks = { start: number; end: number; current: boolean }[]
+
+/** Колонка экрана для позиции в строке: табуляция — до следующей кратной `tab`. */
+function visualColumn(text: string, pos: number, tab = 4) {
+  let col = 0
+  for (let i = 0; i < pos && i < text.length; i++) col = text[i] === "\t" ? col + tab - (col % tab) : col + 1
+  return col
+}
+
+/** Совпадения во всех строках diff (контекстная строка в двух колонках считается один раз — справа). */
+function findHits(rows: Row[], re: RegExp): Hit[] {
+  const hits: Hit[] = []
+  rows.forEach((r, row) => {
+    const add = (text: string, side: Hit["side"]) => findInText(text, re).forEach((m) => hits.push({ row, side, ...m }))
+    if (r.type === "line") add(r.line.text, "line")
+    else if (r.type === "pair") {
+      if (r.left && r.left !== r.right) add(r.left.text, "old")
+      if (r.right) add(r.right.text, "new")
+    }
+  })
+  return hits
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")
+
+/** Просмотр изменений одного файла: одна колонка или две, подсветка, переход между изменениями. */
+/** Действия частичного индексирования: что можно сделать с изменениями этого diff. */
+type PartialAction = "stage" | "unstage" | "discard"
+
+export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStore, seq: Sequence) {
+  /**
+   * Частичное индексирование доступно для изменений рабочего каталога и подготовленных — не для
+   * коммита, конфликта, бинарного файла и не при «без учёта пробелов» (патч разошёлся бы с файлом).
+   */
+  function partialActions(): PartialAction[] {
+    const { target, file, header } = store
+    if (!target || !file || !header || file.combined || file.binary || store.ignoreWhitespace) return []
+    if (target.kind === "worktree") return ["discard", "stage"]
+    if (target.kind === "staged") return ["unstage"]
+    return []
+  }
+
+  /** Применить ханк или выбранные строки. */
+  async function applyLines(action: PartialAction, lines: ReadonlySet<DiffLine>) {
+    const { target, file, header } = store
+    if (!target || !file || !header) return
+    const direction = action === "stage" ? "forward" : "reverse"
+    const patch = buildPatch(header, file.hunks, (l) => lines.has(l), direction)
+    if (!patch) return
+    const count = [...lines].filter((l) => l.kind !== "ctx").length
+    if (await seq.applyPatch(target.path, target.file, patch, action, count)) void store.load()
+  }
+
+  const ACTION_ICON = { stage: PlusIcon, unstage: MinusIcon, discard: Undo2Icon } as const
+
+  function PartialButtons({ lines, scope, size }: { lines: ReadonlySet<DiffLine>; scope: "hunk" | "lines"; size: "xs" | "sm" }) {
+    const t = useT(ctx)
+    return (
+      <>
+        {partialActions().map((a) => {
+          const Icon = ACTION_ICON[a]
+          const label = t(`partial.${a}.${scope}`, { n: lines.size })
+          return size === "xs" ? (
+            <Button
+              key={a}
+              variant="ghost"
+              size="icon-xs"
+              className="h-4"
+              title={label}
+              aria-label={label}
+              data-git-partial={a}
+              onClick={() => void applyLines(a, lines)}
+            >
+              <Icon />
+            </Button>
+          ) : (
+            <Button key={a} size="sm" variant={a === "discard" ? "outline" : "secondary"} data-git-partial-lines={a} onClick={() => void applyLines(a, lines)}>
+              <Icon />
+              {label}
+            </Button>
+          )
+        })}
+      </>
+    )
+  }
+
+  function Text({ line, tokens, pair, marks }: { line: DiffLine; tokens?: Token[]; pair?: DiffLine; marks?: Marks }) {
+    const range = pair ? changedRange(line.text, pair.text) : null
+    const segs = markRange(tokens ?? [{ text: line.text }], range)
+    return (
+      <>
+        {/* Совпадения поиска — подложкой под текстом: моноширинный шрифт, позиция в ch. */}
+        {marks?.map((m, i) => {
+          const a = visualColumn(line.text, m.start)
+          const b = visualColumn(line.text, m.end)
+          return (
+            <span
+              key={`m${i}`}
+              aria-hidden
+              className={cn("git-find-mark pointer-events-none absolute inset-y-0 -z-10", m.current && "git-find-current")}
+              style={{ left: `${a}ch`, width: `${b - a}ch` }}
+              data-find-current={m.current || undefined}
+            />
+          )
+        })}
+        {segs.map((s, i) => (
+          <span key={i} className={cn(s.cls, s.mark && (line.kind === "add" ? "git-diff-add-mark" : "git-diff-del-mark"))}>
+            {s.text}
+          </span>
+        ))}
+        {line.noEol && <NoEol />}
+      </>
+    )
+  }
+
+  function NoEol() {
+    const t = useT(ctx)
+    return (
+      <span className="ml-2 text-muted-foreground" title={t("diff.noEol")} aria-label={t("diff.noEol")}>
+        ⏎̸
+      </span>
+    )
+  }
+
+  const tone = (kind?: DiffLine["kind"]) => (kind === "add" ? "git-diff-add" : kind === "del" ? "git-diff-del" : "")
+  const sign = (kind?: DiffLine["kind"]) => (kind === "add" ? "+" : kind === "del" ? "−" : "")
+  const num = "w-12 shrink-0 select-none pr-2 text-right text-muted-foreground tabular-nums"
+
+  function HunkRow({ hunk }: { hunk: Hunk }) {
+    const changes = new Set(hunk.lines.filter((l) => l.kind !== "ctx"))
+    return (
+      <div className="flex h-full items-center gap-2 bg-muted/60 px-2 text-muted-foreground" data-git-diff-hunk>
+        <span className="min-w-0 truncate">
+          @@ −{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines} @@ {hunk.section}
+        </span>
+        {/* Кнопки — у правого края видимой области, а не всей ширины строки. */}
+        <span className="sticky right-1 ml-auto flex shrink-0 items-center gap-0.5 rounded bg-muted">
+          <PartialButtons lines={changes} scope="hunk" size="xs" />
+        </span>
+      </div>
+    )
+  }
+
+  /** Номер строки: у изменений — кнопка «выбрать строку» (Shift — диапазон). */
+  function Gutter({ line, value }: { line?: DiffLine; value: number | undefined | "" }) {
+    const t = useT(ctx)
+    if (!line || line.kind === "ctx" || partialActions().length === 0) return <span className={num}>{value ?? ""}</span>
+    const on = store.selected.has(line)
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        className={cn(num, "cursor-pointer hover:text-foreground", on && "git-diff-picked text-foreground")}
+        aria-pressed={on}
+        title={t("partial.pickHint")}
+        data-git-pick={line.kind}
+        onClick={(e) => store.toggle(line, e.shiftKey)}
+      >
+        {value ?? ""}
+      </button>
+    )
+  }
+
+  function UnifiedRow({ line, tokens, pair, marks }: { line: DiffLine; tokens?: Token[]; pair?: DiffLine; marks?: Marks }) {
+    return (
+      <div className={cn("flex h-full", tone(line.kind), store.selected.has(line) && "git-diff-selected")} data-kind={line.kind}>
+        <Gutter line={line} value={line.old ?? ""} />
+        <Gutter line={line} value={line.new ?? ""} />
+        <span className="w-4 shrink-0 select-none text-center text-muted-foreground">{sign(line.kind)}</span>
+        <span className="relative isolate mr-4 whitespace-pre">
+          <Text line={line} tokens={tokens} pair={pair} marks={marks} />
+        </span>
+      </div>
+    )
+  }
+
+  function Side({ line, side, tokens, pair, marks }: { line?: DiffLine; side: "old" | "new"; tokens?: Token[]; pair?: DiffLine; marks?: Marks }) {
+    const changed = line && line.kind !== "ctx"
+    return (
+      <div
+        className={cn(
+          "flex h-full w-1/2 min-w-0 overflow-hidden",
+          line ? changed && tone(line.kind) : "git-diff-empty",
+          line && store.selected.has(line) && "git-diff-selected",
+        )}
+      >
+        <Gutter line={line} value={line ? (side === "old" ? line.old : line.new) : ""} />
+        <span className="w-4 shrink-0 select-none text-center text-muted-foreground">{changed ? sign(line.kind) : ""}</span>
+        {line && (
+          <span className="relative isolate mr-2 min-w-0 whitespace-pre">
+            <Text line={line} tokens={tokens} pair={pair} marks={marks} />
+          </span>
+        )}
+      </div>
+    )
+  }
+
+  function Toolbar({
+    file,
+    change,
+    changes,
+    go,
+    find,
+    hits,
+    step,
+  }: {
+    file: FileDiff | null
+    change: number
+    changes: number
+    go: (d: 1 | -1) => void
+    find: FindState
+    hits: number
+    step: (d: 1 | -1) => void
+  }) {
+    const t = useT(ctx)
+    const target = store.target!
+    const counts = file ? countLines(file) : null
+    const seg = (on: boolean) => (on ? "secondary" : "ghost")
+    const path = target.file
+    const orig = file?.status === "renamed" || file?.status === "copied" ? file.oldPath : target.origPath
+    return (
+      <div className="sticky top-0 z-10 flex min-w-0 flex-col gap-1 border-b bg-background pb-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button variant="ghost" size="icon-sm" title={t("diff.back")} aria-label={t("diff.back")} data-git-diff-back onClick={() => store.close()}>
+            <ArrowLeftIcon />
+          </Button>
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="truncate font-medium" title={path} data-git-diff-file={path}>
+              {fileName(path)}
+            </span>
+            <span className="min-w-0 truncate text-xs text-muted-foreground">{dirName(path)}</span>
+            {orig && orig !== path && <span className="min-w-0 truncate text-xs text-muted-foreground">← {orig}</span>}
+          </div>
+          <Button variant="ghost" size="icon-xs" title={t("menu.copyRelative")} aria-label={t("menu.copyRelative")} onClick={() => void repos.copy(path)}>
+            <CopyIcon />
+          </Button>
+          {counts && (
+            <span className="shrink-0 font-mono text-xs tabular-nums" data-git-diff-counts={`${counts.added},${counts.deleted}`}>
+              <span className="git-tone-added">+{counts.added}</span> <span className="git-tone-deleted">−{counts.deleted}</span>
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex items-center gap-0.5" role="group" aria-label={t("diff.view")}>
+            {(["unified", "split"] as const).map((m) => (
+              <Button key={m} size="sm" variant={seg(store.mode === m)} aria-pressed={store.mode === m} data-git-diff-mode={m} onClick={() => store.setMode(m)}>
+                {t(`diff.${m}`)}
+              </Button>
+            ))}
+          </div>
+          <Button size="sm" variant={seg(store.fullFile)} aria-pressed={store.fullFile} data-git-diff-full onClick={() => store.setFullFile(!store.fullFile)}>
+            {t("diff.fullFile")}
+          </Button>
+          <Button
+            size="sm"
+            variant={seg(store.ignoreWhitespace)}
+            aria-pressed={store.ignoreWhitespace}
+            data-git-diff-ws
+            onClick={() => store.setIgnoreWhitespace(!store.ignoreWhitespace)}
+          >
+            {t("diff.ignoreWhitespace")}
+          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <span className="text-xs text-muted-foreground tabular-nums" data-git-diff-position={`${change + 1}/${changes}`}>
+              {changes > 0 && t("diff.position", { n: Math.max(1, change + 1), total: changes })}
+            </span>
+            <Button variant="ghost" size="icon-xs" disabled={changes === 0} title={t("diff.prev")} aria-label={t("diff.prev")} data-git-diff-prev onClick={() => go(-1)}>
+              <ChevronUpIcon />
+            </Button>
+            <Button variant="ghost" size="icon-xs" disabled={changes === 0} title={t("diff.next")} aria-label={t("diff.next")} data-git-diff-next onClick={() => go(1)}>
+              <ChevronDownIcon />
+            </Button>
+          </div>
+        </div>
+        <FindBar ctx={ctx} state={find} total={hits} onNext={() => step(1)} onPrev={() => step(-1)} />
+        {store.selected.size > 0 && partialActions().length > 0 && (
+          <div className="flex flex-wrap items-center gap-2" data-testid="git-diff-selection" data-count={store.selected.size}>
+            <PartialButtons lines={store.selected} scope="lines" size="sm" />
+            <Button size="sm" variant="ghost" onClick={() => store.clearSelection()} data-git-partial-clear>
+              <XIcon />
+              {t("partial.clear")}
+            </Button>
+          </div>
+        )}
+        {store.ignoreWhitespace && (target.kind === "worktree" || target.kind === "staged") && file && !file.binary && (
+          <p className="text-xs text-muted-foreground">{t("partial.noWhitespace")}</p>
+        )}
+        {file && (file.oldMode || file.newMode) && file.oldMode !== file.newMode && file.status === "modified" && (
+          <p className="text-xs text-muted-foreground" data-git-diff-modes>
+            {t("diff.mode", { from: file.oldMode ?? "", to: file.newMode ?? "" })}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return function DiffView({ className }: { className?: string }) {
+    const t = useT(ctx)
+    useObservable(store)
+    const { file, target } = store
+    const split = store.mode === "split" && !file?.combined
+    const rows = useMemo(() => (file ? buildRows(file, split) : []), [file, split])
+    const tokens = useMemo(() => (file ? highlightFile(file) : null), [file])
+    const pairs = useMemo(() => {
+      const m = new Map<DiffLine, DiffLine>()
+      if (file && !file.combined) for (const h of file.hunks) for (const [a, b] of pairedLines(h)) m.set(a, b)
+      return m
+    }, [file])
+    // Начала блоков изменений — для перехода «следующее/предыдущее».
+    const starts = useMemo(() => rows.flatMap((r, i) => (isChange(r) && (i === 0 || !isChange(rows[i - 1])) ? [i] : [])), [rows])
+    const longest = useMemo(() => (file ? Math.max(0, ...file.hunks.flatMap((h) => h.lines.map((l) => l.text.length))) : 0), [file])
+    const [change, setChange] = useState(-1)
+    const list = useRef<HTMLDivElement>(null)
+    const root = useRef<HTMLDivElement>(null)
+    const [start, end] = useVisibleRange(list, rows.length, ROW, 30)
+
+    // Поиск (Ctrl+F): совпадения по данным diff — в DOM только видимые строки.
+    const find = useFind()
+    const hits = useMemo(() => (find.open && find.pattern instanceof RegExp ? findHits(rows, find.pattern) : []), [rows, find.open, find.pattern])
+    const hit = hits.length ? Math.min(find.index, hits.length - 1) : -1
+    const marksOf = (row: number, side: Hit["side"]): Marks | undefined => {
+      if (!hits.length) return undefined
+      const out = hits.flatMap((h, k) => (h.row === row && h.side === side ? [{ start: h.start, end: h.end, current: k === hit }] : []))
+      return out.length ? out : undefined
+    }
+
+    // Новый файл — к началу; фокус в просмотр, чтобы работали клавиши.
+    const key = target ? `${target.path}\0${target.kind}\0${target.file}\0${target.oid ?? ""}` : ""
+    useEffect(() => {
+      setChange(-1)
+      root.current?.focus({ preventScroll: true })
+    }, [key])
+
+    const scrollToRow = (i: number) => {
+      const el = list.current
+      const parent = scrollParent(el)
+      if (!el || !parent) return
+      const delta = el.getBoundingClientRect().top + i * ROW - parent.getBoundingClientRect().top - HEADER_SPACE
+      parent.scrollBy({ top: delta })
+    }
+    /** Строка `i` видна в области прокрутки (под закреплённой шапкой)? */
+    const rowVisible = (i: number) => {
+      const el = list.current
+      const parent = scrollParent(el)
+      if (!el) return false
+      const top = el.getBoundingClientRect().top + i * ROW
+      const view = parent?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
+      return top >= view.top + HEADER_SPACE && top + ROW <= view.bottom
+    }
+    /** Показать совпадение: строку — по вертикали, само совпадение — по горизонтали. */
+    const revealHit = (k: number) => {
+      const h = hits[k]
+      if (!h) return
+      if (!rowVisible(h.row)) scrollToRow(h.row)
+      // Строка появится в виртуальном списке через кадр-другой после прокрутки — ждём её, затем вбок.
+      let tries = 10
+      const sideways = () => {
+        const mark = list.current?.querySelector("[data-find-current]")
+        if (mark) mark.scrollIntoView({ block: "nearest", inline: "nearest" })
+        else if (--tries > 0) requestAnimationFrame(sideways)
+      }
+      requestAnimationFrame(sideways)
+    }
+    const step = (d: 1 | -1) => {
+      if (hits.length === 0) return
+      const next = (hit + d + hits.length) % hits.length
+      find.setIndex(next)
+      revealHit(next)
+    }
+    const stepRef = useRef(step)
+    stepRef.current = step
+    // Новый запрос — первое совпадение не выше видимой области, и сразу к нему.
+    const firstRef = useRef({ hits, start })
+    firstRef.current = { hits, start }
+    useEffect(() => {
+      const { hits: all } = firstRef.current
+      if (all.length === 0) return
+      const k = Math.max(0, all.findIndex((h) => rowVisible(h.row) || list.current!.getBoundingClientRect().top + h.row * ROW > 0))
+      find.setIndex(k)
+      revealHit(k)
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- только при новом запросе
+    }, [find.pattern, find.open])
+
+    // Ctrl+F — поиск (с выделенным текстом), F3 / Shift+F3 — следующее / предыдущее совпадение.
+    const showRef = useRef(find.show)
+    showRef.current = find.show
+    const openRef = useRef(find.open)
+    openRef.current = find.open
+    useEffect(() => {
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (document.querySelector("[role=dialog], [role=alertdialog]")) return
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyF") {
+          e.preventDefault()
+          e.stopPropagation()
+          const sel = window.getSelection()?.toString() ?? ""
+          showRef.current(sel)
+        } else if (e.code === "F3" && openRef.current) {
+          e.preventDefault()
+          stepRef.current(e.shiftKey ? -1 : 1)
+        }
+      }
+      document.addEventListener("keydown", onKey, true)
+      return () => document.removeEventListener("keydown", onKey, true)
+    }, [])
+
+    const go = (d: 1 | -1) => {
+      if (starts.length === 0) return
+      const next = change === -1 ? (d === 1 ? 0 : starts.length - 1) : (change + d + starts.length) % starts.length
+      setChange(next)
+      scrollToRow(starts[next])
+    }
+    const goRef = useRef(go)
+    goRef.current = go
+
+    // F7 / Shift+F7 и Alt+↓ / Alt+↑ — следующее и предыдущее изменение, где бы ни был фокус на странице.
+    useEffect(() => {
+      const onKey = (e: globalThis.KeyboardEvent) => {
+        if (isTyping(e.target) || e.ctrlKey || e.metaKey) return
+        const next = (e.code === "F7" && !e.shiftKey) || (e.altKey && e.code === "ArrowDown")
+        const prev = (e.code === "F7" && e.shiftKey) || (e.altKey && e.code === "ArrowUp")
+        if (!next && !prev) return
+        e.preventDefault()
+        goRef.current(next ? 1 : -1)
+      }
+      document.addEventListener("keydown", onKey)
+      return () => document.removeEventListener("keydown", onKey)
+    }, [])
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Escape" && !isTyping(e.target)) {
+        e.preventDefault()
+        // Сначала закрыть поиск, потом снять выбор строк, потом закрыть diff.
+        if (find.open) find.close()
+        else if (store.selected.size > 0) store.clearSelection()
+        else store.close()
+      }
+    }
+
+    if (!target) return null
+    const message = (text: string, testid: string) => (
+      <p className="py-2 text-sm text-muted-foreground" data-testid={testid}>
+        {text}
+      </p>
+    )
+    // Ширина под самую длинную строку: номера строк и знак — 7rem в одной колонке, по 4rem в каждой из двух.
+    const width = split ? `calc(${2 * longest}ch + 10rem)` : `calc(${longest}ch + 9rem)`
+    return (
+      <section
+        ref={root}
+        tabIndex={-1}
+        className={cn("flex min-w-0 flex-col gap-2 outline-none", className)}
+        data-testid="git-diff"
+        data-kind={target.kind}
+        data-file={target.file}
+        data-status={store.loading && !file ? "loading" : store.error ? "error" : store.empty ? "empty" : file?.binary ? "binary" : "ready"}
+        data-mode={split ? "split" : "unified"}
+        data-rows={rows.length}
+        onKeyDown={onKeyDown}
+      >
+        <Toolbar file={file} change={change} changes={starts.length} go={go} find={find} hits={hits.length} step={step} />
+        {store.error && <div className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">{store.error}</div>}
+        {store.truncated && (
+          <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm" data-testid="git-diff-truncated">
+            {t("diff.truncated")}
+          </div>
+        )}
+        {store.loading && !file && !store.empty && message(t("loading"), "git-diff-loading")}
+        {store.empty && !store.loading && message(t(store.ignoreWhitespace ? "diff.onlyWhitespace" : "diff.none"), "git-diff-empty")}
+        {file?.binary && message(t("diff.binary"), "git-diff-binary")}
+        {file && !file.binary && file.hunks.length === 0 && message(t(file.status === "renamed" ? "diff.renamedOnly" : "diff.noText"), "git-diff-nohunks")}
+        {rows.length > 0 && (
+          // shrink-0: в колонке фиксированной высоты блок не сжимается и не становится своей вертикальной прокруткой.
+          <div className="shrink-0 overflow-x-auto rounded-md border">
+            <div
+              ref={list}
+              className="relative font-mono text-xs leading-5"
+              style={{ height: rows.length * ROW, minWidth: `max(100%, ${width})`, tabSize: 4 }}
+              data-git-diff-lines
+            >
+              {rows.slice(start, end).map((r, k) => {
+                const i = start + k
+                const style = { top: i * ROW, height: ROW }
+                const current = change >= 0 && starts[change] === i
+                return (
+                  <div key={i} className={cn("absolute right-0 left-0", current && "git-diff-current")} style={style} data-row={i}>
+                    {r.type === "hunk" ? (
+                      <HunkRow hunk={r.hunk} />
+                    ) : r.type === "line" ? (
+                      <UnifiedRow
+                        line={r.line}
+                        tokens={(r.line.kind === "del" ? tokens?.old : tokens?.new)?.get(r.line)}
+                        pair={pairs.get(r.line)}
+                        marks={marksOf(i, "line")}
+                      />
+                    ) : (
+                      <div className="flex h-full divide-x">
+                        <Side
+                          line={r.left}
+                          side="old"
+                          tokens={r.left && tokens?.old.get(r.left)}
+                          pair={r.left && r.left !== r.right ? pairs.get(r.left) : undefined}
+                          marks={r.left !== r.right ? marksOf(i, "old") : undefined}
+                        />
+                        <Side
+                          line={r.right}
+                          side="new"
+                          tokens={r.right && tokens?.new.get(r.right)}
+                          pair={r.right && r.left !== r.right ? pairs.get(r.right) : undefined}
+                          marks={marksOf(i, "new")}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+    )
+  }
+}
