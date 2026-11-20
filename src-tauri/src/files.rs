@@ -1,0 +1,1008 @@
+//! Доступ плагинов к файлам — только внутри каталогов, которые пользователь сам
+//! выбрал в системном диалоге («корни»).
+//!
+//! Корни хранятся по плагинам в `<app_data_dir>/file-roots.json`. Любой путь от
+//! плагина — относительный путь внутри корня: абсолютные пути и `..` отклоняются,
+//! а после разрешения символических ссылок путь обязан остаться внутри корня.
+//!
+//! Плагины не изолированы (см. `plugins.rs`), поэтому это защита от ошибок
+//! плагина и от случайной записи за пределы библиотеки, а не от злого умысла.
+//!
+//! Запись атомарная: временный файл рядом с целевым, `fsync`, `rename`. Права
+//! исходного файла сохраняются. `write_text` только перезаписывает существующие
+//! файлы; новые создаются отдельно (`create_file`, `create_dir`) и никогда не
+//! затирают существующие. Переименование — в пределах той же папки, без перезаписи.
+//! Удаление — только в системную корзину.
+//!
+//! Версия файла (`version`) — время изменения и размер. Запись с `expected_version`
+//! не выполнится, если файл успели изменить снаружи (ошибка `conflict`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, UNIX_EPOCH};
+
+use notify_debouncer_full::{
+    DebounceEventResult, Debouncer, RecommendedCache, new_debouncer,
+    notify::{EventKind, RecommendedWatcher, RecursiveMode},
+};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri_plugin_dialog::DialogExt;
+
+/// Событие для фронтенда: файлы внутри корня изменились.
+pub const CHANGED_EVENT: &str = "files://changed";
+
+/// Больше файлов и папок в одном дереве не отдаём: это явно не библиотека документов.
+const MAX_TREE_ENTRIES: usize = 50_000;
+/// Предел для `files_read_text` / `files_read_bytes`.
+const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Каталоги, которые никогда не показываем в дереве.
+const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
+
+// ---------- ошибки ----------
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// Корень не выбран пользователем или путь выходит за его пределы.
+    Denied,
+    NotFound,
+    /// Файл изменился на диске после чтения (`expected_version` не совпала).
+    Conflict,
+    TooLarge,
+    /// Файл или папка с таким именем уже есть.
+    Exists,
+    /// Недопустимое имя (пустое, со `/`, `.` или `..`).
+    InvalidName,
+    Io,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FileError {
+    code: ErrorCode,
+    message: String,
+}
+
+impl FileError {
+    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn io(path: &Path, e: std::io::Error) -> Self {
+        let code = if e.kind() == std::io::ErrorKind::NotFound {
+            ErrorCode::NotFound
+        } else {
+            ErrorCode::Io
+        };
+        Self::new(code, format!("{}: {e}", path.display()))
+    }
+}
+
+type Result<T> = std::result::Result<T, FileError>;
+
+// ---------- корни ----------
+
+/// Корни по плагинам: id плагина → канонические абсолютные пути.
+#[derive(Default, Serialize, Deserialize)]
+struct Roots(BTreeMap<String, Vec<PathBuf>>);
+
+impl Roots {
+    fn of(&self, plugin: &str) -> &[PathBuf] {
+        self.0.get(plugin).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn all(&self) -> BTreeSet<PathBuf> {
+        self.0.values().flatten().cloned().collect()
+    }
+}
+
+pub struct FilesState {
+    roots: Mutex<Roots>,
+    store: PathBuf,
+    watcher: Mutex<Option<Watcher>>,
+}
+
+struct Watcher {
+    debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    /// Корни под наблюдением (у notify нет публичного списка).
+    watched: BTreeSet<PathBuf>,
+}
+
+impl FilesState {
+    pub fn load<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<Self, String> {
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("app data dir: {e}"))?;
+        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let store = dir.join("file-roots.json");
+        let roots = match fs::read_to_string(&store) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                log::warn!("{}: {e}; starting with no folders", store.display());
+                Roots::default()
+            }),
+            Err(_) => Roots::default(),
+        };
+        Ok(Self {
+            roots: Mutex::new(roots),
+            store,
+            watcher: Mutex::new(None),
+        })
+    }
+
+    fn save(&self, roots: &Roots) -> Result<()> {
+        let text = serde_json::to_string_pretty(roots).expect("roots serialize");
+        write_atomic(&self.store, text.as_bytes())
+    }
+
+    /// Канонический путь файла `rel` внутри корня `root` плагина `plugin`.
+    fn resolve(&self, plugin: &str, root: &str, rel: &str) -> Result<PathBuf> {
+        let root = PathBuf::from(root);
+        if !self.roots.lock().unwrap().of(plugin).contains(&root) {
+            return Err(FileError::new(
+                ErrorCode::Denied,
+                format!("folder is not in the library: {}", root.display()),
+            ));
+        }
+        resolve_inside(&root, rel)
+    }
+}
+
+/// Папка внутри корня: `""` — сам корень.
+fn resolve_dir(root: &Path, rel: &str) -> Result<PathBuf> {
+    let dir = if rel.is_empty() {
+        root.to_path_buf()
+    } else {
+        resolve_inside(root, rel)?
+    };
+    if !dir.is_dir() {
+        return Err(FileError::new(
+            ErrorCode::NotFound,
+            format!("not a folder: {rel}"),
+        ));
+    }
+    Ok(dir)
+}
+
+/// Имя одного элемента папки: без разделителей, не `.`/`..`, не пустое.
+fn check_name(name: &str) -> Result<()> {
+    let bad = name.trim().is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', '\0'])
+        || name.len() > 255;
+    if bad {
+        return Err(FileError::new(
+            ErrorCode::InvalidName,
+            format!("invalid name: {name:?}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Путь от корня с разделителем `/` для фронтенда.
+fn rel_of(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .map(|p| {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default()
+}
+
+/// `rel` — относительный путь из обычных компонентов; итог (с учётом symlink) — внутри `root`.
+fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf> {
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || !rel_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return Err(FileError::new(
+            ErrorCode::Denied,
+            format!("invalid path: {rel}"),
+        ));
+    }
+    let full = root.join(rel_path);
+    let real = full.canonicalize().map_err(|e| FileError::io(&full, e))?;
+    if !real.starts_with(root) {
+        return Err(FileError::new(
+            ErrorCode::Denied,
+            format!("path leaves the folder: {rel}"),
+        ));
+    }
+    Ok(real)
+}
+
+#[derive(Serialize)]
+pub struct RootInfo {
+    path: String,
+    name: String,
+    exists: bool,
+}
+
+fn root_info(path: &Path) -> RootInfo {
+    RootInfo {
+        path: path.display().to_string(),
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string()),
+        exists: path.is_dir(),
+    }
+}
+
+#[tauri::command]
+pub fn files_roots(state: State<FilesState>, plugin: String) -> Vec<RootInfo> {
+    state
+        .roots
+        .lock()
+        .unwrap()
+        .of(&plugin)
+        .iter()
+        .map(|p| root_info(p))
+        .collect()
+}
+
+/// Системный диалог выбора папки; выбранная папка становится корнем плагина.
+/// `None` — пользователь закрыл диалог.
+#[tauri::command]
+pub async fn files_add_root(
+    app: AppHandle,
+    plugin: String,
+    title: Option<String>,
+) -> Result<Option<RootInfo>> {
+    let mut dialog = app.dialog().file();
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    // Команда async — выполняется не в главном потоке, блокирующий диалог здесь допустим.
+    let Some(picked) = dialog.blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|e| FileError::new(ErrorCode::Io, format!("picked folder: {e}")))?;
+    let path = path.canonicalize().map_err(|e| FileError::io(&path, e))?;
+
+    let state = app.state::<FilesState>();
+    {
+        let mut roots = state.roots.lock().unwrap();
+        let list = roots.0.entry(plugin).or_default();
+        if !list.contains(&path) {
+            list.push(path.clone());
+            state.save(&roots)?;
+        }
+    }
+    sync_watches(&app);
+    Ok(Some(root_info(&path)))
+}
+
+/// Убирает папку из библиотеки. Файлы на диске не трогает.
+#[tauri::command]
+pub fn files_remove_root(
+    app: AppHandle,
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+) -> Result<()> {
+    {
+        let mut roots = state.roots.lock().unwrap();
+        if let Some(list) = roots.0.get_mut(&plugin) {
+            list.retain(|p| p != Path::new(&root));
+            if list.is_empty() {
+                roots.0.remove(&plugin);
+            }
+        }
+        state.save(&roots)?;
+    }
+    sync_watches(&app);
+    Ok(())
+}
+
+// ---------- дерево ----------
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Node {
+    name: String,
+    /// Путь относительно корня, разделитель `/`.
+    path: String,
+    kind: NodeKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    children: Option<Vec<Node>>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Dir,
+    File,
+}
+
+/// Дерево каталога. Скрытые файлы и папки (`.git`, `.obsidian`, ...), `node_modules`
+/// и символические ссылки пропускаются. С `extensions` остаются только файлы с этими
+/// расширениями; папки без таких файлов — только если `keep_empty_dirs`.
+fn build_tree(root: &Path, extensions: &[String], keep_empty_dirs: bool) -> Result<Vec<Node>> {
+    let exts: Vec<String> = extensions.iter().map(|e| e.to_lowercase()).collect();
+    let mut count = 0;
+    walk(
+        root,
+        "",
+        &Filter {
+            exts: &exts,
+            keep_empty_dirs,
+        },
+        &mut count,
+    )
+}
+
+struct Filter<'a> {
+    exts: &'a [String],
+    keep_empty_dirs: bool,
+}
+
+fn walk(dir: &Path, rel: &str, filter: &Filter, count: &mut usize) -> Result<Vec<Node>> {
+    let exts = filter.exts;
+    let mut nodes = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|e| FileError::io(dir, e))?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            continue;
+        }
+        // file_type не следует по ссылкам: symlink-и пропускаем, циклов не будет.
+        let Ok(ft) = entry.file_type() else { continue };
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        *count += 1;
+        if *count > MAX_TREE_ENTRIES {
+            return Err(FileError::new(
+                ErrorCode::TooLarge,
+                format!("more than {MAX_TREE_ENTRIES} files and folders"),
+            ));
+        }
+        if ft.is_dir() {
+            if SKIPPED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            let children = walk(&entry.path(), &path, filter, count)?;
+            if exts.is_empty() || filter.keep_empty_dirs || !children.is_empty() {
+                nodes.push(Node {
+                    name,
+                    path,
+                    kind: NodeKind::Dir,
+                    children: Some(children),
+                });
+            }
+        } else if ft.is_file() {
+            let ext = Path::new(&name)
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase());
+            if exts.is_empty() || ext.is_some_and(|e| exts.contains(&e)) {
+                nodes.push(Node {
+                    name,
+                    path,
+                    kind: NodeKind::File,
+                    children: None,
+                });
+            }
+        }
+    }
+    // Папки сверху, дальше по имени без учёта регистра.
+    nodes.sort_by(|a, b| {
+        (a.kind != NodeKind::Dir, a.name.to_lowercase(), &a.name).cmp(&(
+            b.kind != NodeKind::Dir,
+            b.name.to_lowercase(),
+            &b.name,
+        ))
+    });
+    Ok(nodes)
+}
+
+#[tauri::command]
+pub async fn files_tree(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    extensions: Option<Vec<String>>,
+    keep_empty_dirs: Option<bool>,
+) -> Result<Vec<Node>> {
+    let root_path = PathBuf::from(&root);
+    {
+        let state = app.state::<FilesState>();
+        if !state.roots.lock().unwrap().of(&plugin).contains(&root_path) {
+            return Err(FileError::new(
+                ErrorCode::Denied,
+                format!("folder is not in the library: {root}"),
+            ));
+        }
+    }
+    // Обход большого каталога не должен держать поток команд.
+    tauri::async_runtime::spawn_blocking(move || {
+        build_tree(
+            &root_path,
+            &extensions.unwrap_or_default(),
+            keep_empty_dirs.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
+}
+
+// ---------- чтение и запись ----------
+
+fn version_of(path: &Path) -> Result<String> {
+    let meta = fs::metadata(path).map_err(|e| FileError::io(path, e))?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or_default();
+    Ok(format!("{mtime}-{}", meta.len()))
+}
+
+fn check_size(path: &Path) -> Result<()> {
+    let len = fs::metadata(path)
+        .map_err(|e| FileError::io(path, e))?
+        .len();
+    if len > MAX_FILE_BYTES {
+        return Err(FileError::new(
+            ErrorCode::TooLarge,
+            format!("{}: {len} bytes", path.display()),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Serialize, Debug)]
+pub struct TextFile {
+    content: String,
+    version: String,
+}
+
+/// Текст файла в UTF-8 как есть (BOM и переводы строк не меняются).
+#[tauri::command]
+pub fn files_read_text(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    path: String,
+) -> Result<TextFile> {
+    let file = state.resolve(&plugin, &root, &path)?;
+    check_size(&file)?;
+    let version = version_of(&file)?;
+    let content = fs::read_to_string(&file).map_err(|e| FileError::io(&file, e))?;
+    Ok(TextFile { content, version })
+}
+
+/// Содержимое файла как есть (картинки для превью).
+#[tauri::command]
+pub fn files_read_bytes(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    let file = state.resolve(&plugin, &root, &path)?;
+    check_size(&file)?;
+    let bytes = fs::read(&file).map_err(|e| FileError::io(&file, e))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[derive(Serialize, Debug)]
+pub struct WriteResult {
+    version: String,
+}
+
+/// Перезаписывает существующий файл. С `expected_version` — только если файл
+/// с тех пор не менялся на диске.
+#[tauri::command]
+pub fn files_write_text(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    path: String,
+    content: String,
+    expected_version: Option<String>,
+) -> Result<WriteResult> {
+    let file = state.resolve(&plugin, &root, &path)?;
+    write_checked(&file, &content, expected_version.as_deref())
+}
+
+fn write_checked(file: &Path, content: &str, expected: Option<&str>) -> Result<WriteResult> {
+    if let Some(expected) = expected {
+        let current = version_of(file)?;
+        if current != expected {
+            return Err(FileError::new(
+                ErrorCode::Conflict,
+                format!("{} changed on disk", file.display()),
+            ));
+        }
+    }
+    write_atomic(file, content.as_bytes())?;
+    Ok(WriteResult {
+        version: version_of(file)?,
+    })
+}
+
+/// Временный файл рядом с целевым (та же файловая система) → fsync → rename.
+/// Если файл уже был, его права переносятся на новый.
+pub(crate) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = target
+        .parent()
+        .ok_or_else(|| FileError::new(ErrorCode::Io, "no parent directory"))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // Имя начинается с точки: дерево и наблюдатель скрытые файлы пропускают.
+    let tmp = dir.join(format!(".{name}.nakama-{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut f = fs::File::create(&tmp).map_err(|e| FileError::io(&tmp, e))?;
+        f.write_all(bytes).map_err(|e| FileError::io(&tmp, e))?;
+        f.sync_all().map_err(|e| FileError::io(&tmp, e))?;
+        if let Ok(meta) = fs::metadata(target) {
+            let _ = fs::set_permissions(&tmp, meta.permissions());
+        }
+        fs::rename(&tmp, target).map_err(|e| FileError::io(target, e))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+// ---------- создание, переименование, корзина ----------
+
+#[derive(Serialize, Debug)]
+pub struct PathResult {
+    /// Новый путь относительно корня.
+    path: String,
+}
+
+impl FilesState {
+    fn root_of(&self, plugin: &str, root: &str) -> Result<PathBuf> {
+        let root = PathBuf::from(root);
+        if !self.roots.lock().unwrap().of(plugin).contains(&root) {
+            return Err(FileError::new(
+                ErrorCode::Denied,
+                format!("folder is not in the library: {}", root.display()),
+            ));
+        }
+        Ok(root)
+    }
+}
+
+fn create_entry(root: &Path, dir: &str, name: &str, content: Option<&str>) -> Result<PathResult> {
+    check_name(name)?;
+    let parent = resolve_dir(root, dir)?;
+    let target = parent.join(name);
+    let result = match content {
+        // create_new: существующий файл не затирается даже при гонке.
+        Some(text) => fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .and_then(|mut f| f.write_all(text.as_bytes())),
+        None => fs::create_dir(&target),
+    };
+    match result {
+        Ok(()) => Ok(PathResult {
+            path: rel_of(root, &target),
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(FileError::new(
+            ErrorCode::Exists,
+            format!("already exists: {name}"),
+        )),
+        Err(e) => Err(FileError::io(&target, e)),
+    }
+}
+
+/// Новый файл в папке `dir` (`""` — корень). Существующий не перезаписывается.
+#[tauri::command]
+pub fn files_create_file(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    dir: String,
+    name: String,
+    content: Option<String>,
+) -> Result<PathResult> {
+    let root = state.root_of(&plugin, &root)?;
+    create_entry(&root, &dir, &name, Some(content.as_deref().unwrap_or("")))
+}
+
+#[tauri::command]
+pub fn files_create_dir(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    dir: String,
+    name: String,
+) -> Result<PathResult> {
+    let root = state.root_of(&plugin, &root)?;
+    create_entry(&root, &dir, &name, None)
+}
+
+fn rename_entry(root: &Path, path: &str, new_name: &str) -> Result<PathResult> {
+    check_name(new_name)?;
+    // Путь существует и (с учётом symlink-ов) лежит внутри корня.
+    resolve_inside(root, path)?;
+    // Переименовываем саму запись в папке, а не цель symlink-а.
+    let rel = Path::new(path);
+    let parent = match rel.parent() {
+        Some(p) if !p.as_os_str().is_empty() => resolve_inside(root, &p.to_string_lossy())?,
+        _ => root.to_path_buf(),
+    };
+    let source = parent.join(rel.file_name().unwrap_or_default());
+    let target = parent.join(new_name);
+    if target == source {
+        return Ok(PathResult {
+            path: rel_of(root, &target),
+        });
+    }
+    // Смена только регистра на регистронезависимой ФС — тот же файл, это не «уже есть».
+    let same_file = fs::symlink_metadata(&target).is_ok()
+        && target.canonicalize().ok().as_deref() == Some(source.as_path());
+    if fs::symlink_metadata(&target).is_ok() && !same_file {
+        return Err(FileError::new(
+            ErrorCode::Exists,
+            format!("already exists: {new_name}"),
+        ));
+    }
+    fs::rename(&source, &target).map_err(|e| FileError::io(&source, e))?;
+    Ok(PathResult {
+        path: rel_of(root, &target),
+    })
+}
+
+/// Переименовать файл или папку в пределах той же папки. Существующее не затирается.
+#[tauri::command]
+pub fn files_rename(
+    state: State<FilesState>,
+    plugin: String,
+    root: String,
+    path: String,
+    new_name: String,
+) -> Result<PathResult> {
+    let root = state.root_of(&plugin, &root)?;
+    rename_entry(&root, &path, &new_name)
+}
+
+/// Файл или папку — в системную корзину (можно восстановить). Сам корень удалить нельзя.
+#[tauri::command]
+pub async fn files_trash(app: AppHandle, plugin: String, root: String, path: String) -> Result<()> {
+    let target = {
+        let state = app.state::<FilesState>();
+        let root = state.root_of(&plugin, &root)?;
+        resolve_inside(&root, &path)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        trash::delete(&target)
+            .map_err(|e| FileError::new(ErrorCode::Io, format!("{}: {e}", target.display())))
+    })
+    .await
+    .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
+}
+
+/// Показать в файловом менеджере: файл — выделенным в его папке; `""` — сам корень.
+#[tauri::command]
+pub fn files_reveal(app: AppHandle, plugin: String, root: String, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let state = app.state::<FilesState>();
+    let root = state.root_of(&plugin, &root)?;
+    let target = if path.is_empty() {
+        root
+    } else {
+        resolve_inside(&root, &path)?
+    };
+    app.opener()
+        .reveal_item_in_dir(&target)
+        .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))
+}
+
+// ---------- наблюдение ----------
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ChangedPayload {
+    plugin_id: String,
+    root: String,
+    /// Изменившиеся пути относительно корня (`/`); скрытые не включаются.
+    paths: Vec<String>,
+}
+
+fn rel_path(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    if parts.iter().any(|p| p.starts_with('.')) {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), String> {
+    let handle = app.clone();
+    let debouncer = new_debouncer(
+        Duration::from_millis(300),
+        None,
+        move |res: DebounceEventResult| {
+            let Ok(events) = res else { return };
+            let changed: BTreeSet<&PathBuf> = events
+                .iter()
+                .filter(|e| !matches!(e.kind, EventKind::Access(_)))
+                .flat_map(|e| e.paths.iter())
+                .collect();
+            if changed.is_empty() {
+                return;
+            }
+            let state = handle.state::<FilesState>();
+            let roots = state.roots.lock().unwrap();
+            for (plugin, list) in &roots.0 {
+                for root in list {
+                    let paths: BTreeSet<String> =
+                        changed.iter().filter_map(|p| rel_path(root, p)).collect();
+                    if !paths.is_empty() {
+                        let _ = handle.emit(
+                            CHANGED_EVENT,
+                            ChangedPayload {
+                                plugin_id: plugin.clone(),
+                                root: root.display().to_string(),
+                                paths: paths.into_iter().collect(),
+                            },
+                        );
+                    }
+                }
+            }
+        },
+    )
+    .map_err(|e| format!("watcher: {e}"))?;
+    *app.state::<FilesState>().watcher.lock().unwrap() = Some(Watcher {
+        debouncer,
+        watched: BTreeSet::new(),
+    });
+    sync_watches(app);
+    Ok(())
+}
+
+/// Наблюдатель следит ровно за текущими корнями всех плагинов.
+fn sync_watches<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<FilesState>();
+    let wanted = state.roots.lock().unwrap().all();
+    let mut guard = state.watcher.lock().unwrap();
+    let Some(w) = guard.as_mut() else {
+        return;
+    };
+    for path in w.watched.difference(&wanted).cloned().collect::<Vec<_>>() {
+        let _ = w.debouncer.unwatch(&path);
+        w.watched.remove(&path);
+    }
+    for path in wanted.difference(&w.watched).cloned().collect::<Vec<_>>() {
+        // Папки может не быть (диск отключён) — попробуем снова при следующей синхронизации.
+        match w.debouncer.watch(&path, RecursiveMode::Recursive) {
+            Ok(()) => {
+                w.watched.insert(path);
+            }
+            Err(e) => log::warn!("watch {}: {e}", path.display()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    fn canon(dir: &tempfile::TempDir) -> PathBuf {
+        dir.path().canonicalize().unwrap()
+    }
+
+    #[test]
+    fn resolve_rejects_escapes() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::write(root.join("a.md"), "x").unwrap();
+        let outside = tmp();
+        fs::write(outside.path().join("secret.md"), "s").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.md"), root.join("link.md")).unwrap();
+
+        assert!(resolve_inside(&root, "a.md").is_ok());
+        for bad in ["", "../a.md", "/etc/passwd", "./a.md", "sub/../../a.md"] {
+            assert_eq!(
+                resolve_inside(&root, bad).unwrap_err().code,
+                ErrorCode::Denied,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            resolve_inside(&root, "link.md").unwrap_err().code,
+            ErrorCode::Denied
+        );
+        assert_eq!(
+            resolve_inside(&root, "missing.md").unwrap_err().code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn tree_filters_and_sorts() {
+        let d = tmp();
+        let root = canon(&d);
+        for dir in ["docs/deep", "empty", ".git", "node_modules/pkg", "Images"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in [
+            "b.md",
+            "A.MD",
+            "notes.txt",
+            "docs/deep/c.md",
+            ".hidden.md",
+            ".git/x.md",
+            "node_modules/pkg/r.md",
+            "Images/p.png",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+        }
+        let tree = build_tree(&root, &["md".into()], false).unwrap();
+        let names: Vec<&str> = tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["docs", "A.MD", "b.md"]);
+        let deep = &tree[0].children.as_ref().unwrap()[0];
+        assert_eq!(deep.path, "docs/deep");
+        assert_eq!(deep.children.as_ref().unwrap()[0].path, "docs/deep/c.md");
+
+        let all = build_tree(&root, &[], false).unwrap();
+        let names: Vec<&str> = all.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["docs", "empty", "Images", "A.MD", "b.md", "notes.txt"]
+        );
+
+        // Только .md, но пустые папки тоже (для «Новая папка»).
+        let keep = build_tree(&root, &["md".into()], true).unwrap();
+        let names: Vec<&str> = keep.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, ["docs", "empty", "Images", "A.MD", "b.md"]);
+        assert!(keep[2].children.as_ref().unwrap().is_empty());
+    }
+
+    #[test]
+    fn create_never_overwrites() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::create_dir(root.join("sub")).unwrap();
+        assert_eq!(
+            create_entry(&root, "", "a.md", Some("x")).unwrap().path,
+            "a.md"
+        );
+        assert_eq!(
+            create_entry(&root, "sub", "b.md", Some("")).unwrap().path,
+            "sub/b.md"
+        );
+        assert_eq!(
+            create_entry(&root, "sub", "new", None).unwrap().path,
+            "sub/new"
+        );
+        assert_eq!(
+            create_entry(&root, "", "a.md", Some("y")).unwrap_err().code,
+            ErrorCode::Exists
+        );
+        assert_eq!(fs::read_to_string(root.join("a.md")).unwrap(), "x");
+        assert_eq!(
+            create_entry(&root, "", "sub", None).unwrap_err().code,
+            ErrorCode::Exists
+        );
+        for bad in ["", " ", ".", "..", "a/b", "a\\b"] {
+            assert_eq!(
+                create_entry(&root, "", bad, None).unwrap_err().code,
+                ErrorCode::InvalidName,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            create_entry(&root, "../x", "a.md", None).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        assert_eq!(
+            create_entry(&root, "missing", "a.md", None)
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+    }
+
+    #[test]
+    fn rename_stays_in_folder_and_never_overwrites() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::create_dir_all(root.join("dir/inner")).unwrap();
+        fs::write(root.join("dir/a.md"), "a").unwrap();
+        fs::write(root.join("dir/b.md"), "b").unwrap();
+
+        assert_eq!(
+            rename_entry(&root, "dir/a.md", "c.md").unwrap().path,
+            "dir/c.md"
+        );
+        assert_eq!(fs::read_to_string(root.join("dir/c.md")).unwrap(), "a");
+        assert_eq!(
+            rename_entry(&root, "dir/c.md", "b.md").unwrap_err().code,
+            ErrorCode::Exists
+        );
+        assert_eq!(fs::read_to_string(root.join("dir/b.md")).unwrap(), "b");
+        assert_eq!(
+            rename_entry(&root, "dir/c.md", "../c.md").unwrap_err().code,
+            ErrorCode::InvalidName
+        );
+        assert_eq!(
+            rename_entry(&root, "dir/c.md", "C.md").unwrap().path,
+            "dir/C.md"
+        );
+        assert_eq!(
+            rename_entry(&root, "dir", "renamed").unwrap().path,
+            "renamed"
+        );
+        assert!(root.join("renamed/inner").is_dir());
+        assert_eq!(
+            rename_entry(&root, "../x", "y").unwrap_err().code,
+            ErrorCode::Denied
+        );
+    }
+
+    #[test]
+    fn write_keeps_permissions_and_detects_conflicts() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp();
+        let file = canon(&d).join("a.md");
+        fs::write(&file, "one\r\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+
+        let v1 = version_of(&file).unwrap();
+        let v2 = write_checked(&file, "two\r\n", Some(&v1)).unwrap().version;
+        assert_eq!(fs::read_to_string(&file).unwrap(), "two\r\n");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+
+        // Внешняя правка между чтением и записью.
+        std::thread::sleep(Duration::from_millis(10));
+        fs::write(&file, "external").unwrap();
+        let err = write_checked(&file, "three", Some(&v2)).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "external");
+        // Без ожидаемой версии — перезапись.
+        write_checked(&file, "forced", None).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "forced");
+        // Временных файлов не осталось.
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn rel_paths_skip_hidden() {
+        let root = Path::new("/r");
+        assert_eq!(
+            rel_path(root, Path::new("/r/a/b.md")).as_deref(),
+            Some("a/b.md")
+        );
+        assert_eq!(rel_path(root, Path::new("/r/.a.md.nakama-1.tmp")), None);
+        assert_eq!(rel_path(root, Path::new("/r/.git/HEAD")), None);
+        assert_eq!(rel_path(root, Path::new("/other/a.md")), None);
+    }
+}
