@@ -1,0 +1,6 @@
+/**
+ * Компоненты для плагинов (`@nakama/plugin-api/ui`): одна реализация на ядро и все плагины,
+ * во время работы их отдаёт приложение. Классы Tailwind попадают в CSS плагина через `theme.css`.
+ */
+export { FindBar } from "./find-bar.tsx"
+export { ResizeHandle } from "./resize-handle.tsx"

@@ -1,0 +1,36 @@
+{
+  "name": "@nakama/plugin-api",
+  "version": "0.1.0",
+  "description": "Контракт плагинов nakama: типы, definePlugin и общая тема Tailwind",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui": "./src/ui.tsx",
+    "./theme.css": "./theme.css",
+    "./vite": "./vite.ts"
+  },
+  "types": "./src/index.ts",
+  "files": [
+    "src",
+    "theme.css",
+    "vite.ts"
+  ],
+  "peerDependencies": {
+    "react": "^19",
+    "vite": "^8",
+    "@vitejs/plugin-react": "^6",
+    "@tailwindcss/vite": "^4",
+    "lucide-react": ">=1"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    },
+    "@vitejs/plugin-react": {
+      "optional": true
+    },
+    "@tailwindcss/vite": {
+      "optional": true
+    }
+  }
+}
