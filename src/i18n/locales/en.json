@@ -1,0 +1,87 @@
+{
+  "app": {
+    "home": "Project Management & Task Tracking"
+  },
+  "nav": {
+    "settings": "Settings"
+  },
+  "header": {
+    "language": "Language",
+    "theme": "Theme",
+    "toggleRightSidebar": "Toggle right sidebar"
+  },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
+  "plugins": {
+    "group": "Plugins",
+    "manage": "Plugins",
+    "title": "Plugins",
+    "folder": "Folder:",
+    "rescan": "Rescan",
+    "empty": "No plugins found. Put a plugin folder with manifest.json and main.js into the folder above.",
+    "notInApp": "Plugins work only inside the app window. This page is open in a regular browser, where the app core (Rust) is not available. Run: npm run tauri dev",
+    "hostFailed": "Plugin system failed to start: {{error}}",
+    "status": {
+      "active": "Active",
+      "loading": "Loading",
+      "disabled": "Disabled",
+      "error": "Error",
+      "invalid": "Invalid"
+    },
+    "enable": "Enable {{id}}",
+    "crashed": "Plugin “{{id}}” crashed: {{error}}",
+    "pageUnavailable": "This page is not available.",
+    "trust": {
+      "title": "Enable “{{name}}”?",
+      "body": "Plugins run inside the app with the same access as the app itself: they can read what you see, call any app command and send data over the network. Enable only plugins from authors you trust.",
+      "author": "Author: {{author}}",
+      "cancel": "Cancel",
+      "confirm": "Trust and enable"
+    },
+    "details": "Details",
+    "settings": "Settings",
+    "backToList": "Back to plugins",
+    "author": "Author: {{author}}",
+    "noReadme": "No description."
+  },
+  "dialog": {
+    "ok": "OK",
+    "cancel": "Cancel"
+  },
+  "settings": {
+    "title": "Settings",
+    "app": "Application",
+    "plugins": "Plugins",
+    "description": "Application and plugin settings.",
+    "tabOpenStyle": "Opening documents",
+    "tabOpenStyleOption": {
+      "preview": "Like VS Code",
+      "explicit": "Like Obsidian"
+    },
+    "tabOpenStyleHint": {
+      "preview": "A click opens a temporary tab (italic) that the next click replaces until you edit it; a double click keeps it open.",
+      "explicit": "A click opens the document in the current tab; a new tab only from the menu «Open in new tab» or with the middle mouse button."
+    }
+  },
+  "panels": {
+    "resizeLeft": "Resize the left panel",
+    "resizeRight": "Resize the right panel"
+  },
+  "spaces": {
+    "home": "Home",
+    "label": "Spaces",
+    "switch": "Switch space"
+  },
+  "tabs": {
+    "label": "Open tabs",
+    "pin": "Pin tab",
+    "unpin": "Unpin tab",
+    "close": "Close",
+    "closeOthers": "Close others",
+    "closeRight": "Close to the right",
+    "closeAll": "Close all"
+  }
+}
