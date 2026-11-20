@@ -1,0 +1,7 @@
+{
+  "id": "markdown-library",
+  "name": "Markdown library",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "description": "Folders of markdown files: tree in the sidebar, editor and preview"
+}

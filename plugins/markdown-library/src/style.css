@@ -1,0 +1,45 @@
+/* Только утилиты Tailwind, без preflight: базовые стили задаёт приложение. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
+@import "@nakama/plugin-api/theme.css";
+/* Классы prose для просмотра markdown. */
+@plugin "@tailwindcss/typography";
+
+@source "./";
+
+/* Цвета подсветки редактора (src/editor.ts) для светлой и тёмной темы. */
+:root {
+  --ml-link: oklch(0.5 0.17 255);
+  --ml-keyword: oklch(0.5 0.2 300);
+  --ml-string: oklch(0.5 0.13 150);
+  --ml-number: oklch(0.55 0.15 50);
+  --ml-type: oklch(0.5 0.12 200);
+  --ml-function: oklch(0.5 0.15 260);
+  --ml-selection: oklch(0.6 0.12 255 / 0.25);
+  --ml-match: oklch(0.8 0.15 90 / 0.35);
+  --ml-deleted: oklch(0.55 0.19 25);
+}
+.dark {
+  --ml-link: oklch(0.75 0.13 255);
+  --ml-keyword: oklch(0.75 0.15 300);
+  --ml-string: oklch(0.78 0.13 150);
+  --ml-number: oklch(0.8 0.13 60);
+  --ml-type: oklch(0.78 0.1 200);
+  --ml-function: oklch(0.78 0.12 260);
+  --ml-selection: oklch(0.65 0.12 255 / 0.35);
+  --ml-match: oklch(0.7 0.14 90 / 0.3);
+  --ml-deleted: oklch(0.72 0.15 25);
+}
+
+/* Подсветка кода в просмотре (src/highlight.tsx) — те же цвета, что в редакторе. */
+.ml-tok-keyword { color: var(--ml-keyword); }
+.ml-tok-string { color: var(--ml-string); }
+.ml-tok-number { color: var(--ml-number); }
+.ml-tok-comment { color: var(--muted-foreground); font-style: italic; }
+.ml-tok-type { color: var(--ml-type); }
+.ml-tok-function { color: var(--ml-function); }
+.ml-tok-deleted { color: var(--ml-deleted); }
+.ml-tok-strong { font-weight: 700; }
+.ml-tok-em { font-style: italic; }
+.ml-tok-link { color: var(--ml-link); }
