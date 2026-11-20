@@ -1,0 +1,2 @@
+# Линт изменённых файлов перед коммитом: ESLint для TS/JS, rustfmt --check для Rust.
+npx lint-staged
