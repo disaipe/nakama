@@ -14,6 +14,8 @@
     "windows": [
       {
         "title": "Nakama",
+        "dragDropEnabled": false,
+        "decorations": false,
         "width": 1280,
         "height": 800
       }

@@ -26,5 +26,8 @@ dist-ssr
 # Tools
 .codegraph
 
-# Результат npm run build:app
+# Собранные бинарники: npm run build:app / build:release / build:server
 /bin
+
+# Сборка Rust (общий cargo workspace)
+/target

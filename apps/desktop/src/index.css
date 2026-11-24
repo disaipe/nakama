@@ -4,6 +4,9 @@
 @import "@fontsource-variable/geist";
 /* Классы prose: описание плагина (README.md). */
 @plugin "@tailwindcss/typography";
+/* Компоненты @nakama/plugin-api/ui (ResizeHandle, FindBar) рисует и само приложение: Tailwind
+   сканирует только apps/desktop, папку пакета нужно указать явно. */
+@source "../../../packages/plugin-api/src";
 
 @custom-variant dark (&:is(.dark *));
 

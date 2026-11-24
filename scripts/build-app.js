@@ -5,9 +5,9 @@
 //   npm run build:release                    — бинарник и пакеты из bundle.targets в tauri.conf.json
 //   npm run build:release -- --bundles deb   — бинарник и указанный формат
 //
-// `--cargo-profile <имя>` — профиль Cargo (см. src-tauri/Cargo.toml); по умолчанию release.
+// `--cargo-profile <имя>` — профиль Cargo (см. корневой Cargo.toml); по умолчанию release.
 //
-// Cargo по-прежнему собирает в src-tauri/target/ (там кэш инкрементальной сборки);
+// Cargo собирает в общий target/ workspace (там кэш инкрементальной сборки);
 // в bin/ попадают только файлы этой сборки: бинарник и пакеты, созданные в ней.
 // Каталог bin/ не очищается: файлы с теми же именами заменяются, остальные остаются как есть.
 import { spawnSync } from "node:child_process"
@@ -19,14 +19,14 @@ const root = path.resolve(import.meta.dirname, "..")
 const args = process.argv.slice(2)
 const i = args.indexOf("--cargo-profile")
 const profile = i === -1 ? "release" : args.splice(i, 2)[1]
-const release = path.join(root, "src-tauri/target", profile)
+const release = path.join(root, "target", profile)
 const bin = path.join(root, "bin")
 const exe = process.platform === "win32" ? "nakama.exe" : "nakama"
 
 const started = Date.now()
 const cargoArgs = profile === "release" ? [] : ["--", "--profile", profile]
 const build = spawnSync("npx", ["tauri", "build", ...args, ...cargoArgs], {
-  cwd: root,
+  cwd: path.join(root, "apps/desktop"),
   stdio: "inherit",
   shell: process.platform === "win32",
 })

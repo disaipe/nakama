@@ -6,7 +6,7 @@ import globals from "globals"
 import tseslint from "typescript-eslint"
 
 export default defineConfig([
-  globalIgnores(["**/dist", "src-tauri", "node_modules"]),
+  globalIgnores(["**/dist", "**/src-tauri", "**/node_modules", "target"]),
   {
     files: ["**/*.{ts,tsx,js}"],
     extends: [
@@ -25,11 +25,11 @@ export default defineConfig([
   },
   {
     // Компоненты shadcn экспортируют рядом с компонентами варианты (buttonVariants) и хуки.
-    files: ["src/components/ui/**", "plugin-template/src/components/ui/**", "plugins/*/src/components/ui/**"],
+    files: ["apps/desktop/src/components/ui/**", "templates/*/src/components/ui/**", "plugins/*/src/components/ui/**"],
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
-    files: ["*.config.{ts,js}", "plugin-template/*.config.ts", "scripts/**"],
+    files: ["**/*.config.{ts,js}", "scripts/**", "apps/desktop/scripts/**"],
     languageOptions: { globals: globals.node },
   },
 ])

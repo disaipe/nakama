@@ -1,0 +1,47 @@
+# Один cargo workspace на весь Rust-код: общий Cargo.lock и общий каталог target/.
+# Платформа сборки задаётся при запуске (`--target`): сервер собирается под aarch64/x86_64
+# musl отдельно от десктопа (apps/server/deploy/build.sh → bin/).
+[workspace]
+members = ["apps/desktop/src-tauri", "apps/server", "crates/sync-proto"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+sync-proto = { path = "crates/sync-proto" }
+nakama-server = { path = "apps/server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.2"
+
+# Профили действуют только из корня workspace.
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Отладочная сборка (`cargo build`, `cargo test`, `tauri dev`): у библиотек без отладочной
+# информации, у своего кода — только номера строк (трейсы ошибок с файлом и строкой).
+# Полная отладочная информация давала каталог target/debug в 14 ГБ и долгую компоновку.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
+
+# Локальный бинарник (`npm run build:app`): без оптимизации всей программы (LTO) и с
+# параллельной компиляцией — после правки Rust ~1 мин вместо ~4, бинарник немного больше.
+# Пакеты для распространения (`npm run build:release`) и сервер — с полной оптимизацией выше.
+[profile.release-local]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

@@ -9,7 +9,10 @@ const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss(), pluginTheme(import.meta.dirname)],
+  plugins: [react(), tailwindcss(), pluginTheme(
+      path.resolve(import.meta.dirname, "src/index.css"),
+      path.resolve(import.meta.dirname, "../../packages/plugin-api/theme.css"),
+    )],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
