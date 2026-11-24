@@ -38,11 +38,13 @@ use tauri_plugin_dialog::DialogExt;
 use crate::files::write_atomic;
 
 mod branches;
+mod edit;
 mod ops;
 mod remotes;
 mod sequence;
 mod worktrees;
 pub use branches::*;
+pub use edit::*;
 pub use ops::*;
 pub use remotes::*;
 pub use sequence::*;
@@ -100,6 +102,14 @@ pub enum ErrorCode {
     CheckedOut,
     /// Индекс занят другим процессом git (IDE, терминал) — повторить позже.
     IndexLocked,
+    /// Файл изменился на диске после чтения (правка в просмотре изменений).
+    Changed,
+    /// Файла нет.
+    NotFound,
+    /// Файл слишком большой для правки.
+    TooLarge,
+    /// Двоичный файл или не UTF-8 — правка невозможна.
+    Binary,
 }
 
 #[derive(Debug, Serialize)]
@@ -416,6 +426,10 @@ fn classify_error(stderr: &str) -> ErrorCode {
     } else if has("would be overwritten by")
         || has("Please commit your changes or stash them")
         || has("contains modified or untracked files")
+        // rebase с изменениями в рабочем каталоге; reset --keep, когда правки пересекаются с коммитом.
+        || has("cannot rebase: You have unstaged changes")
+        || has("cannot rebase: Your index contains uncommitted changes")
+        || has("not uptodate. Cannot merge")
     {
         ErrorCode::Dirty
     } else if has("is not fully merged") {

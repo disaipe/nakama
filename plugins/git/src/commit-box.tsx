@@ -20,11 +20,12 @@ export function createCommitBox(ctx: PluginContext, ops: Ops) {
     const path = tree.wt.path
     const [message, setMessage] = useState(() => ops.drafts.get(path) ?? "")
     const [amend, setAmend] = useState(false)
-    // Другой рабочий каталог — его черновик.
+    const revision = ops.draftRevision
+    // Другой рабочий каталог — его черновик; черновик подставили снаружи — перечитать.
     useEffect(() => {
       setMessage(ops.drafts.get(path) ?? "")
       setAmend(false)
-    }, [path])
+    }, [path, revision])
     const change = (text: string) => {
       setMessage(text)
       ops.drafts.set(path, text)

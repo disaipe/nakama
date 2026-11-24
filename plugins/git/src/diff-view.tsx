@@ -1,13 +1,30 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { findInText, useFind, useT, type FindState, type PluginContext } from "@nakama/plugin-api"
 import { FindBar } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { ArrowLeftIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CopyIcon,
+  FileCodeIcon,
+  GitCompareIcon,
+  MinusIcon,
+  PencilIcon,
+  PlusIcon,
+  Undo2Icon,
+  XIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { dirName, fileName } from "./changes.ts"
 import { changedRange, countLines, pairedLines, splitRows, type DiffLine, type FileDiff, type Hunk } from "./diff.ts"
-import type { DiffStore } from "./diff-store.ts"
+import type { DiffStore, DiffTarget } from "./diff-store.ts"
+import type { EditTarget } from "./edit-session.ts"
+import type { EditMode, EditStore } from "./edits.ts"
+import { createFileEditor, type EditorHandle } from "./file-editor.tsx"
+import { mapSegments, type MapMark, type MapSegment } from "./diff-map.ts"
+import { DiffMap } from "./diff-map.tsx"
 import { highlightLines, languageFor, markRange, type Token } from "./highlight.ts"
 import { useObservable } from "./observable.ts"
 import { buildPatch } from "./patch.ts"
@@ -27,6 +44,43 @@ type Row =
 
 const isChange = (r: Row) =>
   r.type === "line" ? r.line.kind !== "ctx" : r.type === "pair" ? r.left !== r.right : false
+
+/** Метки строки для карты diff: одна колонка — вид строки, две — удаление слева и добавление справа. */
+function mapMarks(r: Row): MapMark[] {
+  if (r.type === "hunk") return [{ lane: "full", kind: "hunk" }]
+  if (r.type === "line") return r.line.kind === "ctx" ? [] : [{ lane: "full", kind: r.line.kind }]
+  if (r.left === r.right) return []
+  const out: MapMark[] = []
+  if (r.left) out.push({ lane: "old", kind: "del" })
+  if (r.right) out.push({ lane: "new", kind: "add" })
+  return out
+}
+
+/** Табуляция → пробелы до позиции, кратной `size` (как `tab-size` в просмотре). */
+function expandTabs(text: string, size = 4) {
+  if (!text.includes("\t")) return text
+  let out = ""
+  for (const ch of text) out += ch === "\t" ? " ".repeat(size - (out.length % size)) : ch
+  return out
+}
+
+let canvas: HTMLCanvasElement | null = null
+
+/** Ширина самой длинной строки в пикселях шрифтом `font` (canvas подбирает запасные шрифты как DOM). */
+function measureLines(lines: string[], font: string): number | null {
+  canvas ??= document.createElement("canvas")
+  const c = canvas.getContext("2d")
+  if (!c) return null
+  c.font = font
+  let max = 0
+  const seen = new Set<string>()
+  for (const line of lines) {
+    if (seen.has(line)) continue
+    seen.add(line)
+    max = Math.max(max, c.measureText(expandTabs(line)).width)
+  }
+  return max
+}
 
 function buildRows(file: FileDiff, split: boolean): Row[] {
   const rows: Row[] = []
@@ -101,7 +155,18 @@ const isTyping = (t: EventTarget | null) =>
 /** Действия частичного индексирования: что можно сделать с изменениями этого diff. */
 type PartialAction = "stage" | "unstage" | "discard"
 
-export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStore, seq: Sequence) {
+/**
+ * Что можно править: файл рабочего каталога (не подготовленное, не коммит и не stash), если он
+ * не удалён и не двоичный. Новый файл сравнивается с пустым.
+ */
+function editTargetOf(target: DiffTarget | null, file: FileDiff | null): EditTarget | null {
+  if (!target || target.stash || (target.kind !== "worktree" && target.kind !== "untracked")) return null
+  if (file && (file.binary || file.status === "deleted")) return null
+  return { path: target.path, file: target.file, base: target.kind === "untracked" ? "none" : "index" }
+}
+
+export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStore, seq: Sequence, edits: EditStore) {
+  const FileEditor = createFileEditor(ctx)
   /**
    * Частичное индексирование доступно для изменений рабочего каталога и подготовленных — не для
    * коммита, конфликта, бинарного файла и не при «без учёта пробелов» (патч разошёлся бы с файлом).
@@ -277,6 +342,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     find,
     hits,
     step,
+    editable,
   }: {
     file: FileDiff | null
     change: number
@@ -285,6 +351,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     find: FindState
     hits: number
     step: (d: 1 | -1) => void
+    editable: boolean
   }) {
     const t = useT(ctx)
     const target = store.target!
@@ -292,8 +359,25 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     const seg = (on: boolean) => (on ? "secondary" : "ghost")
     const path = target.file
     const orig = file?.status === "renamed" || file?.status === "copied" ? file.oldPath : target.origPath
+    const editing = editable && edits.mode !== "view"
+    const session = editing ? edits.session : null
+    const modeButton = (m: EditMode, Icon: typeof PencilIcon) => (
+      <Button
+        key={m}
+        size="sm"
+        variant={seg(edits.mode === m)}
+        aria-pressed={edits.mode === m}
+        title={t(`edit.mode.${m}Hint`)}
+        data-git-edit-mode={m}
+        onClick={() => edits.setMode(m)}
+      >
+        <Icon />
+        {t(`edit.mode.${m}`)}
+      </Button>
+    )
     return (
-      <div className="sticky top-0 z-10 flex min-w-0 flex-col gap-1 border-b bg-background pb-2">
+      // Прилипает к верху прокручиваемого предка: области страницы (под верхней полосой) или своей колонки.
+      <div className="sticky top-0 z-10 flex min-w-0 flex-col gap-1 border-b bg-background pb-2" data-git-diff-toolbar>
         <div className="flex min-w-0 items-center gap-2">
           <Button variant="ghost" size="icon-sm" title={t("diff.back")} aria-label={t("diff.back")} data-git-diff-back onClick={() => store.close()}>
             <ArrowLeftIcon />
@@ -315,39 +399,57 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
           )}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex items-center gap-0.5" role="group" aria-label={t("diff.view")}>
-            {(["unified", "split"] as const).map((m) => (
-              <Button key={m} size="sm" variant={seg(store.mode === m)} aria-pressed={store.mode === m} data-git-diff-mode={m} onClick={() => store.setMode(m)}>
-                {t(`diff.${m}`)}
-              </Button>
-            ))}
-          </div>
-          <Button size="sm" variant={seg(store.fullFile)} aria-pressed={store.fullFile} data-git-diff-full onClick={() => store.setFullFile(!store.fullFile)}>
-            {t("diff.fullFile")}
-          </Button>
-          <Button
-            size="sm"
-            variant={seg(store.ignoreWhitespace)}
-            aria-pressed={store.ignoreWhitespace}
-            data-git-diff-ws
-            onClick={() => store.setIgnoreWhitespace(!store.ignoreWhitespace)}
-          >
-            {t("diff.ignoreWhitespace")}
-          </Button>
+          {editable && (
+            <div className="flex items-center gap-0.5" role="group" aria-label={t("edit.mode.label")} data-git-edit-modes>
+              {modeButton("view", GitCompareIcon)}
+              {modeButton("edit", PencilIcon)}
+              {modeButton("file", FileCodeIcon)}
+            </div>
+          )}
+          {edits.mode !== "file" || !editable ? (
+            <div className="flex items-center gap-0.5" role="group" aria-label={t("diff.view")}>
+              {(["unified", "split"] as const).map((m) => (
+                <Button key={m} size="sm" variant={seg(store.mode === m)} aria-pressed={store.mode === m} data-git-diff-mode={m} onClick={() => store.setMode(m)}>
+                  {t(`diff.${m}`)}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {(edits.mode !== "file" || !editable) && (
+            <Button size="sm" variant={seg(store.fullFile)} aria-pressed={store.fullFile} data-git-diff-full onClick={() => store.setFullFile(!store.fullFile)}>
+              {t("diff.fullFile")}
+            </Button>
+          )}
+          {!editing && (
+            <Button
+              size="sm"
+              variant={seg(store.ignoreWhitespace)}
+              aria-pressed={store.ignoreWhitespace}
+              data-git-diff-ws
+              onClick={() => store.setIgnoreWhitespace(!store.ignoreWhitespace)}
+            >
+              {t("diff.ignoreWhitespace")}
+            </Button>
+          )}
           <div className="ml-auto flex items-center gap-1">
+            {session && (
+              <span className="text-xs text-muted-foreground" data-git-edit-status={session.status}>
+                {t(`edit.status.${session.status}`)}
+              </span>
+            )}
             <span className="text-xs text-muted-foreground tabular-nums" data-git-diff-position={`${change + 1}/${changes}`}>
-              {changes > 0 && t("diff.position", { n: Math.max(1, change + 1), total: changes })}
+              {!editing && changes > 0 && t("diff.position", { n: Math.max(1, change + 1), total: changes })}
             </span>
-            <Button variant="ghost" size="icon-xs" disabled={changes === 0} title={t("diff.prev")} aria-label={t("diff.prev")} data-git-diff-prev onClick={() => go(-1)}>
+            <Button variant="ghost" size="icon-xs" disabled={!editing && changes === 0} title={t("diff.prev")} aria-label={t("diff.prev")} data-git-diff-prev onClick={() => go(-1)}>
               <ChevronUpIcon />
             </Button>
-            <Button variant="ghost" size="icon-xs" disabled={changes === 0} title={t("diff.next")} aria-label={t("diff.next")} data-git-diff-next onClick={() => go(1)}>
+            <Button variant="ghost" size="icon-xs" disabled={!editing && changes === 0} title={t("diff.next")} aria-label={t("diff.next")} data-git-diff-next onClick={() => go(1)}>
               <ChevronDownIcon />
             </Button>
           </div>
         </div>
-        <FindBar ctx={ctx} state={find} total={hits} onNext={() => step(1)} onPrev={() => step(-1)} />
-        {store.selected.size > 0 && partialActions().length > 0 && (
+        {!editing && <FindBar ctx={ctx} state={find} total={hits} onNext={() => step(1)} onPrev={() => step(-1)} />}
+        {!editing && store.selected.size > 0 && partialActions().length > 0 && (
           <div className="flex flex-wrap items-center gap-2" data-testid="git-diff-selection" data-count={store.selected.size}>
             <PartialButtons lines={store.selected} scope="lines" size="sm" />
             <Button size="sm" variant="ghost" onClick={() => store.clearSelection()} data-git-partial-clear>
@@ -356,7 +458,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
             </Button>
           </div>
         )}
-        {store.ignoreWhitespace && (target.kind === "worktree" || target.kind === "staged") && file && !file.binary && (
+        {!editing && store.ignoreWhitespace && (target.kind === "worktree" || target.kind === "staged") && file && !file.binary && (
           <p className="text-xs text-muted-foreground">{t("partial.noWhitespace")}</p>
         )}
         {file && (file.oldMode || file.newMode) && file.oldMode !== file.newMode && file.status === "modified" && (
@@ -371,7 +473,23 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
   return function DiffView({ className }: { className?: string }) {
     const t = useT(ctx)
     useObservable(store)
+    useObservable(edits)
     const { file, target } = store
+    // Правка: открыть сессию файла (или закрыть прежнюю) при смене файла и вида.
+    const editTarget = editTargetOf(target, file)
+    const editable = editTarget !== null
+    const editing = editable && edits.mode !== "view"
+    const editKeyValue = editing ? `${editTarget.path}\0${editTarget.file}\0${editTarget.base}` : ""
+    const editTargetRef = useRef(editTarget)
+    editTargetRef.current = editTarget
+    useEffect(() => {
+      edits.sync(editKeyValue ? editTargetRef.current : null)
+    }, [editKeyValue])
+    useEffect(() => () => edits.sync(null), [])
+    useObservable(edits.session ?? edits)
+    const editor = useRef<EditorHandle | null>(null)
+    const editingRef = useRef(editing)
+    editingRef.current = editing
     const split = store.mode === "split" && !file?.combined
     const rows = useMemo(() => (file ? buildRows(file, split) : []), [file, split])
     const tokens = useMemo(() => (file ? highlightFile(file) : null), [file])
@@ -382,16 +500,50 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     }, [file])
     // Начала блоков изменений — для перехода «следующее/предыдущее».
     const starts = useMemo(() => rows.flatMap((r, i) => (isChange(r) && (i === 0 || !isChange(rows[i - 1])) ? [i] : [])), [rows])
+    const segments = useMemo(() => mapSegments(rows.map(mapMarks)), [rows])
     const longest = useMemo(() => (file ? Math.max(0, ...file.hunks.flatMap((h) => h.lines.map((l) => l.text.length))) : 0), [file])
+    // Точная ширина самой длинной строки в пикселях (табы, эмодзи, широкие символы); до замера — по числу символов.
+    const [textWidth, setTextWidth] = useState<number | null>(null)
     const [change, setChange] = useState(-1)
     const list = useRef<HTMLDivElement>(null)
     const root = useRef<HTMLDivElement>(null)
+    const hasRows = rows.length > 0
+    useLayoutEffect(() => {
+      const el = list.current
+      setTextWidth(el && file ? measureLines(file.hunks.flatMap((h) => h.lines.map((l) => l.text)), getComputedStyle(el).font) : null)
+    }, [file, hasRows])
     const [start, end] = useVisibleRange(list, rows.length, ROW, 30)
+    // Полоса горизонтальной прокрутки, прилипшая к низу окна, и блок diff прокручиваются вместе.
+    const hbox = useRef<HTMLDivElement>(null)
+    const hbar = useRef<HTMLDivElement>(null)
+    const [overflowX, setOverflowX] = useState(false)
+    const [hboxWidth, setHboxWidth] = useState(0)
+    const syncFromBox = () => {
+      if (hbar.current && hbox.current && hbar.current.scrollLeft !== hbox.current.scrollLeft) hbar.current.scrollLeft = hbox.current.scrollLeft
+    }
+    const syncFromBar = () => {
+      if (hbar.current && hbox.current && hbox.current.scrollLeft !== hbar.current.scrollLeft) hbox.current.scrollLeft = hbar.current.scrollLeft
+    }
+    useLayoutEffect(() => {
+      const box = hbox.current
+      const inner = list.current
+      if (!box || !inner) return
+      const measure = () => {
+        setHboxWidth(inner.offsetWidth)
+        setOverflowX(inner.offsetWidth > box.clientWidth + 1)
+      }
+      measure()
+      const ro = new ResizeObserver(measure)
+      ro.observe(box)
+      ro.observe(inner)
+      return () => ro.disconnect()
+    }, [hasRows])
 
     // Поиск (Ctrl+F): совпадения по данным diff — в DOM только видимые строки.
     const find = useFind()
     const hits = useMemo(() => (find.open && find.pattern instanceof RegExp ? findHits(rows, find.pattern) : []), [rows, find.open, find.pattern])
     const hit = hits.length ? Math.min(find.index, hits.length - 1) : -1
+    const hitRows = useMemo(() => hits.map((h) => h.row), [hits])
     const marksOf = (row: number, side: Hit["side"]): Marks | undefined => {
       if (!hits.length) return undefined
       const out = hits.flatMap((h, k) => (h.row === row && h.side === side ? [{ start: h.start, end: h.end, current: k === hit }] : []))
@@ -463,6 +615,15 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
         if (document.querySelector("[role=dialog], [role=alertdialog]")) return
+        // Правка: поиск — свой у редактора (в нём Ctrl+F работает сам; фокус вне его — открыть).
+        if (editingRef.current) {
+          const inEditor = e.target instanceof Element && e.target.closest(".cm-editor")
+          if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyF" && !inEditor) {
+            e.preventDefault()
+            editor.current?.openSearch()
+          }
+          return
+        }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyF") {
           e.preventDefault()
           e.stopPropagation()
@@ -478,6 +639,10 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     }, [])
 
     const go = (d: 1 | -1) => {
+      if (editing) {
+        editor.current?.goChunk(d)
+        return
+      }
       if (starts.length === 0) return
       const next = change === -1 ? (d === 1 ? 0 : starts.length - 1) : (change + d + starts.length) % starts.length
       setChange(next)
@@ -485,6 +650,27 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     }
     const goRef = useRef(go)
     goRef.current = go
+
+    /** Карта diff: участок — переход к его блоку изменений (как F7), мимо — строка посередине видимой части. */
+    const pickFromMap = (row: number, segment: MapSegment | null) => {
+      if (segment) {
+        let k = starts.length - 1
+        while (k > 0 && starts[k] > segment.start) k--
+        if (k >= 0) {
+          setChange(k)
+          scrollToRow(starts[k])
+          return
+        }
+      }
+      const el = list.current
+      const parent = scrollParent(el)
+      if (!el) return
+      const view = parent?.getBoundingClientRect() ?? { top: 0, height: window.innerHeight }
+      const delta = el.getBoundingClientRect().top + row * ROW - (view.top + HEADER_SPACE + (view.height - HEADER_SPACE) / 2)
+      if (parent) parent.scrollBy({ top: delta })
+      else window.scrollBy({ top: delta })
+    }
+    const toolbarOf = useCallback(() => root.current?.querySelector<HTMLElement>("[data-git-diff-toolbar]") ?? null, [])
 
     // F7 / Shift+F7 и Alt+↓ / Alt+↑ — следующее и предыдущее изменение, где бы ни был фокус на странице.
     useEffect(() => {
@@ -517,7 +703,8 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       </p>
     )
     // Ширина под самую длинную строку: номера строк и знак — 7rem в одной колонке, по 4rem в каждой из двух.
-    const width = split ? `calc(${2 * longest}ch + 10rem)` : `calc(${longest}ch + 9rem)`
+    const text = textWidth === null ? `${longest}ch` : `${Math.ceil(textWidth)}px`
+    const width = split ? `calc(2 * ${text} + 10rem)` : `calc(${text} + 9rem)`
     return (
       <section
         ref={root}
@@ -531,20 +718,32 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
         data-rows={rows.length}
         onKeyDown={onKeyDown}
       >
-        <Toolbar file={file} change={change} changes={starts.length} go={go} find={find} hits={hits.length} step={step} />
+        <Toolbar file={file} change={change} changes={starts.length} go={go} find={find} hits={hits.length} step={step} editable={editable} />
+        {editing && edits.session && (
+          <FileEditor
+            key={editKeyValue}
+            session={edits.session}
+            layout={edits.mode === "file" ? "file" : split ? "split" : "unified"}
+            collapse={!store.fullFile}
+            handle={editor}
+          />
+        )}
         {store.error && <div className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">{store.error}</div>}
-        {store.truncated && (
+        {!editing && store.truncated && (
           <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm" data-testid="git-diff-truncated">
             {t("diff.truncated")}
           </div>
         )}
-        {store.loading && !file && !store.empty && message(t("loading"), "git-diff-loading")}
-        {store.empty && !store.loading && message(t(store.ignoreWhitespace ? "diff.onlyWhitespace" : "diff.none"), "git-diff-empty")}
+        {!editing && store.loading && !file && !store.empty && message(t("loading"), "git-diff-loading")}
+        {!editing && store.empty && !store.loading && message(t(store.ignoreWhitespace ? "diff.onlyWhitespace" : "diff.none"), "git-diff-empty")}
         {file?.binary && message(t("diff.binary"), "git-diff-binary")}
-        {file && !file.binary && file.hunks.length === 0 && message(t(file.status === "renamed" ? "diff.renamedOnly" : "diff.noText"), "git-diff-nohunks")}
-        {rows.length > 0 && (
+        {!editing && file && !file.binary && file.hunks.length === 0 && message(t(file.status === "renamed" ? "diff.renamedOnly" : "diff.noText"), "git-diff-nohunks")}
+        {!editing && rows.length > 0 && (
           // shrink-0: в колонке фиксированной высоты блок не сжимается и не становится своей вертикальной прокруткой.
-          <div className="shrink-0 overflow-x-auto rounded-md border">
+          <>
+          {/* Блок строк и карта справа; карта прилипает под шапкой diff. */}
+          <div className="flex shrink-0 items-start gap-1.5">
+          <div ref={hbox} className="git-diff-hscroll min-w-0 flex-1 overflow-x-auto rounded-md border" onScroll={syncFromBox}>
             <div
               ref={list}
               className="relative font-mono text-xs leading-5"
@@ -589,6 +788,30 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
               })}
             </div>
           </div>
+          <DiffMap
+            list={list}
+            toolbar={toolbarOf}
+            rows={rows.length}
+            row={ROW}
+            segments={segments}
+            hits={hitRows}
+            currentHit={hit}
+            bottomInset={overflowX ? 12 : 0}
+            label={t("diff.map")}
+            onPick={pickFromMap}
+          />
+          </div>
+          {/* Горизонтальная прокрутка у нижнего края окна: своя полоса блока — в самом его низу, за длинным diff не видна. */}
+          <div
+            ref={hbar}
+            className={cn("sticky bottom-0 z-10 -mt-2 mr-4 shrink-0 overflow-x-auto overflow-y-hidden bg-background", !overflowX && "hidden")}
+            onScroll={syncFromBar}
+            data-git-diff-hbar
+          >
+            {/* Высота — под полосу: в GTK она накладывается поверх содержимого и места не занимает. */}
+            <div className="h-3" style={{ width: hboxWidth }} />
+          </div>
+          </>
         )}
       </section>
     )

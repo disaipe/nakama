@@ -56,7 +56,7 @@ export function languageFor(path: string): LanguageSupport | null {
 }
 
 /** Классы токенов; цвета — в style.css (`--git-tok-*`). */
-const highlighter = tagHighlighter([
+export const highlighter = tagHighlighter([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], class: "git-tok-keyword" },
   { tag: [t.string, t.special(t.string), t.regexp], class: "git-tok-string" },
   { tag: [t.number, t.bool, t.null, t.atom], class: "git-tok-number" },

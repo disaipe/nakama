@@ -11,6 +11,9 @@ import { createRefFormView } from "./ref-form.tsx"
 import type { RefMenus } from "./ref-menus.ts"
 import { createRepoSettingsDialog, type RepoSettings } from "./repo-settings.tsx"
 import { createWorktreeDialog } from "./worktree-dialog.tsx"
+import { createMergeDialog } from "./merge-dialog.tsx"
+import { createRewordDialog } from "./reword-dialog.tsx"
+import type { Favorites } from "./favorites.ts"
 import type { Worktrees } from "./worktrees.ts"
 import { controlsFor, type Sequence } from "./sequence.ts"
 import { groupChanges } from "./changes.ts"
@@ -20,6 +23,7 @@ import { createDiffView } from "./diff-view.tsx"
 import type { History } from "./history.ts"
 import { createHistoryPanel } from "./history-panel.tsx"
 import { shortOid } from "./format.ts"
+import type { EditStore } from "./edits.ts"
 import { useObservable } from "./observable.ts"
 import { REPO_PAGE, treeName, type Repos } from "./repos.ts"
 import { createHeadText, trackingText } from "./status.tsx"
@@ -39,15 +43,19 @@ export function createRepoPage(
   settings: RepoSettings,
   worktrees: Worktrees,
   seq: Sequence,
+  favorites: Favorites,
+  edits: EditStore,
 ) {
   const HeadText = createHeadText(ctx)
-  const DiffView = createDiffView(ctx, repos, diff, seq)
+  const DiffView = createDiffView(ctx, repos, diff, seq, edits)
   const ChangesPanel = createChangesPanel(ctx, repos, diff, ops, seq, DiffView)
   const SyncBar = createSyncBar(ctx, ops)
-  const HistoryPanel = createHistoryPanel(ctx, repos, history, diff, DiffView, menus)
+  const HistoryPanel = createHistoryPanel(ctx, repos, history, diff, DiffView, menus, favorites)
   const RefFormView = createRefFormView(ctx, branches)
   const RepoSettingsDialog = createRepoSettingsDialog(ctx, repos, settings)
   const WorktreeDialog = createWorktreeDialog(ctx, worktrees)
+  const MergeDialog = createMergeDialog(ctx, seq)
+  const RewordDialog = createRewordDialog(ctx, seq)
 
   function Tabs({ tab, setTab, changes }: { tab: Tab; setTab: (t: Tab) => void; changes: number }) {
     const t = useT(ctx)
@@ -235,6 +243,8 @@ export function createRepoPage(
         {exists && (tab === "history" ? <HistoryPanel /> : <ChangesPanel tree={tree} />)}
         <RepoSettingsDialog />
         <WorktreeDialog />
+        <MergeDialog />
+        <RewordDialog />
       </div>
     )
   }

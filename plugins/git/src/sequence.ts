@@ -1,10 +1,13 @@
 /**
- * Операции над историей (merge, rebase, cherry-pick, revert, reset), незавершённая операция
+ * Операции над историей (merge, rebase, cherry-pick, revert, reset, отмена, удаление и
+ * смена сообщения неотправленного коммита), незавершённая операция
  * (продолжить, пропустить, прервать), конфликты, stash и частичное индексирование.
  * Подтверждения и уведомления — здесь; UI только вызывает методы.
  */
 import {
   GitError,
+  type GitCommitDetails,
+  type GitMergeMode,
   type GitOperation,
   type GitResetMode,
   type GitStash,
@@ -16,8 +19,35 @@ import { shortOid } from "./format.ts"
 import { Observable } from "./observable.ts"
 import type { Repos } from "./repos.ts"
 
-export type MergeMode = "ff" | "no-ff"
-export const MERGE_MODE_DEFAULT: MergeMode = "ff"
+export const MERGE_MODES: readonly GitMergeMode[] = ["ff", "no-ff", "squash"]
+export const MERGE_MODE_DEFAULT: GitMergeMode = "ff"
+
+/** Форма диалога «Слияние». Выбор режима и флажка запоминается для следующего раза. */
+export interface MergeForm {
+  path: string
+  rev: string
+  /** Что сливаем — для подписей. */
+  label: string
+  into: string
+  mode: GitMergeMode
+  /** Остановиться перед коммитом слияния; у squash не показывается — коммита нет и так. */
+  noCommit: boolean
+}
+
+/** Форма диалога «Изменить сообщение коммита». */
+export interface RewordForm {
+  path: string
+  oid: string
+  message: string
+  /** Сообщение до правки: не изменилось — сохранять нечего. */
+  original: string
+}
+
+/** Список файлов для подтверждения: первые 8 столбиком и «…и ещё N». */
+export function fileList(paths: readonly string[], more: (n: number) => string): string {
+  const shown = paths.slice(0, 8).join("\n")
+  return paths.length > 8 ? `${shown}\n${more(paths.length - 8)}` : shown
+}
 
 /** Что можно сделать с незавершённой операцией. */
 export function controlsFor(op: GitOperation | null, conflicts: number): { continue: boolean; skip: boolean; abort: boolean } {
@@ -36,6 +66,14 @@ export class Sequence extends Observable {
   stashes = new Map<string, GitStash[]>()
   /** Идёт операция (кнопки недоступны). */
   busy = false
+  /** Открытый диалог «Слияние». */
+  mergeForm: MergeForm | null = null
+  /** Открытый диалог «Изменить сообщение». */
+  rewordForm: RewordForm | null = null
+  /** Сообщение коммита изменено — у него новый хеш; задаёт main.tsx (выбрать его в истории). */
+  onReworded: (path: string, oid: string, created: string) => void = () => {}
+  /** Предложить текст черновика коммита (squash, отменённый коммит); задаёт main.tsx. */
+  suggestDraft: (path: string, message: string) => void = () => {}
 
   private ctx: PluginContext
   private repos: Repos
@@ -77,14 +115,26 @@ export class Sequence extends Observable {
     if (repo) await this.repos.refresh(repo)
   }
 
-  /** Запустить шаг: остановка — предупреждение и переход к «Изменениям», ошибка — уведомление. */
-  private async run(path: string, errorKey: string, doneKey: string, vars: Record<string, string>, work: () => Promise<GitStepResult>) {
+  /**
+   * Запустить шаг: остановка — предупреждение и переход к «Изменениям», ошибка — уведомление.
+   * `handle` — свой разбор итога; вернул `true` — обычные уведомления не нужны.
+   */
+  private async run(
+    path: string,
+    errorKey: string,
+    doneKey: string,
+    vars: Record<string, string>,
+    work: () => Promise<GitStepResult>,
+    handle?: (r: GitStepResult) => Promise<boolean>,
+  ) {
     if (this.busy) return
     this.busy = true
     this.notify()
     try {
       const r = await work()
-      if (r.stopped) {
+      if (handle && (await handle(r))) {
+        // уведомил сам
+      } else if (r.stopped) {
         this.ctx.ui.toast(this.t(`stopped.${r.stopped}`), { kind: "warning", description: this.t("stopped.hint") })
         this.showChanges()
       } else {
@@ -102,10 +152,63 @@ export class Sequence extends Observable {
     }
   }
 
-  async merge(path: string, rev: string, label = rev) {
-    const into = this.branchOf(path) ?? "HEAD"
-    const noFf = this.ctx.settings.get<MergeMode>("mergeMode", MERGE_MODE_DEFAULT) === "no-ff"
-    return this.run(path, "error.merge", "done.merge", { name: label, into }, () => this.ctx.git.merge(path, { rev, noFf }))
+  // ---------- слияние ----------
+
+  /** Диалог «Слияние» с выбором режима; открывает страницу рабочего каталога. */
+  openMerge(path: string, rev: string, label = rev) {
+    const saved = this.ctx.settings.get<GitMergeMode>("mergeMode", MERGE_MODE_DEFAULT)
+    this.repos.select(path)
+    this.mergeForm = {
+      path,
+      rev,
+      label,
+      into: this.branchOf(path) ?? "HEAD",
+      mode: MERGE_MODES.includes(saved) ? saved : MERGE_MODE_DEFAULT,
+      noCommit: this.ctx.settings.get<boolean>("mergeNoCommit", false),
+    }
+    this.notify()
+  }
+
+  updateMerge(patch: Partial<Pick<MergeForm, "mode" | "noCommit">>) {
+    if (!this.mergeForm) return
+    this.mergeForm = { ...this.mergeForm, ...patch }
+    this.notify()
+  }
+
+  closeMerge() {
+    this.mergeForm = null
+    this.notify()
+  }
+
+  /** Слить с выбранными в диалоге опциями и запомнить их. */
+  async submitMerge() {
+    const f = this.mergeForm
+    if (!f || this.busy) return
+    this.ctx.settings.set("mergeMode", f.mode)
+    this.ctx.settings.set("mergeNoCommit", f.noCommit)
+    this.mergeForm = null
+    const { path, rev, mode } = f
+    const noCommit = mode !== "squash" && f.noCommit
+    const vars = { name: f.label, into: f.into }
+    return this.run(path, "error.merge", "done.merge", vars, () => this.ctx.git.merge(path, { rev, mode, noCommit }), async (r) => {
+      if (mode === "squash") {
+        if (r.message === undefined) {
+          this.ctx.ui.toast(this.t("merge.upToDate", vars))
+        } else {
+          this.suggestDraft(path, r.message)
+          this.ctx.ui.toast(this.t("done.squash", vars), { kind: "success", description: this.t("done.squashHint") })
+          this.showChanges()
+        }
+        return true
+      }
+      if (r.stopped !== "merge" || !noCommit) return false
+      // Остановился сам (`--no-commit`) или из-за конфликтов — разные подсказки.
+      const status = await this.ctx.git.status(path).catch(() => null)
+      if (status?.files.some((file) => file.kind === "unmerged")) return false
+      this.ctx.ui.toast(this.t("done.mergePrepared", vars), { kind: "success", description: this.t("done.mergePreparedHint") })
+      this.showChanges()
+      return true
+    })
   }
 
   /** Перенести текущую ветку на `onto`: переписывает коммиты ветки — спросить. */
@@ -147,6 +250,105 @@ export class Sequence extends Observable {
     await this.refresh(path)
   }
 
+  // ---------- отмена неотправленного коммита ----------
+
+  /** Последний коммит уходит из ветки, его изменения — снова подготовлены, сообщение — в черновик. */
+  async undoCommit(path: string, oid: string, parent: string) {
+    const branch = this.branchOf(path) ?? "HEAD"
+    const ok = await this.ctx.ui.confirm({
+      title: this.t("undo.title", { oid: shortOid(oid) }),
+      description: this.t("undo.description", { branch }),
+      confirmLabel: this.t("undo.confirm"),
+    })
+    if (!ok) return
+    const message = await this.ctx.git.commit(path, oid).then((c) => c.message, () => "")
+    try {
+      await this.ctx.git.reset(path, parent, "soft")
+      if (message) this.suggestDraft(path, message)
+      this.ctx.ui.toast(this.t("done.undo", { oid: shortOid(oid) }), { kind: "success", description: this.t("done.undoHint") })
+      this.showChanges()
+    } catch (e) {
+      this.toastError("error.undo", e)
+    }
+    await this.refresh(path)
+  }
+
+  /** Удалить коммит вместе с изменениями (красное подтверждение со списком файлов); `later` — сколько коммитов после него. */
+  async dropCommit(path: string, oid: string, later: number) {
+    const branch = this.branchOf(path) ?? "HEAD"
+    let commit: GitCommitDetails
+    try {
+      commit = await this.ctx.git.commit(path, oid)
+    } catch (e) {
+      return this.toastError("error.drop", e)
+    }
+    const subject = commit.message.split("\n")[0]
+    const files = commit.files.map((f) => f.path)
+    const parts = [
+      subject,
+      this.t("drop.description", { branch }),
+      files.length ? `${this.t("drop.files", { n: files.length })}\n${fileList(files, (n) => this.t("worktree.more", { n }))}` : "",
+      later > 0 ? this.t("drop.later", { n: later }) : "",
+    ]
+    const ok = await this.ctx.ui.confirm({
+      title: this.t("drop.title", { oid: shortOid(oid) }),
+      description: parts.filter(Boolean).join("\n\n"),
+      confirmLabel: this.t("drop.confirm"),
+      danger: true,
+    })
+    if (!ok) return
+    return this.run(path, "error.drop", "done.drop", { oid: shortOid(oid) }, () => this.ctx.git.dropCommit(path, oid))
+  }
+
+  // ---------- сообщение неотправленного коммита ----------
+
+  /** Открыть диалог с текущим сообщением коммита. */
+  async openReword(path: string, oid: string) {
+    let message: string
+    try {
+      message = (await this.ctx.git.commit(path, oid)).message
+    } catch (e) {
+      return this.toastError("error.reword", e)
+    }
+    this.rewordForm = { path, oid, message, original: message }
+    this.notify()
+  }
+
+  updateReword(message: string) {
+    if (!this.rewordForm) return
+    this.rewordForm = { ...this.rewordForm, message }
+    this.notify()
+  }
+
+  closeReword() {
+    this.rewordForm = null
+    this.notify()
+  }
+
+  /** Сохранить сообщение: коммит и более поздние пересоздаются, рабочий каталог не меняется. */
+  async submitReword() {
+    const f = this.rewordForm
+    if (!f || this.busy || f.message.trim() === "") return
+    if (f.message.trim() === f.original.trim()) return this.closeReword()
+    this.rewordForm = null
+    this.busy = true
+    this.notify()
+    try {
+      const created = await this.ctx.git.rewordCommit(f.path, f.oid, f.message)
+      this.ctx.ui.toast(this.t("done.reword", { oid: shortOid(f.oid), created: shortOid(created) }), { kind: "success" })
+      this.onReworded(f.path, f.oid, created)
+    } catch (e) {
+      // Ошибка — диалог с введённым текстом возвращается, чтобы его не набирать заново.
+      this.rewordForm = f
+      if (e instanceof GitError && e.code === "busy") this.ctx.ui.toast(this.t("error.reword"), { kind: "error", description: this.t("seq.busy") })
+      else this.toastError("error.reword", e)
+    } finally {
+      this.busy = false
+      this.notify()
+      await this.refresh(f.path)
+    }
+  }
+
   /** Продолжить, пропустить, прервать (прервать — с подтверждением). */
   async control(path: string, action: "continue" | "skip" | "abort") {
     const op = this.operationOf(path)
@@ -182,6 +384,12 @@ export class Sequence extends Observable {
       this.ctx.log.warn("stashes", e)
     }
     this.notify()
+  }
+
+  /** Показать запись stash: страница рабочего каталога, вкладка «Изменения» (diff файла — справа). */
+  revealStash(path: string) {
+    this.repos.select(path)
+    this.showChanges()
   }
 
   async stashPush(path: string, options: { message?: string; includeUntracked: boolean }): Promise<boolean> {

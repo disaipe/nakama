@@ -1,8 +1,21 @@
-import { useRef, type KeyboardEvent, type MouseEvent } from "react"
+import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
 import { useSetting, useT, type GitDiffKind, type GitFileStatus, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { ResizeHandle } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { ArrowLeftToLineIcon, ArrowRightToLineIcon, CheckCheckIcon, CopyIcon, FolderIcon, ListIcon, ListTreeIcon, MinusIcon, PlusIcon, Undo2Icon } from "lucide-react"
+import {
+  ArchiveIcon,
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
+  CheckCheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  FolderIcon,
+  ListIcon,
+  ListTreeIcon,
+  MinusIcon,
+  PlusIcon,
+  Undo2Icon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { buildTree, dirName, fileName, groupChanges, GROUPS, toneOf, type Entry, type Group, type TreeNode } from "./changes.ts"
@@ -10,12 +23,24 @@ import { createCommitBox } from "./commit-box.tsx"
 import type { DiffStore } from "./diff-store.ts"
 import type { Ops } from "./ops.ts"
 import type { Sequence } from "./sequence.ts"
-import { createStashPanel } from "./stash-panel.tsx"
-import { useWide, useWidth } from "./layout.ts"
-import { useObservable } from "./observable.ts"
+import { createStashForm } from "./stash-panel.tsx"
+import { useFitHeight, useWide, useWidth } from "./layout.ts"
+import { Observable, useObservable } from "./observable.ts"
 import type { Repos, TreeState } from "./repos.ts"
 
 type View = "list" | "tree"
+
+/** Свёрнутые папки дерева изменений (на время работы приложения). */
+class CollapsedDirs extends Observable {
+  private set = new Set<string>()
+  has(key: string) {
+    return this.set.has(key)
+  }
+  toggle(key: string) {
+    if (!this.set.delete(key)) this.set.add(key)
+    this.notify()
+  }
+}
 const VIEW_DEFAULT: View = "list"
 /** Ширина списка изменений рядом с diff, px. */
 const LIST_DEFAULT = 320
@@ -35,7 +60,8 @@ export function createChangesPanel(
 ) {
   const t = (key: string) => () => ctx.i18n.t(key)
   const CommitBox = createCommitBox(ctx, ops)
-  const StashPanel = createStashPanel(ctx, seq, diff)
+  const StashForm = createStashForm(ctx, seq)
+  const collapsedDirs = new CollapsedDirs()
 
   /** Пути для операции: у переименования в индексе — и прежний путь (иначе удаление останется подготовленным). */
   const pathsOf = (entries: Entry<GitFileStatus>[]) =>
@@ -184,25 +210,51 @@ export function createChangesPanel(
     )
   }
 
-  function Tree({ root, nodes, depth }: { root: string; nodes: TreeNode<GitFileStatus>[]; depth: number }) {
+  /**
+   * Дерево папок группы. Папку сворачивают щелчком, Enter/Space или стрелками;
+   * свёрнутые запоминаются на время работы приложения (ключ — каталог, группа и путь).
+   */
+  function Tree({ root, group, nodes, depth }: { root: string; group: Group; nodes: TreeNode<GitFileStatus>[]; depth: number }) {
+    const tr = useT(ctx)
+    useObservable(collapsedDirs)
     return (
       <>
-        {nodes.map((node) =>
-          node.kind === "dir" ? (
-            <div key={`d:${node.path}`} data-git-dir={node.path}>
+        {nodes.map((node) => {
+          if (node.kind !== "dir") {
+            return <FileRow key={`f:${node.entry.file.path}`} root={root} entry={node.entry} depth={depth} showDir={false} />
+          }
+          const key = `${root}\0${group}\0${node.path}`
+          const open = !collapsedDirs.has(key)
+          return (
+            <div key={`d:${node.path}`} data-git-dir={node.path} data-open={open}>
               <div
-                className="flex h-7 min-w-0 items-center gap-2 pr-2 text-sm text-muted-foreground"
-                style={{ paddingLeft: 8 + depth * 16 }}
+                role="button"
+                tabIndex={0}
+                aria-expanded={open}
+                aria-label={tr(open ? "collapse" : "expand")}
+                className="flex h-7 min-w-0 cursor-default items-center gap-1 rounded-md pr-2 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                style={{ paddingLeft: 8 + depth * 16 - 4 }}
+                title={node.path}
+                data-git-dir-toggle
+                onClick={() => collapsedDirs.toggle(key)}
+                onKeyDown={(e: KeyboardEvent) => {
+                  if (e.code === "Enter" || e.code === "Space") {
+                    e.preventDefault()
+                    collapsedDirs.toggle(key)
+                  } else if ((e.code === "ArrowLeft" && open) || (e.code === "ArrowRight" && !open)) {
+                    e.preventDefault()
+                    collapsedDirs.toggle(key)
+                  }
+                }}
               >
+                <ChevronRightIcon className={cn("size-3.5 shrink-0 opacity-70 transition-transform", open && "rotate-90")} />
                 <FolderIcon className="size-4 shrink-0 opacity-70" />
                 <span className="truncate">{node.name}</span>
               </div>
-              <Tree root={root} nodes={node.children} depth={depth + 1} />
+              {open && <Tree root={root} group={group} nodes={node.children} depth={depth + 1} />}
             </div>
-          ) : (
-            <FileRow key={`f:${node.entry.file.path}`} root={root} entry={node.entry} depth={depth} showDir={false} />
-          ),
-        )}
+          )
+        })}
       </>
     )
   }
@@ -211,6 +263,7 @@ export function createChangesPanel(
     const tr = useT(ctx)
     useObservable(diff)
     const [view, setView] = useSetting<View>(ctx, "changesView", VIEW_DEFAULT)
+    const [stashing, setStashing] = useState(false)
     const files = tree.status?.files ?? []
     const groups = groupChanges(files)
     const root = tree.wt.path
@@ -223,13 +276,16 @@ export function createChangesPanel(
     const maxList = Math.max(LIST_MIN, Math.round(boxWidth * 0.6))
     const width = Math.min(Math.max(listWidth, LIST_MIN), maxList)
     const split = open && wide
+    // Колонки — до низа окна от своего места: страница не прокручивается, прокрутка — у каждой колонки своя
+    // (иначе низ колонок, с полосой горизонтальной прокрутки diff, уходит за край окна).
+    const fitHeight = useFitHeight(box, split)
     return (
       // Diff открыт на широком окне: список и diff — две колонки высотой в окно под шапкой,
       // у каждой своя прокрутка; ширина списка — ручкой между ними.
       <div
         ref={box}
-        className={cn("flex min-w-0 flex-col gap-4", split && "grid h-[calc(100svh-var(--app-header)-1rem)] gap-0")}
-        style={split ? { gridTemplateColumns: `${width}px minmax(0, 1fr)` } : undefined}
+        className={cn("flex min-w-0 flex-col gap-4", split && "grid gap-0")}
+        style={split ? { gridTemplateColumns: `${width}px minmax(0, 1fr)`, height: fitHeight ?? undefined } : undefined}
         data-git-changes-layout={split ? "split" : "stack"}
       >
         <div className={cn("relative min-h-0 min-w-0", open && !wide && "hidden")}>
@@ -243,6 +299,19 @@ export function createChangesPanel(
             <h3 className="text-sm font-semibold">{tr("changes.title")}</h3>
             {files.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{files.length}</span>}
             <div className="ml-auto flex items-center gap-0.5">
+              <Button
+                variant={stashing ? "secondary" : "ghost"}
+                size="icon-xs"
+                className="mr-1"
+                disabled={files.length === 0 && !stashing}
+                title={tr("stash.pushHint")}
+                aria-label={tr("stash.push")}
+                aria-pressed={stashing}
+                data-git-stash-push
+                onClick={() => setStashing(!stashing)}
+              >
+                <ArchiveIcon />
+              </Button>
               <Button
                 variant={view === "list" ? "secondary" : "ghost"}
                 size="icon-xs"
@@ -267,6 +336,7 @@ export function createChangesPanel(
               </Button>
             </div>
           </div>
+          {stashing && <StashForm root={root} onDone={() => setStashing(false)} />}
           {tree.status && <CommitBox tree={tree} staged={groups.staged.length} />}
           {tree.status?.truncated && (
             <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">{tr("changes.truncated")}</div>
@@ -285,7 +355,7 @@ export function createChangesPanel(
                 <Actions actions={actionsFor(root, g, groups[g])} scope={tr(`group.${g}`)} className="ml-auto" />
               </div>
               {view === "tree" ? (
-                <Tree root={root} nodes={buildTree(groups[g])} depth={0} />
+                <Tree root={root} group={g} nodes={buildTree(groups[g])} depth={0} />
               ) : (
                 groups[g].map((entry) => (
                   <FileRow key={entry.file.path} root={root} entry={entry} depth={0} showDir />
@@ -293,7 +363,6 @@ export function createChangesPanel(
               )}
             </div>
           ))}
-          {tree.status && <StashPanel tree={tree} />}
         </section>
         {split && (
           <ResizeHandle

@@ -82,6 +82,14 @@ export function errorKey(code: string | undefined): string | null {
       return "error.locked"
     case "index_locked":
       return "error.indexLocked"
+    case "changed":
+      return "error.changed"
+    case "not_found":
+      return "error.notFound"
+    case "too_large":
+      return "error.tooLarge"
+    case "binary":
+      return "error.binary"
     default:
       return null
   }

@@ -1,6 +1,6 @@
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { CopyIcon } from "lucide-react"
+import { CopyIcon, PencilIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { fileName, toneOf } from "./changes.ts"
@@ -9,9 +9,10 @@ import type { DiffStore } from "./diff-store.ts"
 import type { History } from "./history.ts"
 import { useObservable } from "./observable.ts"
 import type { Repos } from "./repos.ts"
+import type { Sequence } from "./sequence.ts"
 
 /** Правая панель «Коммит»: подробности выбранного в истории коммита. */
-export function createCommitPanel(ctx: PluginContext, repos: Repos, history: History, diff: DiffStore) {
+export function createCommitPanel(ctx: PluginContext, repos: Repos, history: History, diff: DiffStore, seq: Sequence) {
   function Person({ label, name, email, time }: { label: string; name: string; email: string; time: number }) {
     const date = new Intl.DateTimeFormat(ctx.i18n.language, { dateStyle: "medium", timeStyle: "short" })
     return (
@@ -29,6 +30,7 @@ export function createCommitPanel(ctx: PluginContext, repos: Repos, history: His
     const t = useT(ctx)
     useObservable(history)
     useObservable(diff)
+    useObservable(seq)
     const d = history.details
     if (!history.selected) return <p className="px-2 py-1 text-xs text-sidebar-foreground/60">{t("commit.none")}</p>
     if (history.detailsError) return <p className="px-2 py-1 text-xs text-destructive">{history.detailsError}</p>
@@ -39,7 +41,24 @@ export function createCommitPanel(ctx: PluginContext, repos: Repos, history: His
     return (
       <div className="flex min-w-0 flex-col gap-3 px-2 py-1 text-sm" data-testid="git-commit" data-oid={d.oid}>
         <div className="min-w-0">
-          <p className="font-medium break-words">{subject}</p>
+          <div className="flex items-start gap-1">
+            <p className="min-w-0 flex-1 font-medium break-words">{subject}</p>
+            {/* Как в меню коммита: только неотправленный коммит текущей ветки. */}
+            {history.path && history.local.includes(d.oid) && seq.branchOf(history.path) && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="-mt-0.5 shrink-0"
+                title={t("reword.edit")}
+                aria-label={t("reword.edit")}
+                disabled={seq.operationOf(history.path) !== null || seq.busy}
+                data-git-reword
+                onClick={() => history.path && void seq.openReword(history.path, d.oid)}
+              >
+                <PencilIcon />
+              </Button>
+            )}
+          </div>
           {text && <p className="mt-1 text-xs whitespace-pre-wrap break-words text-sidebar-foreground/80">{text}</p>}
         </div>
         <div className="flex items-center gap-1">

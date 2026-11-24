@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-import { controlsFor, stashTitle } from "../src/sequence.ts"
+import { controlsFor, fileList, stashTitle } from "../src/sequence.ts"
 
 test("controlsFor: продолжить — без конфликтов, пропустить — не у merge", () => {
   assert.deepEqual(controlsFor("merge", 1), { continue: false, skip: false, abort: true })
@@ -14,4 +14,11 @@ test("controlsFor: продолжить — без конфликтов, про�
 test("stashTitle: без служебного «On ветка:»", () => {
   assert.equal(stashTitle("On main: работа: черновик"), "работа: черновик")
   assert.equal(stashTitle("WIP on main: abc1234 msg"), "WIP on main: abc1234 msg")
+})
+
+test("fileList: первые 8 столбиком и «ещё N»", () => {
+  const more = (n: number) => `+${n}`
+  assert.equal(fileList(["a", "b"], more), "a\nb")
+  const ten = Array.from({ length: 10 }, (_, i) => `f${i}`)
+  assert.equal(fileList(ten, more), `${ten.slice(0, 8).join("\n")}\n+2`)
 })

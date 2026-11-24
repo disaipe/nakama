@@ -97,6 +97,8 @@ export class Ops extends Observable {
   problems = new Map<string, Problem>()
   /** Черновики сообщений коммита по рабочим каталогам. */
   drafts = new Map<string, string>()
+  /** Растёт, когда черновик задали не из поля (squash, отменённый коммит): поле перечитывает его. */
+  draftRevision = 0
   /** Список «куда / откуда» у кнопки Push, Pull или Sync. */
   choosing: Choosing | null = null
   /** Открыть настройки репозитория (удалённых нет — предложить добавить). */
@@ -166,6 +168,14 @@ export class Ops extends Observable {
   }
 
   // ---------- коммит ----------
+
+  /** Подставить сообщение в черновик, только если он пуст: набранный текст не теряем. */
+  suggestDraft(path: string, message: string) {
+    if ((this.drafts.get(path) ?? "").trim()) return
+    this.drafts.set(path, message)
+    this.draftRevision++
+    this.notify()
+  }
 
   /** Последнее сообщение — для amend. */
   async lastMessage(path: string): Promise<string> {

@@ -6,10 +6,12 @@ import { translations } from "./i18n.ts"
 import { createCommitPanel } from "./commit-panel.tsx"
 import { Branches } from "./branches.ts"
 import { DiffStore } from "./diff-store.ts"
+import { EditStore } from "./edits.ts"
 import { createRefMenus } from "./ref-menus.ts"
 import { RepoSettings } from "./repo-settings.tsx"
 import { Worktrees } from "./worktrees.ts"
-import { MERGE_MODE_DEFAULT, Sequence } from "./sequence.ts"
+import { Sequence } from "./sequence.ts"
+import { Favorites } from "./favorites.ts"
 import { History } from "./history.ts"
 import { Ops, PULL_MODE_DEFAULT } from "./ops.ts"
 import { createRepoPage, TAB_DEFAULT, type Tab } from "./repo-page.tsx"
@@ -26,6 +28,9 @@ export default definePlugin({
     const history = new History(ctx, repos)
     const t = (key: string) => () => ctx.i18n.t(key)
     const diff = new DiffStore(ctx, repos)
+    const edits = new EditStore(ctx, repos)
+    // Правка в просмотре изменений: несохранённое — на диск до закрытия окна.
+    ctx.onDispose(ctx.app.onBeforeClose(() => edits.flush()))
     const ops = new Ops(ctx, repos, () => {
       ctx.settings.set<Tab>("tab", "changes")
       ctx.pages.open(REPO_PAGE)
@@ -36,9 +41,15 @@ export default definePlugin({
       ctx.settings.set<Tab>("tab", "changes")
       ctx.pages.open(REPO_PAGE)
     })
-    const menus = createRefMenus(ctx, repos, branches, worktrees, seq)
+    const favorites = new Favorites(ctx)
+    const menus = createRefMenus(ctx, repos, branches, worktrees, seq, favorites)
     const repoSettings = new RepoSettings(ctx, repos)
     ops.openSettings = (path) => repoSettings.open(path)
+    seq.suggestDraft = (path, message) => ops.suggestDraft(path, message)
+    // Сменилось сообщение — у коммита новый хеш: выбор в истории переходит на него.
+    seq.onReworded = (path, oid, created) => {
+      if (history.path === path && history.selected === oid) void history.select(created)
+    }
     ctx.settings.define([
       {
         type: "select",
@@ -53,17 +64,6 @@ export default definePlugin({
         ],
       },
       { type: "toggle", key: "fetchPrune", label: t("settings.prune"), description: t("settings.pruneHint"), default: true },
-      {
-        type: "select",
-        key: "mergeMode",
-        label: t("settings.mergeMode"),
-        description: t("settings.mergeModeHint"),
-        default: MERGE_MODE_DEFAULT,
-        options: [
-          { value: "ff", label: t("settings.merge.ff") },
-          { value: "no-ff", label: t("settings.merge.no-ff") },
-        ],
-      },
     ])
 
     // Своё пространство: репозитории не смешиваются в левой панели с секциями других плагинов.
@@ -72,10 +72,14 @@ export default definePlugin({
       id: "repos",
       space: SPACE,
       title: t("section"),
-      component: createSidebar(ctx, repos, branches, menus, worktrees, (path, ref) => {
+      component: createSidebar(ctx, repos, branches, menus, worktrees, seq, favorites, diff, (path, ref) => {
         ctx.settings.set<Tab>("tab", "history")
         repos.select(path)
         void history.showBranch(path, ref.name, ref.oid)
+      }, (path, branch, oid) => {
+        repos.select(path)
+        if (branch && oid) void history.showBranch(path, `refs/heads/${branch}`, oid)
+        else history.setScope("current")
       }),
       action: { title: t("addRepo"), icon: PlusIcon, onSelect: () => void repos.add() },
       order: 20,
@@ -88,14 +92,15 @@ export default definePlugin({
         const current = repos.current
         return current ? treeName(current.tree) : ctx.i18n.t("pageTitle")
       },
-      component: createRepoPage(ctx, repos, history, diff, ops, branches, menus, repoSettings, worktrees, seq),
+      component: createRepoPage(ctx, repos, history, diff, ops, branches, menus, repoSettings, worktrees, seq, favorites, edits),
     })
     // Подробности выбранного коммита — справа, пока открыта история.
     ctx.sidebar.addSection({
       id: "commit",
       title: t("commit.title"),
-      component: createCommitPanel(ctx, repos, history, diff),
+      component: createCommitPanel(ctx, repos, history, diff, seq),
       side: "right",
+      pages: [REPO_PAGE],
       visible: () =>
         ctx.pages.current() === REPO_PAGE &&
         ctx.settings.get<Tab>("tab", TAB_DEFAULT) === "history" &&
@@ -105,6 +110,7 @@ export default definePlugin({
       repos.onChange(change)
       history.onRepoChange(change.repo, change.what)
       diff.onRepoChange(change)
+      edits.onRepoChange(change)
     })
     // Ветка или HEAD worktree изменились — метки в истории тоже.
     ctx.onDispose(repos.subscribe(() => history.onReposUpdate()))

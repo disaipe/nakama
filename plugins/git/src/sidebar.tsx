@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
-import { useSetting, useT, type GitRef, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useSetting, useT, type GitCommitFile, type GitRef, type GitStash, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CheckIcon,
   ChevronRightIcon,
   CloudIcon,
@@ -16,13 +18,18 @@ import {
   FolderSearchIcon,
   LockIcon,
   LockOpenIcon,
+  PackageOpenIcon,
+  StarIcon,
   Trash2Icon,
   TriangleAlertIcon,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import type { Branches } from "./branches.ts"
+import type { DiffStore } from "./diff-store.ts"
+import { favoritesFirst, type Favorites } from "./favorites.ts"
 import type { RefMenus } from "./ref-menus.ts"
+import { stashTitle, type Sequence } from "./sequence.ts"
 import type { Worktrees } from "./worktrees.ts"
 import { REPO_PAGE, treeName, type RepoState, type Repos, type TreeState } from "./repos.ts"
 import { useObservable } from "./observable.ts"
@@ -40,8 +47,13 @@ export function createSidebar(
   branches: Branches,
   menus: RefMenus,
   worktrees: Worktrees,
+  seq: Sequence,
+  favorites: Favorites,
+  diff: DiffStore,
   /** Показать историю ветки с её последним коммитом. */
   reveal: (path: string, ref: GitRef) => void,
+  /** Открыть репозиторий или worktree: история переходит к его текущей ветке (вкладка не меняется). */
+  openTree: (path: string, branch: string | null, oid: string | null) => void,
 ) {
   const t = (key: string) => () => ctx.i18n.t(key)
   const HeadText = createHeadText(ctx)
@@ -127,7 +139,14 @@ export function createSidebar(
 
   function rowEvents(path: string, isRepo: boolean, toggle?: (open: boolean) => void) {
     return {
-      onClick: () => repos.select(path),
+      onClick: () => {
+        const tree = repos.repoOf(path)?.trees.find((tr) => tr.wt.path === path)
+        const branch = tree?.info?.head.branch ?? tree?.wt.branch ?? null
+        const oid = tree?.info?.head.oid ?? tree?.wt.head ?? null
+        // Другое дерево — история показывает его ветку; повторный клик фильтр не сбрасывает.
+        if (repos.selected !== path) openTree(path, branch, oid)
+        else repos.select(path)
+      },
       onContextMenu: (e: MouseEvent) => {
         e.preventDefault()
         ctx.ui.contextMenu(e, menuFor(path, isRepo))
@@ -244,6 +263,7 @@ export function createSidebar(
         {open && linked.map((tree) => <Worktree key={tree.wt.path} tree={tree} active={isActive(tree.wt.path)} />)}
         {open && repo.exists && <BranchGroup state={state} kind="branch" />}
         {open && repo.exists && <BranchGroup state={state} kind="remote" />}
+        {open && repo.exists && <StashGroup state={state} />}
       </div>
     )
   }
@@ -262,7 +282,10 @@ export function createSidebar(
     const submit = async () => {
       const err = await branches.rename(path, name, value)
       if (err) setError(err)
-      else done()
+      else {
+        if (value.trim() && value.trim() !== name) favorites.rename(repo, name, value.trim())
+        done()
+      }
     }
     return (
       <div className="flex flex-col py-0.5 pr-2" style={{ paddingLeft: 44 }}>
@@ -298,43 +321,66 @@ export function createSidebar(
     )
   }
 
-  /** Строка ветки: клик — история ветки, двойной клик — переключиться (с подтверждением), меню, F2, Del. */
+  /**
+   * Строка ветки: клик — история ветки, двойной клик — переключиться (с подтверждением), меню, F2, Del.
+   * Звёздочка справа (при наведении; у избранной — всегда) — в избранное и обратно.
+   */
   function BranchRow({ repo, path, refItem, current, inWorktree }: { repo: string; path: string; refItem: GitRef; current: boolean; inWorktree: boolean }) {
     const tr = useT(ctx)
     const local = refItem.kind === "branch"
     const name = refItem.short
     if (local && branches.renaming === `${repo}\0${name}`) return <RenameInput repo={repo} path={path} name={name} />
     const menu = () => (local ? menus.branchMenu(path, name, { rename: () => branches.startRename(repo, name) }) : menus.remoteMenu(path, name))
+    const favorite = favorites.has(repo, refItem.name)
+    const starLabel = tr(favorite ? "menu.unfavorite" : "menu.favorite")
     return (
-      <button
-        type="button"
-        className={cn(row, current && "font-medium")}
-        style={{ paddingLeft: 44 }}
-        title={refItem.upstream ? tr("branchTracks", { name, upstream: refItem.upstream }) : name}
-        data-git-branch={name}
-        data-kind={refItem.kind}
-        data-current={current || undefined}
-        onClick={() => reveal(path, refItem)}
-        onDoubleClick={() => void branches.switch(path, local ? { branch: name } : { remote: name })}
-        onContextMenu={(e: MouseEvent) => {
-          e.preventDefault()
-          ctx.ui.contextMenu(e, menu())
-        }}
-        onKeyDown={(e: KeyboardEvent) => {
-          if (local && e.code === "F2") {
+      <div className="group/branch relative">
+        <button
+          type="button"
+          className={cn(row, "pr-7", current && "font-medium", favorite && "git-favorite")}
+          style={{ paddingLeft: 44 }}
+          data-favorite={favorite || undefined}
+          title={refItem.upstream ? tr("branchTracks", { name, upstream: refItem.upstream }) : name}
+          data-git-branch={name}
+          data-kind={refItem.kind}
+          data-current={current || undefined}
+          onClick={() => reveal(path, refItem)}
+          onDoubleClick={() => void branches.switch(path, local ? { branch: name } : { remote: name })}
+          onContextMenu={(e: MouseEvent) => {
             e.preventDefault()
-            branches.startRename(repo, name)
-          } else if (local && e.code === "Delete" && !current && !inWorktree) {
-            e.preventDefault()
-            void branches.deleteBranch(path, name)
-          }
-        }}
-      >
-        {local ? <GitBranchIcon className="size-3.5 shrink-0 opacity-60" /> : <CloudIcon className="size-3.5 shrink-0 opacity-60" />}
-        <span className="min-w-0 flex-1 truncate">{name}</span>
-        {current && <CheckIcon className="size-3.5 shrink-0 opacity-70" aria-label={tr("currentBranch")} />}
-        {!current && inWorktree && <FolderIcon className="size-3.5 shrink-0 opacity-50" aria-label={tr("branchInWorktree")} />}
-      </button>
+            ctx.ui.contextMenu(e, menu())
+          }}
+          onKeyDown={(e: KeyboardEvent) => {
+            if (local && e.code === "F2") {
+              e.preventDefault()
+              branches.startRename(repo, name)
+            } else if (local && e.code === "Delete" && !current && !inWorktree) {
+              e.preventDefault()
+              void branches.deleteBranch(path, name)
+            }
+          }}
+        >
+          {local ? <GitBranchIcon className="size-3.5 shrink-0 opacity-60" /> : <CloudIcon className="size-3.5 shrink-0 opacity-60" />}
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+          {current && <CheckIcon className="size-3.5 shrink-0 opacity-70" aria-label={tr("currentBranch")} />}
+          {!current && inWorktree && <FolderIcon className="size-3.5 shrink-0 opacity-50" aria-label={tr("branchInWorktree")} />}
+        </button>
+        <button
+          type="button"
+          tabIndex={-1}
+          className={cn(
+            "absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-sm",
+            favorite ? "git-favorite" : "text-sidebar-foreground/50 opacity-0 group-hover/branch:opacity-100 hover:text-sidebar-foreground",
+          )}
+          title={starLabel}
+          aria-label={`${starLabel}: ${name}`}
+          aria-pressed={favorite}
+          data-git-favorite={name}
+          onClick={() => favorites.toggle(repo, refItem.name)}
+        >
+          <StarIcon className={cn("size-3.5", favorite && "fill-current")} />
+        </button>
+      </div>
     )
   }
 
@@ -344,7 +390,11 @@ export function createSidebar(
     const [open, setOpen] = useSetting<string[]>(ctx, "branchGroupsOpen", [])
     const key = `${state.repo.path}\0${kind}`
     const expanded = open.includes(key)
-    const refs = (state.refs ?? []).filter((r) => r.kind === kind)
+    useObservable(favorites)
+    const refs = favoritesFirst(
+      (state.refs ?? []).filter((r) => r.kind === kind),
+      favorites.of(state.repo.path),
+    )
     if (refs.length === 0) return null
     const path = repos.workdirOf(state.repo.path)
     const currentBranch = state.trees.find((t) => t.wt.path === path)?.info?.head.branch ?? null
@@ -381,6 +431,150 @@ export function createSidebar(
               inWorktree={kind === "branch" && taken.has(r.short)}
             />
           ))}
+      </div>
+    )
+  }
+
+  /** Файлы записи stash (загружаются при первом раскрытии). */
+  const stashFiles = new Map<string, GitCommitFile[]>()
+  async function filesOf(path: string, oid: string) {
+    let files = stashFiles.get(oid)
+    if (!files) {
+      try {
+        files = (await ctx.git.commit(path, oid)).files
+      } catch (e) {
+        ctx.log.warn("stash files", e)
+        files = []
+      }
+      stashFiles.set(oid, files)
+    }
+    return files
+  }
+
+  /** Diff файла записи stash: «Изменения» рабочего каталога, справа. Без файла — первый. */
+  async function showStash(path: string, oid: string, file?: GitCommitFile) {
+    const f = file ?? (await filesOf(path, oid))[0]
+    seq.revealStash(path)
+    if (f) diff.open({ path, kind: "commit", oid, file: f.path, origPath: f.origPath, stash: true })
+  }
+
+  function stashMenu(path: string, entry: GitStash): MenuItem[] {
+    return [
+      { label: t("stash.show"), icon: ArchiveIcon, onSelect: () => void showStash(path, entry.oid) },
+      { type: "separator" },
+      { label: t("stash.apply"), icon: ArchiveRestoreIcon, onSelect: () => void seq.stashAction(path, entry, "apply") },
+      { label: t("stash.pop"), icon: PackageOpenIcon, onSelect: () => void seq.stashAction(path, entry, "pop") },
+      { label: t("menu.copySubject"), icon: CopyIcon, onSelect: () => void repos.copy(stashTitle(entry.message), "copiedText") },
+      { type: "separator" },
+      { label: t("stash.drop"), icon: Trash2Icon, danger: true, shortcut: "Del", onSelect: () => void seq.stashAction(path, entry, "drop") },
+    ]
+  }
+
+  /**
+   * Свёртываемая группа «Stash» под репозиторием. Записи общие для всех worktree репозитория;
+   * применяются к рабочему каталогу, выбранному в панели (как и меню веток).
+   */
+  function StashGroup({ state }: { state: RepoState }) {
+    const tr = useT(ctx)
+    useObservable(seq)
+    const [open, setOpen] = useSetting<string[]>(ctx, "branchGroupsOpen", [])
+    const path = repos.workdirOf(state.repo.path)
+    const tree = state.trees.find((t) => t.wt.path === path)
+    // Состояние каталога обновилось (stash, checkout, коммит) — список перечитать.
+    useEffect(() => {
+      void seq.loadStashes(path)
+    }, [path, tree?.info, tree?.status])
+    const list = seq.stashes.get(path) ?? []
+    if (list.length === 0) return null
+    const key = `${state.repo.path}\0stash`
+    const expanded = open.includes(key)
+    const toggle = () => setOpen(expanded ? open.filter((k) => k !== key) : [...open, key])
+    return (
+      <div data-git-branches="stash">
+        <button
+          type="button"
+          className={cn(row, "text-xs text-sidebar-foreground/70")}
+          style={{ paddingLeft: 26 }}
+          aria-expanded={expanded}
+          data-git-branches-toggle="stash"
+          onClick={toggle}
+          onKeyDown={(e: KeyboardEvent) => {
+            if (e.code === "ArrowRight" || e.code === "ArrowLeft") {
+              e.preventDefault()
+              if (expanded !== (e.code === "ArrowRight")) toggle()
+            }
+          }}
+        >
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", expanded && "rotate-90")} />
+          <span className="min-w-0 flex-1 truncate">{tr("stash.title")}</span>
+          <span className="tabular-nums">{list.length}</span>
+        </button>
+        {expanded && list.map((entry) => <StashEntry key={entry.oid} path={path} entry={entry} />)}
+      </div>
+    )
+  }
+
+  /** Запись stash: щелчок — раскрыть её файлы и показать diff первого; файл — его diff. */
+  function StashEntry({ path, entry }: { path: string; entry: GitStash }) {
+    useObservable(diff)
+    const [open, setOpen] = useState(false)
+    const [files, setFiles] = useState<GitCommitFile[] | null>(stashFiles.get(entry.oid) ?? null)
+    const when = new Date(entry.time * 1000).toLocaleString(ctx.i18n.language, { dateStyle: "short", timeStyle: "short" })
+    const toggle = (next: boolean) => {
+      setOpen(next)
+      if (!next) return
+      void filesOf(path, entry.oid).then(setFiles)
+      void showStash(path, entry.oid)
+    }
+    const target = diff.target
+    return (
+      <div data-git-stash-entry={entry.index}>
+        <button
+          type="button"
+          className={row}
+          style={{ paddingLeft: 40 }}
+          title={`${entry.message}\n${when}`}
+          aria-expanded={open}
+          data-git-stash-row={entry.index}
+          data-oid={entry.oid}
+          onClick={() => toggle(!open)}
+          onContextMenu={(e: MouseEvent) => {
+            e.preventDefault()
+            ctx.ui.contextMenu(e, stashMenu(path, entry))
+          }}
+          onKeyDown={(e: KeyboardEvent) => {
+            if (e.code === "Delete") {
+              e.preventDefault()
+              void seq.stashAction(path, entry, "drop")
+            } else if ((e.code === "ArrowRight" && !open) || (e.code === "ArrowLeft" && open)) {
+              e.preventDefault()
+              toggle(!open)
+            }
+          }}
+        >
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", open && "rotate-90")} />
+          <ArchiveIcon className="size-3.5 shrink-0 opacity-60" />
+          <span className="min-w-0 flex-1 truncate">{stashTitle(entry.message)}</span>
+        </button>
+        {open &&
+          files?.map((f) => {
+            const selected = !!target && target.kind === "commit" && target.oid === entry.oid && target.file === f.path
+            return (
+              <button
+                key={f.path}
+                type="button"
+                className={cn(row, "text-xs", selected && activeRow)}
+                style={{ paddingLeft: 62 }}
+                title={f.origPath ? `${f.path} ← ${f.origPath}` : f.path}
+                data-git-stash-file={f.path}
+                data-active={selected || undefined}
+                onClick={() => void showStash(path, entry.oid, f)}
+              >
+                <span className="w-3 shrink-0 text-center font-mono font-semibold">{f.status}</span>
+                <span className="min-w-0 flex-1 truncate">{f.path.split("/").pop()}</span>
+              </button>
+            )
+          })}
       </div>
     )
   }

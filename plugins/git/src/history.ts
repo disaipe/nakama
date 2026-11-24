@@ -37,6 +37,8 @@ export class History extends Observable {
   /** Номер загрузки: ответы прежних загрузок отбрасываются. */
   private generation = 0
   private refs: GitRef[] = []
+  /** Неотправленные коммиты текущей ветки (от HEAD) — для «Отменить» и «Удалить коммит». */
+  local: string[] = []
 
   constructor(
     private ctx: PluginContext,
@@ -59,6 +61,7 @@ export class History extends Observable {
     this.layout = null
     this.badges = new Map()
     this.refs = []
+    this.local = []
     this.done = false
     this.selected = null
     this.details = null
@@ -154,9 +157,10 @@ export class History extends Observable {
     this.notify()
     try {
       // Для выбранных веток нужен свежий список ссылок: удалённые ветки отбрасываются.
-      const refs = await this.ctx.git.refs(path)
+      const [refs, local] = await Promise.all([this.ctx.git.refs(path), this.ctx.git.localCommits(path).catch(() => [])])
       if (gen !== this.generation) return
       this.refs = refs
+      this.local = local
       const commits = await this.fetch(path, 0, keep)
       if (gen !== this.generation) return
       this.commits = commits

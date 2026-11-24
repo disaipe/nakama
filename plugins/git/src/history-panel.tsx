@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
 import { useT, type GitCommit, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { CloudIcon, CopyIcon, FolderIcon, GitBranchIcon, SearchIcon, TagIcon, XIcon } from "lucide-react"
+import { CloudIcon, CopyIcon, FolderIcon, GitBranchIcon, SearchIcon, StarIcon, TagIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -9,6 +9,7 @@ import { shortOid } from "./format.ts"
 import { GraphCell } from "./graph-cell.tsx"
 import { createBranchFilter } from "./branch-filter.tsx"
 import type { DiffStore } from "./diff-store.ts"
+import type { Favorites } from "./favorites.ts"
 import type { RefMenus } from "./ref-menus.ts"
 import type { History } from "./history.ts"
 import { useObservable } from "./observable.ts"
@@ -22,13 +23,29 @@ const ROW = 28
 const MAX_LANES = 16
 const OVERSCAN = 15
 
-export function createHistoryPanel(ctx: PluginContext, repos: Repos, history: History, diff: DiffStore, DiffView: React.ComponentType<{ className?: string }>, menus: RefMenus) {
+export function createHistoryPanel(
+  ctx: PluginContext,
+  repos: Repos,
+  history: History,
+  diff: DiffStore,
+  DiffView: React.ComponentType<{ className?: string }>,
+  menus: RefMenus,
+  favorites: Favorites,
+) {
+  /** Метка избранной ветки: локальная (или удалённая с тем же именем на том же коммите) либо удалённая. */
+  function isFavorite(b: Badge): boolean {
+    const repo = history.path ? repos.repoOf(history.path)?.repo.path : undefined
+    if (!repo) return false
+    if (b.kind === "branch") return favorites.has(repo, `refs/heads/${b.name}`) || b.remotes.some((r) => favorites.has(repo, `refs/remotes/${r}/${b.name}`))
+    return b.kind === "remote" && favorites.has(repo, `refs/remotes/${b.name}`)
+  }
+
   const BranchFilter = createBranchFilter(ctx, history)
   const t = (key: string) => () => ctx.i18n.t(key)
 
   function menuFor(c: GitCommit): MenuItem[] {
     return [
-      ...(history.path ? menus.commitItems(history.path, c.oid) : []),
+      ...(history.path ? menus.commitItems(history.path, c, history.local) : []),
       { label: t("menu.copyHash"), icon: CopyIcon, onSelect: () => void repos.copy(c.oid, "copiedHash") },
       { label: t("menu.copySubject"), icon: CopyIcon, onSelect: () => void repos.copy(c.subject, "copiedText") },
     ]
@@ -52,25 +69,36 @@ export function createHistoryPanel(ctx: PluginContext, repos: Repos, history: Hi
     // Меток много — метка ужимается с многоточием в имени (не меньше значка), а не обрезается посередине.
     const base = "inline-flex h-5 max-w-48 min-w-8 items-center gap-1 rounded-md border px-1.5 text-xs font-medium"
     const style = { flexShrink: 10 ** Math.min(index, 6) }
+    const favorite = isFavorite(badge)
+    const star = favorite && <StarIcon className="size-3 shrink-0 fill-current" aria-label={tr("favorite")} />
     switch (badge.kind) {
       case "branch":
         return (
           <span
-            className={cn(base, badge.current ? "border-primary bg-primary text-primary-foreground" : "bg-background")} style={style}
+            className={cn(base, badge.current ? "border-primary bg-primary text-primary-foreground" : favorite ? "git-badge-favorite" : "bg-background")}
+            style={style}
+            data-favorite={favorite || undefined}
             title={badge.remotes.length ? tr("badge.branchRemotes", { name: badge.name, remotes: badge.remotes.join(", ") }) : badge.name}
             data-git-badge="branch"
             data-name={badge.name}
             data-current={badge.current || undefined}
           >
-            <GitBranchIcon className="size-3 shrink-0" />
+            {star || <GitBranchIcon className="size-3 shrink-0" />}
             <span className="truncate">{badge.name}</span>
             {badge.remotes.length > 0 && <CloudIcon className="size-3 shrink-0 opacity-70" />}
           </span>
         )
       case "remote":
         return (
-          <span className={cn(base, "border-dashed text-muted-foreground")} style={style} title={badge.name} data-git-badge="remote" data-name={badge.name}>
-            <CloudIcon className="size-3 shrink-0" />
+          <span
+            className={cn(base, favorite ? "git-badge-favorite border-dashed" : "border-dashed text-muted-foreground")}
+            style={style}
+            title={badge.name}
+            data-git-badge="remote"
+            data-name={badge.name}
+            data-favorite={favorite || undefined}
+          >
+            {star || <CloudIcon className="size-3 shrink-0" />}
             <span className="truncate">{badge.name}</span>
           </span>
         )
@@ -117,7 +145,7 @@ export function createHistoryPanel(ctx: PluginContext, repos: Repos, history: Hi
       return () => clearTimeout(timer)
     }, [text])
     return (
-      <div className="sticky top-(--app-header) z-10 -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2">
+      <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-2 bg-background px-1 py-2">
         <BranchFilter />
         <div className="relative min-w-40 flex-1">
           <SearchIcon className="pointer-events-none absolute top-2 left-2 size-4 text-muted-foreground" />
@@ -145,6 +173,7 @@ export function createHistoryPanel(ctx: PluginContext, repos: Repos, history: Hi
   return function HistoryPanel() {
     const tr = useT(ctx)
     useObservable(history)
+    useObservable(favorites)
     useObservable(diff)
     const list = useRef<HTMLDivElement>(null)
     const target = diff.target
