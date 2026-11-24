@@ -43,3 +43,86 @@
 .ml-tok-strong { font-weight: 700; }
 .ml-tok-em { font-style: italic; }
 .ml-tok-link { color: var(--ml-link); }
+
+/* Картинки под строками в редакторе (src/editor-images.ts). */
+/* Слева 2px — как у строк редактора (src/editor.ts): картинка по краю текста. */
+.ml-cm-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; padding: 0.25rem 0 0.5rem 2px; }
+.ml-cm-images img { max-width: 100%; height: auto; border-radius: var(--radius-md, 6px); }
+.ml-cm-image-missing { color: var(--muted-foreground); font-size: 0.875em; }
+
+/* Живой просмотр в редакторе (src/live-preview.ts): разметка вне строки с курсором спрятана. */
+:root {
+  --ml-callout-note: oklch(0.55 0.15 255);
+  --ml-callout-tip: oklch(0.55 0.13 165);
+  --ml-callout-important: oklch(0.55 0.18 300);
+  --ml-callout-warning: oklch(0.65 0.15 70);
+  --ml-callout-caution: oklch(0.55 0.2 25);
+}
+.dark {
+  --ml-callout-note: oklch(0.72 0.13 255);
+  --ml-callout-tip: oklch(0.74 0.12 165);
+  --ml-callout-important: oklch(0.72 0.15 300);
+  --ml-callout-warning: oklch(0.78 0.14 75);
+  --ml-callout-caution: oklch(0.7 0.17 25);
+}
+.ml-live .ml-lp-link { color: var(--ml-link); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ml-live .ml-lp-inline-code { font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.9em; background: var(--muted); border-radius: 4px; padding: 0.1em 0.3em; }
+.ml-live .ml-lp-bullet { display: inline-block; width: 1ch; color: var(--muted-foreground); font-weight: 700; text-align: center; }
+.ml-live .ml-lp-checkbox { width: 0.95em; height: 0.95em; margin: 0 0.35em 0 0; vertical-align: -0.1em; accent-color: var(--primary); cursor: pointer; }
+.ml-live .ml-lp-done { color: var(--muted-foreground); text-decoration: line-through; }
+/* Цитата и выноска — полоса слева; строки без `>` выровнены по тексту. */
+.ml-live .cm-line.ml-lp-quote { border-left: 3px solid var(--border); padding-left: 0.9em; color: var(--muted-foreground); }
+.ml-live .cm-line.ml-lp-callout { --c: var(--ml-callout-note); border-left: 3px solid var(--c); padding-left: 0.9em; background: color-mix(in oklch, var(--c), transparent 90%); }
+.ml-live .cm-line.ml-lp-callout-tip { --c: var(--ml-callout-tip); }
+.ml-live .cm-line.ml-lp-callout-important { --c: var(--ml-callout-important); }
+.ml-live .cm-line.ml-lp-callout-warning { --c: var(--ml-callout-warning); }
+.ml-live .cm-line.ml-lp-callout-caution { --c: var(--ml-callout-caution); }
+.ml-live .cm-line.ml-lp-callout-title { font-weight: 600; color: var(--c); padding-top: 0.25em; }
+.ml-live .ml-lp-callout-label::before { content: "ℹ"; display: inline-block; width: 1.2em; }
+.ml-live .ml-lp-callout-label-tip::before { content: "✦"; }
+.ml-live .ml-lp-callout-label-important::before { content: "!"; font-weight: 800; }
+.ml-live .ml-lp-callout-label-warning::before { content: "⚠"; }
+.ml-live .ml-lp-callout-label-caution::before { content: "⛔"; }
+.ml-live .cm-line.ml-lp-hr { background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
+/* Блок кода — фон на всю ширину, язык — справа в первой строке. */
+.ml-live .cm-line.ml-lp-codeblock { background: var(--muted); font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.875em; padding-left: 0.75em; padding-right: 0.75em; }
+.ml-live .cm-line.ml-lp-codeblock-first { border-top-left-radius: 8px; border-top-right-radius: 8px; padding-top: 0.25em; }
+.ml-live .cm-line.ml-lp-codeblock-last { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; padding-bottom: 0.25em; }
+.ml-live .ml-lp-code-lang { float: right; font-size: 0.8em; color: var(--muted-foreground); }
+/* Таблица без курсора — настоящая таблица; клик по ячейке — правка разметки. */
+.ml-live .ml-lp-table { overflow-x: auto; padding: 0.25em 0 0.5em 2px; }
+.ml-live .ml-lp-table table { border-collapse: collapse; font-size: 0.95em; }
+.ml-live .ml-lp-table th, .ml-live .ml-lp-table td { border: 1px solid var(--border); padding: 0.3em 0.7em; text-align: left; cursor: text; min-width: 3em; }
+.ml-live .ml-lp-table th { background: var(--muted); font-weight: 600; }
+.ml-live .ml-lp-table td:hover, .ml-live .ml-lp-table th:hover { background: color-mix(in oklch, var(--accent), transparent 40%); }
+/* Ячейку правят на месте (src/table-widget.ts): в фокусе — рамка и разметка ячейки. */
+.ml-live .ml-lp-table [data-ml-cell] { white-space: pre-wrap; outline: none; caret-color: var(--foreground); }
+.ml-live .ml-lp-table [data-ml-cell]:focus { background: var(--background); box-shadow: inset 0 0 0 2px var(--ring); }
+
+/* Слияние конфликта синхронизации (src/sync-views.tsx): слева сервер, справа итог. */
+:root {
+  --ml-merge-remote-bg: oklch(0.6 0.15 255 / 0.12);
+  --ml-merge-remote-mark: oklch(0.6 0.15 255 / 0.3);
+  --ml-merge-local-bg: oklch(0.6 0.15 150 / 0.14);
+  --ml-merge-local-mark: oklch(0.6 0.15 150 / 0.32);
+}
+.dark {
+  --ml-merge-remote-bg: oklch(0.7 0.14 255 / 0.16);
+  --ml-merge-remote-mark: oklch(0.7 0.14 255 / 0.36);
+  --ml-merge-local-bg: oklch(0.65 0.15 150 / 0.16);
+  --ml-merge-local-mark: oklch(0.65 0.15 150 / 0.36);
+}
+/* Высота — до низа окна, одна вертикальная прокрутка у обеих колонок (строки переносятся). */
+.ml-merge { height: calc(100svh - var(--app-header) - 14rem); min-height: 12rem; overflow: hidden; }
+.ml-merge .cm-gutters { background: transparent; border-right: 1px solid var(--border); color: var(--muted-foreground); }
+.ml-merge > .cm-mergeView { height: 100%; overflow-y: auto; }
+.ml-merge .cm-merge-a .cm-changedLine { background: var(--ml-merge-remote-bg); }
+.ml-merge .cm-merge-b .cm-changedLine { background: var(--ml-merge-local-bg); }
+.ml-merge .cm-merge-a .cm-changedText { background: var(--ml-merge-remote-mark); border-radius: 2px; }
+.ml-merge .cm-merge-b .cm-changedText { background: var(--ml-merge-local-mark); border-radius: 2px; }
+.ml-merge .cm-mergeSpacer { background: color-mix(in oklch, var(--muted), transparent 40%); }
+.ml-merge-revert {
+  display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;
+  border-radius: 4px; color: var(--muted-foreground); cursor: pointer; font-size: 13px; line-height: 1;
+}
+.ml-merge-revert:hover { background: var(--accent); color: var(--foreground); }

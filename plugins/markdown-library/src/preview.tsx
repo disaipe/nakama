@@ -29,7 +29,9 @@ import type { FileRef } from "./document"
 import { splitLines, tokenize, type Token } from "./highlight"
 import { languageName } from "./languages"
 import type { Library } from "./library"
+import { useObservable } from "./observable"
 import { imageType, isExternal, resolveRelative, stripUrl } from "./paths"
+import { remarkWiki, resolveWiki } from "./wiki"
 
 /** Frontmatter показываем блоком YAML (как «свойства»), а не текстом посреди документа. */
 function remarkFrontmatterAsCode() {
@@ -42,39 +44,77 @@ function remarkFrontmatterAsCode() {
   }
 }
 
-const remarkPlugins = [remarkGfm, remarkFrontmatter, remarkFrontmatterAsCode]
+const basePlugins = [remarkGfm, remarkFrontmatter, remarkFrontmatterAsCode]
+
+/** Свойства, которые `remarkWiki` кладёт на картинку и ссылку `[[…]]`. */
+type WikiProps = { "data-ml-path"?: string; "data-ml-wiki"?: string }
 
 export function createPreview(ctx: PluginContext, library: Library) {
-  /** Картинка по относительному пути читается из библиотеки (у окна нет прямого доступа к диску). */
-  function LibraryImage({ file, src, alt, title }: ImgHTMLAttributes<HTMLImageElement> & { file: FileRef }) {
+  /**
+   * Картинка из библиотеки (у окна нет прямого доступа к диску): `![](путь)` — от папки документа,
+   * `![[имя]]` — путь уже найден `remarkWiki`. Загрузка — через общий кэш (тот же, что у редактора).
+   */
+  function LibraryImage({ file, src, alt, title, width, height, ...rest }: ImgHTMLAttributes<HTMLImageElement> & WikiProps & { file: FileRef }) {
     const raw = typeof src === "string" ? src : ""
-    const [url, setUrl] = useState<string | null>(null)
+    const wiki = rest["data-ml-wiki"] !== undefined
+    const path = wiki ? rest["data-ml-path"] || null : raw && !isExternal(raw) ? resolveRelative(file.path, stripUrl(raw)) : null
+    // Ревизия кэша: картинку изменили на диске — загрузить заново.
+    useObservable(library.assets)
+    const revision = library.assets.revision
+    // url: null — не удалось прочитать.
+    const [loaded, setLoaded] = useState<{ path: string; url: string | null } | null>(null)
     useEffect(() => {
-      if (!raw || isExternal(raw)) return
-      const path = resolveRelative(file.path, stripUrl(raw))
-      const type = path && imageType(path)
-      if (!path || !type) return
-      let objectUrl: string | null = null
+      if (!path || !imageType(path)) return
       let cancelled = false
-      ctx.files
-        .readBytes(file.root, path)
-        .then((bytes) => {
-          if (cancelled) return
-          objectUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type }))
-          setUrl(objectUrl)
-        })
-        .catch((e) => ctx.log.warn("image", path, e))
+      library.assets
+        .image(file.root, path)
+        .then(
+          (url) => !cancelled && setLoaded({ path, url }),
+          (e) => {
+            ctx.log.warn("image", path, e)
+            if (!cancelled) setLoaded({ path, url: null })
+          },
+        )
       return () => {
         cancelled = true
-        if (objectUrl) URL.revokeObjectURL(objectUrl)
       }
-    }, [file.root, file.path, raw])
-    const shown = isExternal(raw) ? raw : url
-    return shown ? <img src={shown} alt={alt} title={title} /> : <span className="text-muted-foreground">[{alt || raw}]</span>
+    }, [file.root, path, revision])
+    const external = !wiki && isExternal(raw)
+    const current = loaded && loaded.path === path ? loaded : null
+    const shown = external ? raw : current?.url
+    // Ещё читается — пустое место, а не «[имя]»: иначе картинка выглядела бы ненайденной.
+    if (!shown && !external && path && imageType(path) && !current) return <span data-ml-image-loading={path} />
+    return shown ? (
+      <img src={shown} alt={alt} title={title} width={width} height={height} data-ml-image={path ?? raw} />
+    ) : (
+      <span className="text-muted-foreground" data-ml-image-missing={path ?? raw}>
+        [{alt || raw}]
+      </span>
+    )
   }
 
   /** Ссылки не должны уводить окно приложения: внешние — в браузер, .md — открыть в библиотеке. */
-  function LibraryLink({ file, href, children, title }: AnchorHTMLAttributes<HTMLAnchorElement> & { file: FileRef }) {
+  function LibraryLink({ file, href, children, title, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & WikiProps & { file: FileRef }) {
+    if (rest["data-ml-wiki"] !== undefined) {
+      // [[заметка]]: путь найден remarkWiki; не найдена — ссылка приглушена и никуда не ведёт.
+      const path = rest["data-ml-path"] || null
+      const open = (e: React.MouseEvent) => {
+        e.preventDefault()
+        if (path) library.open({ root: file.root, path }, e.ctrlKey || e.button === 1 ? "new" : "browse")
+      }
+      return (
+        <a
+          href={path ?? undefined}
+          title={path ?? ctx.i18n.t("wikiNotFound")}
+          className={path ? undefined : "cursor-default text-muted-foreground no-underline opacity-70"}
+          data-ml-wiki-link={path ?? ""}
+          onClick={open}
+          onAuxClick={(e) => e.button === 1 && open(e)}
+        >
+          {children}
+        </a>
+      )
+    }
     const onClick = (e: React.MouseEvent) => {
       e.preventDefault()
       if (!href || href.startsWith("#")) return
@@ -83,8 +123,8 @@ export function createPreview(ctx: PluginContext, library: Library) {
         return
       }
       const path = resolveRelative(file.path, stripUrl(href))
-      // Ctrl+клик или средняя кнопка — в новой вкладке.
-      if (path && /\.(md|markdown)$/i.test(path)) library.open({ root: file.root, path }, e.ctrlKey || e.button === 1 ? "new" : "browse")
+      // Ctrl+клик или средняя кнопка — в новой вкладке. Не заметки (картинка, PDF) — в просмотре.
+      if (path) library.open({ root: file.root, path }, e.ctrlKey || e.button === 1 ? "new" : "browse")
     }
     return (
       <a href={href} title={title ?? href} onClick={onClick} onAuxClick={(e) => e.button === 1 && onClick(e)}>
@@ -175,6 +215,13 @@ export function createPreview(ctx: PluginContext, library: Library) {
   return function Preview({ file, text }: { file: FileRef; text: string }) {
     // Стабильные компоненты: иначе картинки перечитывались бы при каждой отрисовке.
     const { root, path } = file
+    const [wiki] = useSetting<boolean>(ctx, "wikiLinks", true)
+    useObservable(library.assets)
+    const files = wiki ? library.assets.files(root) : null
+    const remarkPlugins = useMemo(
+      () => (wiki ? [...basePlugins, remarkWiki({ resolve: (target) => resolveWiki(target, path, files ?? []) })] : basePlugins),
+      [wiki, files, path],
+    )
     const components = useMemo<Components>(() => {
       const ref = { root, path }
       return {

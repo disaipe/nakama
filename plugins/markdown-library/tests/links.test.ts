@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { applyEdits, buildNameIndex, linkEdits, mayLink, oldPathOf, type Rename } from "../src/links.ts"
+import { applyEdits, buildNameIndex, linkEdits, mappedPath, mayLink, oldPathOf, type Rename } from "../src/links.ts"
 
 const FILES = ["notes/a.md", "notes/b.md", "b.md", "other/c.md", "Мои заметки/План работ.md", "dup/x.md", "x.md"]
 const index = buildNameIndex(FILES)
@@ -75,4 +75,45 @@ test("helpers", () => {
   assert.equal(oldPathOf("other/c.md", r), "other/c.md")
   assert.equal(mayLink("ничего", file("notes/a.md", "notes/b.md")), false)
   assert.equal(mayLink("[[a]]", file("notes/a.md", "notes/b.md")), true)
+})
+
+const move = (from: string, to: string, kind: Rename["kind"] = "file"): Rename => ({ from, to, kind })
+const runMoved = (text: string, doc: string, r: Rename, newDoc?: string) => applyEdits(text, linkEdits(text, doc, r, index, newDoc))
+
+test("перемещение файла: путь строится от документа к новому месту, стиль сохраняется", () => {
+  const r = move("Вложения/Pasted image 1.png", "Личное/Фото/Pasted image 1.png")
+  assert.equal(
+    run("![](../Вложения/Pasted%20image%201.png) ![](<../Вложения/Pasted image 1.png>) ![[Pasted image 1.png]]", "Заметки/a.md", r),
+    "![](../Личное/Фото/Pasted%20image%201.png) ![](<../Личное/Фото/Pasted image 1.png>) ![[Pasted image 1.png]]",
+  )
+  // В ту же папку, что документ, — путь становится коротким.
+  assert.equal(run("[A](../notes/a.md) [A](/notes/a.md)", "other/c.md", move("notes/a.md", "other/a.md")), "[A](a.md) [A](/other/a.md)")
+  // Ссылки на другие файлы не меняются.
+  assert.equal(run("[B](../notes/b.md)", "other/c.md", move("notes/a.md", "other/a.md")), "[B](../notes/b.md)")
+})
+
+test("перемещение документа: его относительные ссылки ведут туда же", () => {
+  const r = move("notes/a.md", "deep/er/a.md")
+  assert.equal(
+    run("[B](b.md) [C](../other/c.md) [S](./sub/x.png#y) [W](https://x.org) [[b]] [Abs](/b.md)", "notes/a.md", r),
+    "[B](../../notes/b.md) [C](../../other/c.md) [S](../../notes/sub/x.png#y) [W](https://x.org) [[b]] [Abs](/b.md)",
+  )
+})
+
+test("перемещение папки: ссылки снаружи и внутри", () => {
+  const r = move("notes", "archive/notes", "dir")
+  assert.equal(run("[A](notes/a.md) [[notes/a]] [[a]]", "b.md", r), "[A](archive/notes/a.md) [[archive/notes/a]] [[a]]")
+  // Документ внутри: соседи переехали вместе с ним — ссылки те же; наружу — длиннее.
+  assert.equal(run("[B](b.md) [R](../b.md)", "notes/a.md", r), "[B](b.md) [R](../../b.md)")
+})
+
+test("копия документа в другую папку: ссылки ведут на те же файлы", () => {
+  const none: Rename = { from: "\0", to: "\0", kind: "file" }
+  assert.equal(runMoved("[B](b.md) [[b]] ![](img/p.png)", "notes/a.md", none, "other/sub/a.md"), "[B](../../notes/b.md) [[b]] ![](../../notes/img/p.png)")
+  assert.equal(runMoved("[B](b.md)", "notes/a.md", none, "notes/a 1.md"), "[B](b.md)")
+})
+
+test("wiki-путь при перемещении: от корня, без расширения", () => {
+  assert.equal(run("[[notes/a]] [[notes/a.md|п]]", "x.md", move("notes/a.md", "other/a.md")), "[[other/a]] [[other/a.md|п]]")
+  assert.equal(mappedPath("notes/a.md", move("notes", "z/notes", "dir")), "z/notes/a.md")
 })

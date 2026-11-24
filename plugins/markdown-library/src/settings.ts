@@ -12,6 +12,22 @@ const FONTS: Record<string, string> = {
 export const DEFAULTS = { font: "app", customFont: "", fontSize: 15, layout: "column" } as const
 export type Layout = "column" | "full"
 
+/** Режим документа: текст (исходный markdown), умный редактор (живой просмотр), просмотр. */
+export type DocMode = "source" | "live" | "preview"
+export type EditorMode = Exclude<DocMode, "preview">
+
+/** Режим из настройки `mode`; прежнее `edit` — умный редактор, если не была выключена настройка «Живой просмотр». */
+export function docMode(ctx: PluginContext, value: unknown = ctx.settings.get<string>("mode", "live")): DocMode {
+  if (value === "source" || value === "live" || value === "preview") return value
+  return ctx.settings.get<boolean>("livePreview", true) ? "live" : "source"
+}
+
+/** Последний режим редактора (куда возвращает Ctrl+E из просмотра). */
+export function editorMode(ctx: PluginContext): EditorMode {
+  const v = ctx.settings.get<string>("editorMode", "")
+  return v === "source" || v === "live" ? v : docMode(ctx, "edit") === "source" ? "source" : "live"
+}
+
 /** Поля раздела плагина в экране «Настройки» приложения. */
 export function defineSettings(ctx: PluginContext) {
   const t = (key: string) => () => ctx.i18n.t(key)
@@ -51,6 +67,8 @@ export function defineSettings(ctx: PluginContext) {
         { value: "full", label: t("settings.layout.full") },
       ],
     },
+    { type: "toggle", key: "showAllFiles", label: t("settings.showAllFiles"), description: t("settings.showAllFilesHint"), default: false },
+    { type: "toggle", key: "wikiLinks", label: t("settings.wikiLinks"), description: t("settings.wikiLinksHint"), default: true },
     { type: "toggle", key: "codeLineNumbers", label: t("settings.codeLineNumbers"), description: t("settings.codeLineNumbersHint"), default: false },
   ])
 }

@@ -1,5 +1,9 @@
 /**
- * Обновление ссылок после переименования файла или папки.
+ * Обновление ссылок после переименования или перемещения файла или папки.
+ *
+ * Переименование: в ссылке меняется только сегмент с переименованным именем. Перемещение
+ * (другая папка) и ссылки внутри перемещённых документов: путь строится заново — от новой
+ * папки документа к новому месту файла, в том же стиле (`./`, `<…>`, %-кодирование).
  *
  * Ссылки ищутся синтаксическим разбором (тот же парсер, что у подсветки), поэтому код
  * в блоках и `обратных кавычках` не трогается. В ссылке меняется только сегмент пути,
@@ -10,6 +14,8 @@
  * wiki-ссылки `[[имя]]`, `[[папка/имя|подпись]]`, `![[имя#раздел]]` (как в Obsidian).
  */
 import { markdownLanguage } from "@codemirror/lang-markdown"
+
+import { relativePath } from "./attachments.ts"
 
 export interface Edit {
   from: number
@@ -67,8 +73,32 @@ function renamedSegment(base: string[], segs: string[], from: string): number {
   return -1
 }
 
-/** Ссылка-путь (`[..](X)`, `![..](X)`, `[id]: X`). */
-function rewritePathLink(raw: string, docPath: string, r: Rename): string | null {
+/** Путь от корня по сегментам ссылки из папки `base`; `null` — выходит за корень. */
+function resolveSegs(base: string[], segs: string[]): string | null {
+  const cur = [...base]
+  for (const seg of segs) {
+    if (seg === "" || seg === ".") continue
+    if (seg === "..") {
+      if (cur.length === 0) return null
+      cur.pop()
+    } else cur.push(seg)
+  }
+  return cur.join("/")
+}
+
+/** Новое место пути после переименования/перемещения `r` (сам элемент или что-то внутри папки). */
+export function mappedPath(path: string, r: Rename): string {
+  if (path === r.from) return r.to
+  return path.startsWith(`${r.from}/`) ? r.to + path.slice(r.from.length) : path
+}
+
+const sameDir = (a: string, b: string) => dirOf(a).join("/") === dirOf(b).join("/")
+
+/**
+ * Ссылка-путь (`[..](X)`, `![..](X)`, `[id]: X`) документа, который был `docPath`, а стал
+ * `newDocPath` (переехал вместе с папкой, скопирован — или тот же).
+ */
+function rewritePathLink(raw: string, docPath: string, r: Rename, newDocPath: string): string | null {
   const angle = raw.startsWith("<") && raw.endsWith(">")
   const inner = angle ? raw.slice(1, -1) : raw
   if (!inner || inner.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(inner)) return null
@@ -76,11 +106,31 @@ function rewritePathLink(raw: string, docPath: string, r: Rename): string | null
   const target = cut < 0 ? inner : inner.slice(0, cut)
   const suffix = cut < 0 ? "" : inner.slice(cut)
   const rawSegs = target.split("/")
-  const base = target.startsWith("/") ? [] : dirOf(docPath)
-  const i = renamedSegment(base, rawSegs.map(safeDecode), r.from)
-  if (i < 0) return null
-  rawSegs[i] = encodeSegment(lastOf(r.to), rawSegs[i], angle)
-  const out = rawSegs.join("/") + suffix
+  const absolute = target.startsWith("/")
+  const base = absolute ? [] : dirOf(docPath)
+  const docMoved = !absolute && !sameDir(docPath, newDocPath)
+  // Переименование на месте не меняет глубину путей (и у документов внутри переименованной
+  // папки тоже): меняется только сегмент с именем, остальное — как написано.
+  if (sameDir(r.from, r.to) && newDocPath === mappedPath(docPath, r)) {
+    const i = renamedSegment(base, rawSegs.map(safeDecode), r.from)
+    if (i < 0) return null
+    rawSegs[i] = encodeSegment(lastOf(r.to), rawSegs[i], angle)
+    const out = rawSegs.join("/") + suffix
+    return angle ? `<${out}>` : out
+  }
+  const decoded = rawSegs.map(safeDecode)
+  const resolved = resolveSegs(base, decoded)
+  if (resolved === null || resolved === "") return null
+  const moved = mappedPath(resolved, r)
+  if (moved === resolved && !docMoved) return null
+  let rel = absolute ? `/${moved}` : relativePath(newDocPath, moved)
+  if (!absolute && target.startsWith("./") && !rel.startsWith("../")) rel = `./${rel}`
+  // Путь по смыслу тот же (документ переехал вместе с целью) — не трогать.
+  if (rel === decoded.join("/")) return null
+  const out = rel
+    .split("/")
+    .map((seg) => (seg === ".." || seg === "." || seg === "" ? seg : encodeSegment(seg, target, angle)))
+    .join("/") + suffix
   return angle ? `<${out}>` : out
 }
 
@@ -120,13 +170,17 @@ function rewriteWikiTarget(target: string, docPath: string, r: Rename, index: Na
   if (segs.length === 1) return null
   // [[папка/имя]]: от корня (так пишет Obsidian) или от папки документа.
   const withExt = (p: string) => (r.kind === "file" && !MD_EXT.test(p) ? `${p}${r.from.match(MD_EXT)?.[0] ?? ""}` : p)
-  const fromRoot = withExt(target)
-  let i = renamedSegment([], fromRoot.split("/"), r.from)
-  if (i < 0) i = renamedSegment(dirOf(docPath), fromRoot.split("/"), r.from)
-  if (i < 0) return null
-  const newName = lastOf(r.to)
-  segs[i] = i === segs.length - 1 && r.kind === "file" && !hasExt ? newName.replace(MD_EXT, "") : newName
-  return segs.join("/")
+  const fromRoot = resolveSegs([], withExt(target).split("/"))
+  const fromDoc = resolveSegs(dirOf(docPath), withExt(target).split("/"))
+  const hit = [fromRoot, fromDoc].find((p) => p !== null && mappedPath(p, r) !== p)
+  if (hit === undefined || hit === null) return null
+  // Новое место — путём от корня, как пишет Obsidian; без расширения, если его не было.
+  const moved = mappedPath(hit, r)
+  const out = !hasExt && r.kind === "file" && moved === r.to ? moved.replace(MD_EXT, "") : moved
+  if (hit === fromRoot) return out
+  // Путь был от папки документа — и остаётся таким, если цель всё ещё внутри неё.
+  const dir = dirOf(docPath).join("/")
+  return dir && out.startsWith(`${dir}/`) ? out.slice(dir.length + 1) : out
 }
 
 const CODE = new Set(["FencedCode", "CodeBlock", "InlineCode", "CodeText", "HTMLBlock", "CommentBlock", "Comment"])
@@ -136,7 +190,7 @@ const LINKISH = new Set(["Link", "Image", "LinkReference"])
  * Правки текста `text` документа `docPath` (путь документа ДО переименования).
  * Пустой список — ссылок на переименованный элемент нет.
  */
-export function linkEdits(text: string, docPath: string, r: Rename, index: NameIndex): Edit[] {
+export function linkEdits(text: string, docPath: string, r: Rename, index: NameIndex, newDocPath = mappedPath(docPath, r)): Edit[] {
   const edits: Edit[] = []
   const code: [number, number][] = []
   markdownLanguage.parser.parse(text).iterate({
@@ -147,7 +201,7 @@ export function linkEdits(text: string, docPath: string, r: Rename, index: NameI
       }
       if (node.name === "URL" && node.node.parent && LINKISH.has(node.node.parent.name)) {
         const raw = text.slice(node.from, node.to)
-        const next = rewritePathLink(raw, docPath, r)
+        const next = rewritePathLink(raw, docPath, r, newDocPath)
         if (next !== null && next !== raw) edits.push({ from: node.from, to: node.to, insert: next })
       }
     },

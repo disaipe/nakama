@@ -1,11 +1,25 @@
 /** Состояние библиотеки: папки, деревья, раскрытые узлы и открытые во вкладках документы. */
 import { FileError, type FileChange, type FileNode, type FileRoot, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
+import { Assets } from "./assets"
 import { DocSession, type FileRef } from "./document"
+import { createImageSource, editorImages } from "./editor-images"
 import { applyEdits, buildNameIndex, linkEdits, mayLink, oldPathOf, type Rename } from "./links"
 import { Observable } from "./observable"
+import { movedKeys, numberedName, pastedName } from "./attachments"
+import { attachmentPaste } from "./editor-paste"
+import { writeClipboard } from "./clipboard"
+import { markdownEditing } from "./editing"
+import { headingLine, headingsInText, splitAnchor, type LinkInfo } from "./link-edit"
+import { headingsOf } from "./outline"
+import { resolveWiki } from "./wiki"
+import { openUrl } from "@tauri-apps/plugin-opener"
+import { findInText, linksTo, type Match } from "./search"
+import { isFavorite, movedFavorites, removedFavorites, toggleFavorite, type Favorite } from "./favorites"
+import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl, SUPPORTED_EXTENSIONS } from "./paths"
+import { SyncModel } from "./sync"
+import { docMode, type Layout } from "./settings"
 
-export const EXTENSIONS = ["md", "markdown"]
 export const EDITOR_PAGE = "editor"
 
 export interface RootState {
@@ -17,9 +31,27 @@ export interface RootState {
 const nodeKey = (root: string, path: string) => `${root}\0${path}`
 const MD_EXT = /\.(md|markdown)$/i
 const nameOf = (path: string) => path.split("/").pop() ?? path
+
 /** `path` совпадает с `prefix` или лежит внутри папки `prefix`; возвращает остаток или null. */
 const under = (path: string, prefix: string) =>
   path === prefix ? "" : path.startsWith(`${prefix}/`) ? path.slice(prefix.length) : null
+
+/** Результаты поиска и ссылок на файл: документ и его строки. */
+export interface ResultGroup {
+  file: FileRef
+  matches: Match[]
+  /** Совпало имя файла (поиск). */
+  byName?: boolean
+}
+
+/** Куда прокрутить документ после открытия (результат поиска, ссылка на файл). */
+export interface Reveal {
+  resource: string
+  line: number
+  col: number
+  length: number
+  query?: string
+}
 
 export interface NodeRef {
   root: string
@@ -53,11 +85,468 @@ export class Library extends Observable {
   private collapsedRoots: Set<string>
   private reloading = new Map<string, Promise<void>>()
 
+  /** Заметки и картинки корней для `[[…]]`, общий кэш картинок. */
+  readonly assets: Assets
+  /** Синхронизация папок с сервером. */
+  readonly sync: SyncModel
+
   constructor(private ctx: PluginContext) {
     super()
+    this.assets = new Assets(ctx)
+    this.sync = new SyncModel(ctx, async (file) => {
+      await this.sessionOf(file)?.flush()
+    })
     this.expanded = new Set(ctx.settings.get<string[]>("expanded", []))
     this.collapsedRoots = new Set(ctx.settings.get<string[]>("collapsedRoots", []))
     ctx.onDispose(ctx.tabs.subscribe(() => this.syncSessions()))
+    // «Показывать все файлы» переключили — деревья перечитать.
+    let all = this.showAll()
+    ctx.onDispose(
+      ctx.settings.subscribe(() => {
+        if (all === this.showAll()) return
+        all = this.showAll()
+        for (const r of this.roots) void this.reloadTree(r.info.path)
+      }),
+    )
+  }
+
+  // ---------- поиск по библиотеке и ссылки на файл ----------
+
+  /** Секция «Поиск» открыта (Ctrl+Shift+F); `focus` меняется — поле ввода получает фокус. */
+  search = { open: false, focus: 0, query: "", running: false, results: [] as ResultGroup[], truncated: false }
+  backlinks: { target: FileRef; running: boolean; results: ResultGroup[] } | null = null
+  pendingReveal: Reveal | null = null
+  private texts = new Map<string, string>()
+  private searchRun = 0
+
+  openSearch() {
+    this.search = { ...this.search, open: true, focus: this.search.focus + 1 }
+    this.notify()
+  }
+
+  closeSearch() {
+    this.searchRun++
+    this.search = { ...this.search, open: false, running: false }
+    this.notify()
+  }
+
+  /** Текст документа: открытый — из редактора (с несохранённым), иначе с диска (с кэшем до изменения файла). */
+  private async textOf(file: FileRef): Promise<string> {
+    const s = this.sessionOf(file)
+    if (s?.state) return s.text()
+    const key = resourceOf(file)
+    const cached = this.texts.get(key)
+    if (cached !== undefined) return cached
+    const { content } = await this.ctx.files.readText(file.root, file.path)
+    this.texts.set(key, content)
+    return content
+  }
+
+  /** Тексты всех документов библиотеки по очереди (не больше 8 чтений одновременно). */
+  private async eachDoc(roots: string[], fn: (file: FileRef, text: string) => boolean | void, alive: () => boolean) {
+    const queue = roots.flatMap((root) => this.markdownFiles(root).map((path) => ({ root, path })))
+    let stop = false
+    await Promise.all(
+      Array.from({ length: Math.min(8, queue.length) }, async () => {
+        for (let f = queue.shift(); f && !stop && alive(); f = queue.shift()) {
+          try {
+            if (fn(f, await this.textOf(f)) === false) stop = true
+          } catch (e) {
+            this.ctx.log.warn("search", f.path, e)
+          }
+        }
+      }),
+    )
+  }
+
+  /** Поиск текста во всех документах (без учёта регистра) и по именам файлов. */
+  async runSearch(query: string) {
+    const run = ++this.searchRun
+    const q = query.trim()
+    this.search = { ...this.search, query, running: !!q, results: [], truncated: false }
+    this.notify()
+    if (!q) return
+    const groups: ResultGroup[] = []
+    let total = 0
+    const LIMIT = 1000
+    await this.eachDoc(
+      this.roots.map((r) => r.info.path),
+      (file, text) => {
+        const matches = findInText(text, q, 100)
+        const byName = nameOf(file.path).toLocaleLowerCase().includes(q.toLocaleLowerCase())
+        if (matches.length || byName) {
+          groups.push({ file, matches, byName })
+          total += matches.length
+        }
+        return total < LIMIT
+      },
+      () => run === this.searchRun,
+    )
+    if (run !== this.searchRun) return
+    // Порядок — как в дереве: по папке библиотеки и пути.
+    const order = new Map(this.roots.map((r, i) => [r.info.path, i]))
+    groups.sort((a, b) => (order.get(a.file.root) ?? 0) - (order.get(b.file.root) ?? 0) || a.file.path.localeCompare(b.file.path))
+    this.search = { ...this.search, running: false, results: groups, truncated: total >= LIMIT }
+    this.notify()
+  }
+
+  /** «Найти ссылки»: документы этой папки библиотеки, которые ссылаются на файл. */
+  async findBacklinks(target: FileRef) {
+    this.backlinks = { target, running: true, results: [] }
+    this.notify()
+    const files = this.allFiles(target.root)
+    const groups: ResultGroup[] = []
+    const current = this.backlinks
+    await this.eachDoc(
+      [target.root],
+      (file, text) => {
+        if (file.path === target.path) return
+        const matches = linksTo(text, file.path, target.path, files)
+        if (matches.length) groups.push({ file, matches })
+      },
+      () => this.backlinks === current,
+    )
+    if (this.backlinks !== current) return
+    groups.sort((a, b) => a.file.path.localeCompare(b.file.path))
+    this.backlinks = { target, running: false, results: groups }
+    this.notify()
+  }
+
+  closeBacklinks() {
+    this.backlinks = null
+    this.notify()
+  }
+
+  /** Открыть документ на совпадении: редактор выделит его, просмотр — подсветит (поиск). */
+  openAt(file: FileRef, m: Match, query?: string, how: TabOpenMode = "browse") {
+    this.pendingReveal = { resource: resourceOf(file), line: m.line, col: m.col, length: m.length, query }
+    this.open(file, how)
+    this.notify()
+  }
+
+  /** Заголовки документа `path` (`null` — открытого в сессии `s`) для подсказок ссылок. */
+  private async headingsOf(s: DocSession, path: string | null): Promise<string[]> {
+    if (path === null || path === s.file.path) return s.state ? headingsOf(s.state).map((h) => h.text) : []
+    if (fileKind(path) !== "note") return []
+    try {
+      const { content } = await this.ctx.files.readText(s.file.root, path)
+      return headingsInText(content).map((h) => h.text)
+    } catch {
+      return []
+    }
+  }
+
+  /**
+   * Открыть ссылку из редактора: внешнюю — в браузере, файл библиотеки — во вкладке,
+   * `#раздел` — на этом заголовке (и в этом же документе).
+   */
+  async openLink(from: FileRef, link: LinkInfo, newTab = false) {
+    const how: TabOpenMode = newTab ? "new" : "browse"
+    let path: string | null
+    let anchor: string
+    if (link.kind === "wiki") {
+      const hash = link.url.indexOf("#")
+      const target = (hash < 0 ? link.url : link.url.slice(0, hash)).trim()
+      anchor = hash < 0 ? "" : link.url.slice(hash + 1).trim()
+      path = target ? resolveWiki(target, from.path, await this.assets.ready(from.root)) : from.path
+    } else {
+      if (isExternal(link.url)) {
+        if (/^(https?|mailto):/i.test(link.url)) await openUrl(link.url)
+        return
+      }
+      const split = splitAnchor(link.url)
+      anchor = split.anchor
+      path = split.path ? resolveRelative(from.path, stripUrl(split.path)) : from.path
+    }
+    if (!path) {
+      this.ctx.ui.toast(this.ctx.i18n.t("link.notFound"), { kind: "error", description: link.url })
+      return
+    }
+    const file = { root: from.root, path }
+    if (anchor && fileKind(path) === "note") {
+      try {
+        const open = this.sessionOf(file)
+        const text = open?.text() ?? (await this.ctx.files.readText(file.root, path)).content
+        const line = headingLine(text, anchor)
+        if (line >= 0) {
+          const lineText = text.split(/\r?\n/)[line]
+          this.openAt(file, { line, col: 0, length: lineText.length, text: lineText }, undefined, how)
+          return
+        }
+      } catch (e) {
+        this.ctx.log.warn("openLink", path, e)
+      }
+    }
+    this.open(file, how)
+  }
+
+  /** Забрать отложенную прокрутку для документа (один раз). */
+  takeReveal(file: FileRef): Reveal | null {
+    const r = this.pendingReveal
+    if (!r || r.resource !== resourceOf(file)) return null
+    this.pendingReveal = null
+    return r
+  }
+
+  // ---------- копирование, перемещение (буфер дерева и перетаскивание) ----------
+
+  /** Скопированный или вырезанный в дереве элемент (Ctrl+C / Ctrl+X); вставка — Ctrl+V на папке. */
+  clipboard: { op: "copy" | "cut"; node: NodeRef } | null = null
+  /** Что тянут мышью и над чем сейчас (подсветка папки назначения). */
+  dragging: NodeRef | null = null
+  dropTarget: string | null = null
+
+  setClipboard(op: "copy" | "cut", node: NodeRef) {
+    this.clipboard = { op, node: { root: node.root, path: node.path, kind: node.kind } }
+    this.notify()
+  }
+
+  clearClipboard() {
+    if (!this.clipboard) return
+    this.clipboard = null
+    this.notify()
+  }
+
+  isCut(node: NodeRef) {
+    const c = this.clipboard
+    return c?.op === "cut" && c.node.root === node.root && c.node.path === node.path
+  }
+
+  setDropTarget(key: string | null) {
+    if (this.dropTarget === key) return
+    this.dropTarget = key
+    this.notify()
+  }
+
+  /** Куда класть: в папку — в неё, на файл — в его папку, на корень — в корень. */
+  static destOf(target: NodeRef): { root: string; dir: string } {
+    return { root: target.root, dir: target.kind === "dir" ? target.path : target.path.split("/").slice(0, -1).join("/") }
+  }
+
+  /**
+   * Можно ли положить `node` в папку `dir` корня `root`: не в саму себя и не внутрь себя.
+   * Перетаскивание (`drag`) в папку, где он и так лежит, — ничего не делать, даже с Ctrl:
+   * копию рядом с собой делают Ctrl+C / Ctrl+V.
+   */
+  static canDrop(node: NodeRef, root: string, dir: string, op: "copy" | "move", drag = false) {
+    if (node.root === root && node.kind === "dir" && (dir === node.path || dir.startsWith(`${node.path}/`))) return false
+    const parent = node.path.split("/").slice(0, -1).join("/")
+    return !((op === "move" || drag) && node.root === root && parent === dir)
+  }
+
+  /** Ctrl+V на элементе дерева: вставить скопированное или вырезанное. */
+  paste(target: NodeRef) {
+    const c = this.clipboard
+    if (!c) return Promise.resolve()
+    const { root, dir } = Library.destOf(target)
+    if (c.op === "cut") {
+      this.clipboard = null
+      return this.transfer(c.node, root, dir, "move")
+    }
+    return this.transfer(c.node, root, dir, "copy")
+  }
+
+  /** Открытые документы внутри перемещённого `node` — принять новую версию файлов на диске. */
+  private async resyncUnder(node: FileRef) {
+    const prefix = resourceOf(node)
+    await Promise.all([...this.sessions].filter(([r]) => r === prefix || r.startsWith(`${prefix}/`)).map(([, s]) => s.resync()))
+  }
+
+  /** Сохранить открытые документы внутри `node`, прежде чем трогать файлы на диске. */
+  private async flushUnder(node: NodeRef) {
+    const prefix = resourceOf(node)
+    await Promise.all([...this.sessions].filter(([r]) => r === prefix || r.startsWith(`${prefix}/`)).map(([, s]) => s.flush()))
+  }
+
+  /**
+   * Переместить или скопировать файл/папку в папку `dir` корня `root`. Внутри одной папки
+   * библиотеки ссылки на перемещённое (и внутри перемещённых документов) исправляются,
+   * у копий документов — ведут на те же файлы, что у оригиналов.
+   */
+  transfer(node: NodeRef, root: string, dir: string, op: "copy" | "move", drag = false) {
+    if (!Library.canDrop(node, root, dir, op, drag)) return Promise.resolve()
+    return this.attempt(async () => {
+      await this.flushUnder(node)
+      const before = this.allFiles(node.root)
+      try {
+        if (op === "move") await this.moveTo(node, root, dir, before)
+        else await this.copyTo(node, root, dir, before)
+      } catch (e) {
+        if (e instanceof FileError && e.code === "exists") throw new Error(this.ctx.i18n.t("error.exists", { name: nameOf(node.path) }), { cause: e })
+        throw e
+      }
+    })
+  }
+
+  private async moveTo(node: NodeRef, root: string, dir: string, before: string[]) {
+    if (root !== node.root) {
+      // В другую папку библиотеки: документы закрываются (с сохранением), отметки — снимаются;
+      // ссылки между папками библиотеки не исправляются — пути у них разные.
+      await this.dropSessionsUnder(resourceOf(node))
+      this.ctx.tabs.close(EDITOR_PAGE, resourceOf(node))
+      await this.ctx.files.move(node.root, node.path, root, dir)
+      const favs = this.storedFavorites()
+      const left = removedFavorites(favs, node.root, node.path)
+      if (left.length !== favs.length) this.saveFavorites(left)
+      this.moveSettings(node.root, node.path, null)
+      if (dir) this.setExpanded(root, dir, true)
+      await Promise.all([this.reloadTree(node.root), this.reloadTree(root)])
+      return
+    }
+    const { path } = await this.ctx.files.move(node.root, node.path, root, dir)
+    this.movePaths(root, node.path, path)
+    await this.resyncUnder({ root, path })
+    if (dir) this.setExpanded(root, dir, true)
+    await this.reloadTree(root)
+    await this.updateLinks(root, { from: node.path, to: path, kind: node.kind }, before)
+  }
+
+  private async copyTo(node: NodeRef, root: string, dir: string, before: string[]) {
+    const { path } = await this.ctx.files.copy(node.root, node.path, root, dir)
+    if (dir) this.setExpanded(root, dir, true)
+    await this.reloadTree(root)
+    if (root !== node.root) return
+    // Копии документов в другой папке: относительные ссылки — на те же файлы, что у оригинала.
+    const index = buildNameIndex(before)
+    const none: Rename = { from: "\0", to: "\0", kind: "file" }
+    const copies = this.markdownFiles(root).filter((p) => p === path || p.startsWith(`${path}/`))
+    for (const copy of copies) {
+      const source = node.path + copy.slice(path.length)
+      try {
+        const disk = await this.ctx.files.readText(root, copy)
+        const edits = linkEdits(disk.content, source, none, index, copy)
+        if (edits.length) await this.ctx.files.writeText(root, copy, applyEdits(disk.content, edits), { expectedVersion: disk.version })
+      } catch (e) {
+        this.ctx.log.warn("links", copy, e)
+      }
+    }
+  }
+
+  // ---------- ширина текста документа ----------
+
+  /** Своя ширина документа; `null` — как в настройках. */
+  docLayout(file: FileRef): Layout | null {
+    return this.ctx.settings.get<Record<string, Layout>>("docLayout", {})[resourceOf(file)] ?? null
+  }
+
+  setDocLayout(file: FileRef, layout: Layout | null) {
+    const all = { ...this.ctx.settings.get<Record<string, Layout>>("docLayout", {}) }
+    if (layout) all[resourceOf(file)] = layout
+    else delete all[resourceOf(file)]
+    this.ctx.settings.set("docLayout", all)
+    this.notify()
+  }
+
+  // ---------- вложения ----------
+
+  /** Папка вложений корня (путь от корня); `""` — сам корень (и если выбранную папку убрали). */
+  attachmentDir(root: string): string {
+    const dir = this.ctx.settings.get<Record<string, string>>("attachmentDirs", {})[root] ?? ""
+    if (!dir) return ""
+    return this.nodeAt(root, dir) === null ? "" : dir
+  }
+
+  setAttachmentDir(root: string, dir: string) {
+    const all = { ...this.ctx.settings.get<Record<string, string>>("attachmentDirs", {}) }
+    if (dir) all[root] = dir
+    else delete all[root]
+    this.ctx.settings.set("attachmentDirs", all)
+    this.notify()
+  }
+
+  /**
+   * Вставка из буфера в документ `file`: файлы из файлового менеджера копирует приложение
+   * (`pasteFiles`), данные картинки (`files`) записываются в папку вложений. Ссылки — для
+   * вставки в текст; пустой список — вставлять нечего (обычная вставка).
+   */
+  async pasteAttachments(file: FileRef, clip: { files: File[]; fileUris: boolean }): Promise<string[]> {
+    const dir = this.attachmentDir(file.root)
+    try {
+      const saved: string[] = []
+      // Адреса из буфера плагину не видны (WebKit их прячет) — список файлов берёт ядро.
+      if (clip.fileUris || clip.files.length > 0) {
+        saved.push(...(await this.ctx.files.pasteFiles(file.root, dir)).map((f) => f.path))
+      }
+      if (saved.length === 0) {
+        const now = new Date()
+        for (const f of clip.files) {
+          const bytes = new Uint8Array(await f.arrayBuffer())
+          const name = pastedName(f.name, f.type, now)
+          saved.push(await this.createUniqueBinary(file.root, dir, name, bytes))
+        }
+      }
+      if (saved.length) {
+        if (dir) this.setExpanded(file.root, dir, true)
+        await this.reloadTree(file.root)
+      }
+      return saved
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("error.paste"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+      return []
+    }
+  }
+
+  private async createUniqueBinary(root: string, dir: string, name: string, bytes: Uint8Array) {
+    for (let n = 0; n < 1000; n++) {
+      try {
+        return (await this.ctx.files.createBinary(root, dir, numberedName(name, n), bytes)).path
+      } catch (e) {
+        if (!(e instanceof FileError && e.code === "exists")) throw e
+      }
+    }
+    throw new Error(`no free name for ${name}`)
+  }
+
+  // ---------- избранное ----------
+
+  /** Избранное папок библиотеки (отметки убранных папок хранятся и вернутся вместе с папкой). */
+  get favorites(): Favorite[] {
+    const roots = new Set(this.roots.map((r) => r.info.path))
+    return this.storedFavorites().filter((f) => roots.has(f.root))
+  }
+
+  private storedFavorites() {
+    return this.ctx.settings.get<Favorite[]>("favorites", [])
+  }
+
+  private saveFavorites(list: Favorite[]) {
+    this.ctx.settings.set("favorites", list)
+    this.notify()
+  }
+
+  isFavorite(node: NodeRef) {
+    return isFavorite(this.storedFavorites(), node.root, node.path)
+  }
+
+  toggleFavorite(node: NodeRef) {
+    this.saveFavorites(toggleFavorite(this.storedFavorites(), node))
+  }
+
+  /** Узел дерева по пути; `undefined` — дерево ещё не прочитано, `null` — такого нет. */
+  nodeAt(root: string, path: string): FileNode | null | undefined {
+    const tree = this.roots.find((r) => r.info.path === root)?.tree
+    if (!tree) return undefined
+    let nodes: FileNode[] | undefined = tree
+    let found: FileNode | null = null
+    const parts = path.split("/")
+    for (let i = 0; i < parts.length; i++) {
+      const want = parts.slice(0, i + 1).join("/")
+      found = nodes?.find((n) => n.path === want) ?? null
+      if (!found) return null
+      nodes = found.children
+    }
+    return found
+  }
+
+  private showAll() {
+    return this.ctx.settings.get<boolean>("showAllFiles", false)
+  }
+
+  /** Файл активной вкладки, если это не заметка (картинка, PDF, другое) — для просмотра. */
+  get activeFile(): FileRef | null {
+    const r = this.ctx.tabs.active(EDITOR_PAGE)
+    const file = r ? this.fileOf(r) : null
+    return file && fileKind(file.path) !== "note" ? file : null
   }
 
   /** Документ активной вкладки. */
@@ -80,7 +569,8 @@ export class Library extends Observable {
     const active = this.ctx.tabs.active(EDITOR_PAGE)
     if (active && !this.sessions.has(active)) {
       const file = this.fileOf(active)
-      if (file) this.addSession(active, file)
+      // Документ с текстом — только у заметок; остальное показывает просмотр (activeFile).
+      if (file && fileKind(file.path) === "note") this.addSession(active, file)
     }
     const open = new Set(this.ctx.tabs.list(EDITOR_PAGE))
     for (const [r, s] of this.sessions) if (!open.has(r)) void this.dropSession(r, s)
@@ -88,7 +578,25 @@ export class Library extends Observable {
   }
 
   private addSession(resource: string, file: FileRef) {
-    const session = new DocSession(this.ctx, file)
+    const session = new DocSession(this.ctx, file, (s) => [
+      editorImages(createImageSource(this.ctx, this.assets, () => s.file)),
+      attachmentPaste(
+        (clip) => this.pasteAttachments(s.file, clip),
+        () => s.file.path,
+      ),
+      markdownEditing({
+        ui: s.ui,
+        t: (key, vars) => this.ctx.i18n.t(key, vars),
+        docPath: () => s.file.path,
+        files: () => this.assets.ready(s.file.root),
+        headings: (path) => this.headingsOf(s, path),
+        wiki: () => this.ctx.settings.get<boolean>("wikiLinks", true),
+        live: () => docMode(this.ctx) === "live",
+        open: (link, newTab) => void this.openLink(s.file, link, newTab),
+        contextMenu: (event, items) => this.ctx.ui.contextMenu(event, items),
+        attempt: (op) => void this.attempt(op),
+      }),
+    ])
     this.sessions.set(resource, session)
     this.sessionSubs.set(
       session,
@@ -130,6 +638,7 @@ export class Library extends Observable {
   /** Плагин выключают или перезагружают: дописать несохранённое. */
   async closeAll() {
     await Promise.all([...this.sessions].map(([r, s]) => this.dropSession(r, s)))
+    this.assets.dispose()
   }
 
   async load() {
@@ -139,6 +648,7 @@ export class Library extends Observable {
       this.ready = true
       // Папки известны — документ восстановленной вкладки можно открыть.
       this.syncSessions()
+      void this.sync.load()
       await Promise.all(infos.map((r) => this.reloadTree(r.path)))
     } catch (e) {
       this.error = e instanceof Error ? e.message : String(e)
@@ -158,6 +668,15 @@ export class Library extends Observable {
   }
 
   async removeRoot(root: string) {
+    // Папка уходит из библиотеки — и из синхронизации (файлы на диске и на сервере остаются).
+    if (this.sync.statusOf(root)) {
+      try {
+        await this.ctx.sync.unbind(root)
+      } catch (e) {
+        this.ctx.log.warn(`sync unbind: ${this.sync.describe(e)}`)
+      }
+      this.sync.forget(root)
+    }
     await this.dropSessionsUnder(root)
     this.ctx.tabs.close(EDITOR_PAGE, root)
     await this.ctx.files.removeRoot(root)
@@ -179,7 +698,11 @@ export class Library extends Observable {
         const info = roots.find((r) => r.path === root)
         if (!info) return
         next = info.exists
-          ? { info, tree: await this.ctx.files.tree(root, { extensions: EXTENSIONS, keepEmptyDirs: true }), error: undefined }
+          ? {
+              info,
+              tree: await this.ctx.files.tree(root, { extensions: this.showAll() ? undefined : SUPPORTED_EXTENSIONS, keepEmptyDirs: true }),
+              error: undefined,
+            }
           : { info, tree: [], error: undefined }
       } catch (e) {
         next = { error: e instanceof Error ? e.message : String(e) }
@@ -224,11 +747,12 @@ export class Library extends Observable {
   }
 
   /** «Показать в библиотеке» из меню вкладки: раскрыть папки до файла и прокрутить к нему. */
-  showInTree(resource: string) {
+  showInTree(resource: string, opts: { expand?: boolean } = {}) {
     const file = this.fileOf(resource)
     if (!file) return
     this.collapsedRoots.delete(file.root)
-    const parts = file.path.split("/").slice(0, -1)
+    // Папку из «Избранного» — раскрыть вместе с ней самой.
+    const parts = opts.expand ? file.path.split("/") : file.path.split("/").slice(0, -1)
     parts.forEach((_, i) => this.expanded.add(nodeKey(file.root, parts.slice(0, i + 1).join("/"))))
     this.saveExpanded()
     this.notify()
@@ -306,19 +830,19 @@ export class Library extends Observable {
    */
   async commitRename(node: RenameTarget, input: string): Promise<string | null> {
     const oldName = nameOf(node.path)
-    const ext = node.kind === "file" ? (oldName.match(MD_EXT)?.[0] ?? "") : ""
     const typed = input.trim()
-    const newName = ext && !MD_EXT.test(typed) ? `${typed}${ext}` : typed
+    const newName = node.kind === "file" ? renamedFileName(oldName, typed) : typed
     if (!typed || newName === oldName) {
       this.cancelRename()
       return null
     }
     // Список файлов до переименования — по нему разрешаются [[имя]] в документах.
-    const before = this.markdownFiles(node.root)
+    const before = this.allFiles(node.root)
     try {
       const { path } = await this.ctx.files.rename(node.root, node.path, newName)
       this.renaming = null
       this.movePaths(node.root, node.path, path)
+      await this.resyncUnder({ root: node.root, path })
       await this.reloadTree(node.root)
       // Только что созданному файлу ссылок ещё никто не ставил.
       if (!node.openAfter) await this.updateLinks(node.root, { from: node.path, to: path, kind: node.kind }, before)
@@ -331,12 +855,16 @@ export class Library extends Observable {
     }
   }
 
-  private markdownFiles(root: string): string[] {
+  private allFiles(root: string): string[] {
     const out: string[] = []
     const walk = (nodes: FileNode[] | null | undefined) =>
       nodes?.forEach((n) => (n.kind === "file" ? out.push(n.path) : walk(n.children)))
     walk(this.roots.find((r) => r.info.path === root)?.tree)
     return out
+  }
+
+  private markdownFiles(root: string): string[] {
+    return this.allFiles(root).filter((p) => fileKind(p) === "note")
   }
 
   /**
@@ -351,7 +879,9 @@ export class Library extends Observable {
     const failed: string[] = []
     const one = async (path: string) => {
       const oldPath = oldPathOf(path, rename)
-      const compute = (text: string) => (mayLink(text, rename) ? linkEdits(text, oldPath, rename, index) : [])
+      // Документ переехал сам (внутри перемещённой папки) — его ссылки проверяются все.
+      const compute = (text: string) =>
+        oldPath !== path || mayLink(text, rename) ? linkEdits(text, oldPath, rename, index, path) : []
       const s = this.sessionOf({ root, path })
       if (s) {
         if (s.applyEdits(compute) > 0) updated.push(path)
@@ -396,6 +926,10 @@ export class Library extends Observable {
     }
     const fromR = resourceOf({ root, path: from })
     this.ctx.tabs.retarget(EDITOR_PAGE, fromR, resourceOf({ root, path: to }), (r) => ({ title: tabTitleOf(r), tooltip: r }))
+    const favs = this.storedFavorites()
+    const moved = movedFavorites(favs, root, from, to)
+    if (moved.some((f, i) => f !== favs[i])) this.ctx.settings.set("favorites", moved)
+    this.moveSettings(root, from, to)
     this.expanded = new Set(
       [...this.expanded].map((k) => {
         const [r, p] = k.split("\0")
@@ -405,6 +939,22 @@ export class Library extends Observable {
     )
     this.saveExpanded()
     this.notify()
+  }
+
+  /** Ширина документов и папка вложений следуют за переименованием; `to === null` — удалено. */
+  private moveSettings(root: string, from: string, to: string | null) {
+    const layouts = this.ctx.settings.get<Record<string, Layout>>("docLayout", {})
+    const fromR = resourceOf({ root, path: from })
+    const next = movedKeys(layouts, fromR, to === null ? null : resourceOf({ root, path: to }))
+    if (JSON.stringify(next) !== JSON.stringify(layouts)) this.ctx.settings.set("docLayout", next)
+    const dirs = this.ctx.settings.get<Record<string, string>>("attachmentDirs", {})
+    const dir = dirs[root]
+    if (dir && (dir === from || dir.startsWith(`${from}/`))) {
+      const all = { ...dirs }
+      if (to === null) delete all[root]
+      else all[root] = to + dir.slice(from.length)
+      this.ctx.settings.set("attachmentDirs", all)
+    }
   }
 
   /** В корзину после подтверждения. Открытый документ (или папку с ним) сначала закрываем. */
@@ -423,8 +973,16 @@ export class Library extends Observable {
       await this.dropSessionsUnder(resource)
       this.ctx.tabs.close(EDITOR_PAGE, resource)
       await this.ctx.files.trash(node.root, node.path)
+      const favs = this.storedFavorites()
+      const left = removedFavorites(favs, node.root, node.path)
+      if (left.length !== favs.length) this.saveFavorites(left)
+      this.moveSettings(node.root, node.path, null)
       await this.reloadTree(node.root)
     })
+  }
+
+  openExternal(root: string, path: string) {
+    return this.attempt(() => this.ctx.files.openExternal(root, path))
   }
 
   reveal(root: string, path: string) {
@@ -433,30 +991,46 @@ export class Library extends Observable {
 
   /** Абсолютный путь — в буфер обмена. */
   copyPath(root: string, path: string) {
-    const abs = path ? `${root}/${path}` : root
+    return this.copyText(path ? `${root}/${path}` : root)
+  }
+
+  /** Текст в буфер обмена с уведомлением `toast` (путь, адрес ссылки). */
+  copyText(text: string, toast = "copied") {
     return this.attempt(async () => {
-      try {
-        await navigator.clipboard.writeText(abs)
-      } catch {
-        // Запасной путь для движков без Clipboard API.
-        const area = document.createElement("textarea")
-        area.value = abs
-        area.style.position = "fixed"
-        area.style.opacity = "0"
-        document.body.append(area)
-        area.select()
-        const ok = document.execCommand("copy")
-        area.remove()
-        if (!ok) throw new Error("clipboard is not available")
-      }
-      this.ctx.ui.toast(this.ctx.i18n.t("copied"), { kind: "success", description: abs })
+      await writeClipboard(text)
+      this.ctx.ui.toast(this.ctx.i18n.t(toast), { kind: "success", description: text })
     })
+  }
+
+  /**
+   * Файл, на который ведёт ссылка из `from`: путь, `null` — в библиотеке его нет,
+   * `undefined` — внешняя ссылка или список файлов ещё не прочитан.
+   */
+  linkPath(from: FileRef, link: LinkInfo): string | null | undefined {
+    const files = this.assets.files(from.root)
+    if (link.kind === "wiki") {
+      const target = link.url.split("#")[0].trim()
+      if (!target) return from.path
+      return files ? resolveWiki(target, from.path, files) : undefined
+    }
+    if (isExternal(link.url)) return undefined
+    const { path } = splitAnchor(link.url)
+    if (!path) return from.path
+    const abs = resolveRelative(from.path, stripUrl(path))
+    if (!abs) return null
+    // Список файлов — только знакомых типов: про остальные не знаем.
+    if (fileKind(abs) === "other") return undefined
+    return files ? (files.includes(abs) ? abs : null) : undefined
   }
 
   /** Событие наблюдателя: перечитать дерево и, если задет открытый файл, сам файл. */
   onFsChange(change: FileChange) {
     if (!this.roots.some((r) => r.info.path === change.root)) return
     void this.reloadTree(change.root)
+    this.assets.onFsChange(change)
+    for (const key of [...this.texts.keys()]) {
+      if (change.paths.some((p) => key === `${change.root}/${p}` || key.startsWith(`${change.root}/${p}/`))) this.texts.delete(key)
+    }
     for (const s of this.sessions.values()) {
       if (s.file.root !== change.root) continue
       const hit = change.paths.some((p) => p === s.file.path || s.file.path.startsWith(`${p}/`))

@@ -6,11 +6,12 @@
  * пользователь выбирает версию сам. Внешнее изменение при отсутствии своих правок
  * подхватывается молча.
  */
-import { EditorState } from "@codemirror/state"
+import { EditorState, type Extension } from "@codemirror/state"
 import { EditorView, type ViewUpdate } from "@codemirror/view"
 import { FileError, type PluginContext, type TextFile } from "@nakama/plugin-api"
 
 import { createEditorState, lineSeparatorOf } from "./editor"
+import { EditorUi } from "./editor-ui"
 import type { Edit } from "./links"
 import { headingsOf, type Heading } from "./outline"
 import { textStats, type TextStats } from "./stats"
@@ -48,11 +49,18 @@ export class DocSession extends Observable {
   /** Меняется при каждой правке или движении курсора. */
   docRevision = 0
 
+  /** Дополнения редактора от библиотеки (картинки под строками). */
+  private extensions: Extension
+  /** Окно ссылки и панели поверх редактора (editor-overlays.tsx). */
+  readonly ui = new EditorUi()
+
   constructor(
     private ctx: PluginContext,
     public file: FileRef,
+    extensions: (session: DocSession) => Extension = () => [],
   ) {
     super()
+    this.extensions = extensions(this)
   }
 
   /** Файл переименовали или перенесли вместе с папкой — документ остаётся тем же. */
@@ -88,10 +96,30 @@ export class DocSession extends Observable {
     return this.view
   }
 
+  /** Подключённый вид (панели поверх редактора). */
+  get editorView(): EditorView | null {
+    return this.view
+  }
+
   detach() {
     if (this.view) this.state = this.view.state
     this.view?.destroy()
     this.view = null
+  }
+
+  /**
+   * Файл переместили (переименовали) — у него новая версия на диске при том же содержимом.
+   * Принять её, иначе своя правка (ссылки после перемещения) выглядела бы конфликтом с диском.
+   */
+  async resync() {
+    if (this.disposed || !this.state) return
+    await this.saving
+    try {
+      const disk = await this.ctx.files.readText(this.file.root, this.file.path)
+      if (disk.content === this.savedText) this.version = disk.version
+    } catch (e) {
+      this.ctx.log.warn("resync", this.file.path, e)
+    }
   }
 
   /** Сохранить сейчас (Ctrl+S, смена файла, закрытие окна). */
@@ -162,7 +190,7 @@ export class DocSession extends Observable {
   private adopt(disk: TextFile) {
     this.savedText = disk.content
     this.version = disk.version
-    this.state = createEditorState(disk.content, lineSeparatorOf(disk.content), this.onUpdate)
+    this.state = createEditorState(disk.content, lineSeparatorOf(disk.content), this.onUpdate, this.extensions)
   }
 
   /** Заменить текст версией с диска, сохранив историю правок (Ctrl+Z вернёт свою). */
@@ -189,7 +217,7 @@ export class DocSession extends Observable {
     const parent = this.view?.dom.parentElement ?? null
     this.view?.destroy()
     this.view = null
-    this.state = createEditorState(content, sep, this.onUpdate)
+    this.state = createEditorState(content, sep, this.onUpdate, this.extensions)
     if (parent) this.attach(parent)
     this.emitDoc()
     this.notify()

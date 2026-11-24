@@ -37,4 +37,39 @@ const IMAGE_TYPES: Record<string, string> = {
   bmp: "image/bmp",
 }
 
+export const IMAGE_EXTENSIONS = Object.keys(IMAGE_TYPES)
+
+/** Расширение файла в нижнем регистре без точки; `""` — нет. */
+export const extOf = (path: string) => {
+  const name = path.split("/").pop() ?? path
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ""
+}
+
+export type FileKind = "note" | "image" | "pdf" | "other"
+
+/** Что за файл: заметка открывается в редакторе, картинка и PDF — в просмотре, остальное — программой системы. */
+export function fileKind(path: string): FileKind {
+  const ext = extOf(path)
+  if (ext === "md" || ext === "markdown") return "note"
+  if (IMAGE_TYPES[ext]) return "image"
+  return ext === "pdf" ? "pdf" : "other"
+}
+
+/**
+ * Новое имя файла из введённого: расширение сохраняется, если пользователь не ввёл его сам
+ * (для заметок `.md` и `.markdown` равноценны). Пустой ввод — пустая строка.
+ */
+export function renamedFileName(oldName: string, typed: string): string {
+  const dot = oldName.lastIndexOf(".")
+  const ext = dot > 0 ? oldName.slice(dot) : ""
+  if (!typed || !ext) return typed
+  const md = /\.(md|markdown)$/i
+  const has = md.test(ext) ? md.test(typed) : typed.toLowerCase().endsWith(ext.toLowerCase())
+  return has ? typed : `${typed}${ext}`
+}
+
+/** Файлы, которые библиотека показывает без настройки «Показывать все файлы» (как Obsidian). */
+export const SUPPORTED_EXTENSIONS = ["md", "markdown", ...IMAGE_EXTENSIONS, "pdf"]
+
 export const imageType = (path: string) => IMAGE_TYPES[path.split(".").pop()?.toLowerCase() ?? ""]

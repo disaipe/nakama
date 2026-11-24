@@ -1,21 +1,37 @@
-import { useEffect, useRef } from "react"
-import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useCallback, useEffect, useRef } from "react"
+import { useFind, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { EyeIcon, PencilIcon } from "lucide-react"
+import { CodeIcon, EyeIcon, SparklesIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import type { DocSession } from "./document"
 import type { Library } from "./library"
 import { useObservable } from "./observable"
+import { createFavoriteButton, createPageMenuButton } from "./favorite-button"
+import { createEditorOverlays } from "./editor-overlays"
+import { createFileView } from "./file-view"
+import { refreshLive } from "./live-preview"
 import { createPreview } from "./preview"
-import { useDocumentLook } from "./settings"
+import { createPreviewFind } from "./preview-find"
+import { findInText } from "./search"
+import { EditorSelection } from "@codemirror/state"
+import { EditorView } from "@codemirror/view"
+import { docMode, editorMode, useDocumentLook, type DocMode } from "./settings"
 import { createStatusBar } from "./status-bar"
+import { createSyncDialog } from "./sync-dialog"
+import { createSyncViews } from "./sync-views"
 
-type Mode = "edit" | "preview"
 
 export function createEditorPage(ctx: PluginContext, library: Library) {
   const Preview = createPreview(ctx, library)
+  const PreviewFind = createPreviewFind(ctx)
+  const FavoriteButton = createFavoriteButton(ctx, library)
+  const PageMenuButton = createPageMenuButton(ctx, library)
+  const FileView = createFileView(ctx, library, FavoriteButton, PageMenuButton)
   const StatusBar = createStatusBar(ctx)
+  const SyncDialog = createSyncDialog(ctx, library)
+  const { ConflictBanner, MergePanel, HistoryDialog } = createSyncViews(ctx, library)
+  const EditorOverlays = createEditorOverlays(ctx, library)
 
   /** Вид CodeMirror; состояние и история правок живут в сессии и переживают смену режима. */
   function Editor({ session, look }: { session: DocSession; look: string }) {
@@ -25,17 +41,38 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     useEffect(() => {
       if (!host.current || !ready) return
       view.current = session.attach(host.current)
+      // Состояние документа живёт дольше вида: оформление живого просмотра — по текущей настройке.
+      view.current?.dispatch({ effects: refreshLive.of(null) })
       view.current?.focus()
       return () => {
         view.current = null
         session.detach()
       }
     }, [session, ready])
+    // Открыли из поиска или «Ссылок на файл» — выделить совпадение и прокрутить к нему.
+    useEffect(() => {
+      const v = view.current
+      if (!v) return
+      const r = library.takeReveal(session.file)
+      if (!r) return
+      const doc = v.state.doc
+      if (r.line >= doc.lines) return
+      const line = doc.line(r.line + 1)
+      const from = Math.min(line.from + r.col, line.to)
+      const to = Math.min(from + r.length, line.to)
+      v.dispatch({ selection: EditorSelection.single(from, to), effects: EditorView.scrollIntoView(from, { y: "center" }) })
+      v.focus()
+    })
     // Другой шрифт или размер — CodeMirror должен перемерить строки (курсор, выделение, прокрутка).
     useEffect(() => {
       view.current?.requestMeasure()
     }, [look])
-    return <div ref={host} className="min-h-0 flex-1" />
+    return (
+      <div className="relative min-h-0 flex-1">
+        <div ref={host} />
+        <EditorOverlays session={session} />
+      </div>
+    )
   }
 
   function ProblemBanner({ session }: { session: DocSession }) {
@@ -80,21 +117,77 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     )
   }
 
+  /** Документ и окна синхронизации (они открываются и из дерева, поэтому — при любом документе). */
   return function EditorPage() {
+    return (
+      <>
+        <Body />
+        <SyncDialog />
+        <HistoryDialog />
+      </>
+    )
+  }
+
+  function Body() {
     const t = useT(ctx)
     useObservable(library)
+    useObservable(library.sync)
     const session = library.session
     useObservable(session)
-    const [mode, setMode] = useSetting<Mode>(ctx, "mode", "edit")
+    const [stored, setStored] = useSetting<string>(ctx, "mode", "live")
+    const [, setLastEditor] = useSetting<string>(ctx, "editorMode", "")
+    const mode = docMode(ctx, stored)
+    const setMode = useCallback(
+      (m: DocMode) => {
+        setStored(m)
+        if (m !== "preview") setLastEditor(m)
+      },
+      [setStored, setLastEditor],
+    )
     const look = useDocumentLook(ctx)
+    // «Wiki-ссылки» и смена текста ↔ умного редактора меняют оформление редактора — он пересоздаётся.
+    const [wiki] = useSetting<boolean>(ctx, "wikiLinks", true)
+    // Ctrl+F в просмотре: общая панель поиска (в редакторе — поиск CodeMirror). Другой документ — закрыть.
+    const find = useFind()
+    const { show: showFind, setIndex: setFindIndex, close: closeFind } = find
+    const previewRef = useRef<HTMLDivElement>(null)
+    // Ревизия библиотеки — эффект ниже проверяет отложенную прокрутку при каждом её изменении.
+    const revision = library.revision
+    const resource = session ? `${session.file.root}/${session.file.path}` : null
+    useEffect(() => closeFind(), [resource, closeFind])
+    // Открыли из поиска в режиме просмотра — подсветить то же совпадение; из «Ссылок на файл» — в редактор.
+    useEffect(() => {
+      const pending = library.pendingReveal
+      if (!session || mode !== "preview" || !pending || pending.resource !== resource || session.state === null) return
+      if (!pending.query) {
+        setMode(editorMode(ctx))
+        return
+      }
+      const r = library.takeReveal(session.file)!
+      // Номер совпадения в просмотре ≈ число совпадений выше в тексте документа.
+      const before = findInText(session.text(), r.query!, 100000).filter((m) => m.line < r.line || (m.line === r.line && m.col < r.col)).length
+      showFind(r.query)
+      setFindIndex(before)
+    }, [session, mode, resource, setMode, revision, showFind, setFindIndex])
 
-    // Ctrl+E — режим, Ctrl+S — сохранить сейчас. По коду клавиши: работает и в русской раскладке.
+    // Ctrl+E — просмотр ↔ редактор, Ctrl+Shift+E — текст ↔ умный редактор, Ctrl+S — сохранить сейчас.
+    // По коду клавиши: работает и в русской раскладке.
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
-        if (e.code === "KeyE") {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+        if (e.shiftKey) {
+          if (e.code === "KeyE") {
+            e.preventDefault()
+            setMode(mode === "source" ? "live" : "source")
+          }
+          return
+        }
+        if (e.code === "KeyF" && mode === "preview" && session) {
           e.preventDefault()
-          setMode(mode === "edit" ? "preview" : "edit")
+          showFind(window.getSelection()?.toString())
+        } else if (e.code === "KeyE") {
+          e.preventDefault()
+          setMode(mode === "preview" ? editorMode(ctx) : "preview")
         } else if (e.code === "KeyS") {
           e.preventDefault()
           void session?.flush()
@@ -102,56 +195,83 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       }
       document.addEventListener("keydown", onKey, true)
       return () => document.removeEventListener("keydown", onKey, true)
-    }, [mode, setMode, session])
+    }, [mode, setMode, session, showFind])
 
-    if (!session) return <p className="text-sm text-muted-foreground">{t("noFile")}</p>
+    if (!session) {
+      // Не заметка (картинка, PDF, другое) — просмотр файла.
+      const file = library.activeFile
+      if (file)
+        return (
+          <>
+            <ConflictBanner file={file} />
+            <FileView key={`${file.root}\0${file.path}`} file={file} />
+          </>
+        )
+      return <p className="text-sm text-muted-foreground">{t("noFile")}</p>
+    }
 
     const rootName = library.roots.find((r) => r.info.path === session.file.root)?.info.name ?? ""
     const crumbs = [rootName, ...session.file.path.split("/")]
+    // Своя ширина документа (меню «⋯») важнее общей настройки.
+    const layout = library.docLayout(session.file) ?? look.layout
+    const merge = library.sync.merge
+    const merging = merge?.file.root === session.file.root && merge.file.path === session.file.path
+    const modeButton = (m: DocMode, icon: React.ReactNode, key: string) => (
+      <Button
+        size="xs"
+        variant={mode === m ? "secondary" : "ghost"}
+        aria-pressed={mode === m}
+        title={`${t(`mode.${m}Hint`)} (${key})`}
+        data-testid={`ml-mode-${m}`}
+        onClick={() => setMode(m)}
+      >
+        {icon} {t(`mode.${m}`)}
+      </Button>
+    )
 
+    // Сведения о документе — у правого края области страницы, а не колонки текста.
     return (
+      <div className="flex w-full flex-1 flex-col">
       <div
-        className={cn("mx-auto flex w-full flex-1 flex-col", look.layout === "column" && "max-w-3xl")}
+        className={cn("mx-auto flex w-full flex-1 flex-col", layout === "column" && "max-w-3xl")}
         style={look.style}
         data-testid="ml-page"
         data-mode={mode}
-        data-layout={look.layout}
+        data-layout={layout}
       >
-        <div className="sticky top-(--app-header) z-10 -mx-1 mb-2 flex items-center gap-3 bg-background px-1 pb-2 text-sm">
+        <div className="sticky top-0 z-10 -mx-1 mb-2 flex items-center gap-3 bg-background px-1 pb-2 text-sm">
           <div className="min-w-0 flex-1 truncate text-muted-foreground" title={session.file.path}>
             {crumbs.join(" / ")}
           </div>
+          <FavoriteButton file={session.file} />
           <span className="shrink-0 text-xs text-muted-foreground" data-testid="ml-status" data-status={session.status}>
             {t(`status.${session.status}`)}
           </span>
-          <div className="flex shrink-0 rounded-lg border p-0.5" title={t("toggleHint")}>
-            <Button
-              size="xs"
-              variant={mode === "edit" ? "secondary" : "ghost"}
-              data-testid="ml-mode-edit"
-              onClick={() => setMode("edit")}
-            >
-              <PencilIcon /> {t("edit")}
-            </Button>
-            <Button
-              size="xs"
-              variant={mode === "preview" ? "secondary" : "ghost"}
-              data-testid="ml-mode-preview"
-              onClick={() => setMode("preview")}
-            >
-              <EyeIcon /> {t("preview")}
-            </Button>
+          <div className="flex shrink-0 rounded-lg border p-0.5" role="group" aria-label={t("mode.label")}>
+            {modeButton("source", <CodeIcon />, "Ctrl+Shift+E")}
+            {modeButton("live", <SparklesIcon />, "Ctrl+Shift+E")}
+            {modeButton("preview", <EyeIcon />, "Ctrl+E")}
           </div>
+          <PageMenuButton file={session.file} />
         </div>
         <ProblemBanner session={session} />
-        {session.state === null ? (
+        <ConflictBanner file={session.file} />
+        {merging ? (
+          <MergePanel />
+        ) : session.state === null ? (
           !session.problem && <p className="text-sm text-muted-foreground">{t("status.loading")}</p>
-        ) : mode === "edit" ? (
-          <Editor key={`${session.file.root}\0${session.file.path}`} session={session} look={look.key} />
+        ) : mode !== "preview" ? (
+          <Editor key={`${session.file.root}\0${session.file.path}\0${wiki}\0${mode}`} session={session} look={look.key} />
         ) : (
-          <Preview file={session.file} text={session.text()} />
+          <>
+            <PreviewFind target={previewRef} find={find} content={session.text()} />
+            <div ref={previewRef} className="relative">
+              <Preview file={session.file} text={session.text()} />
+            </div>
+          </>
         )}
-        {session.state !== null && <StatusBar session={session} showSelection={mode === "edit"} />}
+      </div>
+      {session.state !== null && !merging && <StatusBar session={session} showSelection={mode !== "preview"} />}
       </div>
     )
   }

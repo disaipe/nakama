@@ -42,11 +42,15 @@ const highlight = HighlightStyle.define([
 
 const theme = EditorView.theme({
   // Шрифт и размер — из настроек плагина (CSS-переменные страницы, src/settings.ts).
-  "&": { color: "var(--foreground)", backgroundColor: "transparent", fontSize: "var(--ml-font-size, 15px)" },
+  // marginLeft: см. .cm-line ниже.
+  "&": { color: "var(--foreground)", backgroundColor: "transparent", fontSize: "var(--ml-font-size, 15px)", marginLeft: "-2px" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--ml-font, inherit)", lineHeight: "1.65" },
   ".cm-content": { padding: "8px 0 40vh", caretColor: "var(--foreground)" },
-  ".cm-line": { padding: "0" },
+  // Курсор рисуется чуть левее начала строки (CodeMirror: margin-left −0.6px), а .cm-scroller
+  // обрезает всё, что левее него. Строкам — 2px слева, а сам редактор сдвинут на 2px влево:
+  // текст стоит ровно по краю колонки, курсор в начале строки (и на пустой) виден целиком.
+  ".cm-line": { padding: "0 0 0 2px" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": {
     backgroundColor: "var(--ml-selection) !important",
@@ -63,6 +67,42 @@ const theme = EditorView.theme({
     padding: "2px 8px",
   },
   ".cm-searchMatch": { backgroundColor: "var(--ml-match)" },
+  // Меню «/» и подсказки ссылок (editing.ts) — как меню приложения (popover, accent).
+  ".cm-tooltip": { border: "1px solid var(--border)", backgroundColor: "var(--popover)", color: "var(--popover-foreground)" },
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    borderRadius: "8px",
+    padding: "4px",
+    boxShadow: "0 8px 24px -8px rgb(0 0 0 / 0.25)",
+    fontFamily: "var(--font-sans, inherit)",
+    fontSize: "13px",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": { maxHeight: "18rem", minWidth: "16rem", maxWidth: "min(28rem, 90vw)", fontFamily: "inherit" },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    padding: "4px 8px",
+    borderRadius: "6px",
+    lineHeight: "1.4",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
+  ".cm-completionLabel": { flex: "1 1 auto", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis" },
+  ".cm-completionDetail": { marginLeft: "auto", paddingLeft: "12px", fontStyle: "normal", fontFamily: mono, fontSize: "11px", color: "var(--muted-foreground)" },
+  ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "600" },
+  ".ml-ac-glyph": {
+    display: "inline-flex",
+    flex: "none",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "24px",
+    height: "24px",
+    borderRadius: "6px",
+    border: "1px solid var(--border)",
+    backgroundColor: "var(--background)",
+    color: "var(--muted-foreground)",
+    fontSize: "11px",
+    fontWeight: "600",
+  },
   ".cm-searchMatch-selected": { backgroundColor: "var(--ml-selection)" },
 })
 
@@ -138,13 +178,13 @@ export function createEditorState(
   doc: string,
   lineSeparator: string | undefined,
   onUpdate: (update: ViewUpdate) => void,
-  extraKeys: Extension = [],
+  extra: Extension = [],
 ): EditorState {
   return EditorState.create({
     doc,
     extensions: [
       lineSeparator ? EditorState.lineSeparator.of(lineSeparator) : [],
-      extraKeys,
+      extra,
       layoutIndependentKeys,
       richPaste(),
       history(),
