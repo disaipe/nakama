@@ -1,0 +1,54 @@
+/* Только утилиты Tailwind, без preflight: базовые стили задаёт приложение. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
+@import "@nakama/plugin-api/theme.css";
+
+@source "./";
+
+/* Палитра ANSI терминала (светлая и тёмная тема); фон и текст — токены приложения. */
+:root {
+  --term-black: #1f2328;
+  --term-red: #c4321f;
+  --term-green: #2a7a2f;
+  --term-yellow: #8a6200;
+  --term-blue: #1f5fbf;
+  --term-magenta: #8a3fa8;
+  --term-cyan: #157a86;
+  --term-white: #6e7781;
+  --term-bright-black: #57606a;
+  --term-bright-red: #e0402b;
+  --term-bright-green: #389c3e;
+  --term-bright-yellow: #a87800;
+  --term-bright-blue: #3a78d8;
+  --term-bright-magenta: #a653c6;
+  --term-bright-cyan: #1d96a3;
+  --term-bright-white: #8c959f;
+  --term-selection: rgba(80, 120, 200, 0.25);
+}
+
+.dark {
+  --term-black: #3b3b3b;
+  --term-red: #e5534b;
+  --term-green: #57ab5a;
+  --term-yellow: #c69026;
+  --term-blue: #539bf5;
+  --term-magenta: #b083f0;
+  --term-cyan: #39c5cf;
+  --term-white: #c5c5c5;
+  --term-bright-black: #767676;
+  --term-bright-red: #ff7b72;
+  --term-bright-green: #7ee787;
+  --term-bright-yellow: #e3b341;
+  --term-bright-blue: #79c0ff;
+  --term-bright-magenta: #d2a8ff;
+  --term-bright-cyan: #56d4dd;
+  --term-bright-white: #ffffff;
+  --term-selection: rgba(120, 160, 255, 0.3);
+}
+
+/* Элемент xterm занимает всю рамку; размер в строках и колонках считает FitAddon. */
+.term-host {
+  width: 100%;
+  height: 100%;
+}
