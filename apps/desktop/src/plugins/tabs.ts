@@ -5,15 +5,20 @@
  *
  * Открытая страница (`currentPage`) — страница активной вкладки; вкладок нет — страница
  * пространства по умолчанию (или главная).
+ *
+ * У закреплённых — общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
+ * `space` — закреплённые видны только в своём пространстве, `all` — во всех; переход на
+ * вкладку другого пространства открывает его.
  */
 import type { TabOpenMode } from "@nakama/plugin-api"
 
-import { tabOpenStyle } from "@/lib/app-settings"
+import { pinnedTabsScope, tabOpenStyle } from "@/lib/app-settings"
 import { persistedStore } from "@/lib/persisted"
 import { Store } from "@/lib/store"
 import {
   activeSpace,
   currentPage,
+  HOME_SPACE,
   navigationRevision,
   pages,
   pluginInfoId,
@@ -47,6 +52,10 @@ const isTabs = (v: unknown): v is Record<string, SpaceTabs> =>
 
 /** Вкладки всех пространств (сохраняются). */
 export const tabState = persistedStore<Record<string, SpaceTabs>>("nakama.tabs", {}, isTabs)
+/** Общий порядок закреплённых вкладок всех пространств (id); вкладки не из списка — в конце. */
+export const pinOrder = persistedStore<string[]>("nakama.pinned-order", [], (v): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string"),
+)
 /** Закрытые вкладки пространств — для Ctrl+Shift+T (только в этом запуске). */
 const closedTabs = new Map<string, Closed[]>()
 /** Меняется при любом изменении вкладок — для `ctx.tabs.subscribe`. */
@@ -87,9 +96,41 @@ const spaceOfPage = (page: string) => pages.get().find((p) => p.key === page)?.s
 
 const setOf = (space: string): SpaceTabs => tabState.get()[space] ?? { tabs: [], active: null }
 
-/** Видимые вкладки пространства: закреплённые первыми. */
+/** Пространство есть сейчас: «Главная» — всегда, плагина — пока он включён. */
+const spaceExists = (space: string) => space === HOME_SPACE || spaces.get().some((s) => s.key === space)
+
+interface Pinned {
+  tab: Tab
+  space: string
+}
+
+/** Закреплённые вкладки всех пространств в общем порядке (в том числе скрытые). */
+function allPinned(): Pinned[] {
+  const rank = new Map(pinOrder.get().map((id, i) => [id, i]))
+  const list = Object.entries(tabState.get()).flatMap(([space, set]) => set.tabs.filter((t) => t.pinned).map((tab) => ({ tab, space })))
+  const at = (p: Pinned) => rank.get(p.tab.id) ?? Infinity
+  // Вкладки не из списка (до появления общего порядка) — в конце, в прежнем порядке.
+  return list
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => at(a.p) - at(b.p) || a.i - b.i)
+    .map(({ p }) => p)
+}
+
+/** Пространство, в котором живёт вкладка. */
+export function tabSpace(id: string): string | null {
+  return Object.entries(tabState.get()).find(([, set]) => set.tabs.some((t) => t.id === id))?.[0] ?? null
+}
+
+/**
+ * Видимые вкладки пространства: закреплённые первыми (свои или, при `pinnedTabsScope = all`,
+ * всех пространств), затем обычные.
+ */
 export function visibleTabs(space = activeSpace()): Tab[] {
-  return setOf(space).tabs.filter((t) => pageExists(t.page))
+  const everywhere = pinnedTabsScope.get() === "all"
+  const pinned = allPinned()
+    .filter((p) => (everywhere ? spaceExists(p.space) : p.space === space) && pageExists(p.tab.page))
+    .map((p) => p.tab)
+  return [...pinned, ...setOf(space).tabs.filter((t) => !t.pinned && pageExists(t.page))]
 }
 
 export function activeTab(space = activeSpace()): Tab | null {
@@ -148,7 +189,12 @@ export interface OpenSpec {
 /** Открыть вкладку (или перейти на открытую). Пространство страницы становится открытым. */
 export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
   const resource = spec.resource ?? null
-  const space = spaceOfPage(spec.page) ?? activeSpace()
+  // Закреплённая вкладка видна во всех пространствах — переходим на неё, а не открываем вторую.
+  const pinned =
+    pinnedTabsScope.get() === "all"
+      ? allPinned().find((p) => p.tab.page === spec.page && p.tab.resource === resource && spaceExists(p.space))?.space
+      : undefined
+  const space = pinned ?? spaceOfPage(spec.page) ?? activeSpace()
   if (space !== activeSpace()) selectedSpace.set(space)
   const style = tabOpenStyle.get()
   update(space, (set) => {
@@ -184,8 +230,11 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
   })
 }
 
+/** Перейти на вкладку; вкладка другого пространства (закреплённая) открывает его. */
 export function activate(id: string) {
-  update(activeSpace(), (set) => ({ ...set, active: id }))
+  const space = tabSpace(id) ?? activeSpace()
+  if (space !== activeSpace()) selectedSpace.set(space)
+  update(space, (set) => ({ ...set, active: id }))
 }
 
 /** Временная вкладка → постоянная (двойной клик по вкладке, первая правка). */
@@ -198,10 +247,16 @@ export function keepTab(match: (t: Tab) => boolean) {
 }
 
 export function setPinned(id: string, pinned: boolean) {
-  update(activeSpace(), (set) => {
+  const space = tabSpace(id)
+  if (!space) return
+  // Закреплённая — в конец общего порядка закреплённых, откреплённая — в начало обычных своего пространства.
+  const order = allPinned()
+    .map((p) => p.tab.id)
+    .filter((x) => x !== id)
+  pinOrder.set(pinned ? [...order, id] : order)
+  update(space, (set) => {
     const tab = set.tabs.find((t) => t.id === id)
     if (!tab) return set
-    // Закреплённая — в конец закреплённых, откреплённая — в начало обычных.
     const rest = set.tabs.filter((t) => t !== tab)
     const at = rest.filter((t) => t.pinned).length
     rest.splice(at, 0, { ...tab, pinned, preview: false })
@@ -272,16 +327,30 @@ export function cycle(step: 1 | -1) {
 
 /** Перетаскивание: вкладку `id` — на место `to` среди видимых (внутри своей группы). */
 export function moveTab(id: string, to: number) {
-  update(activeSpace(), (set) => {
+  const space = activeSpace()
+  const strip = visibleTabs(space)
+  const moved = strip.find((t) => t.id === id)
+  if (!moved) return
+  if (moved.pinned) {
+    // Общий порядок: видимые закреплённые меняются местами между собой, скрытые остаются на своих.
+    const shown = strip.filter((t) => t.pinned).map((t) => t.id)
+    const next = shown.filter((x) => x !== id)
+    next.splice(Math.min(to, next.length), 0, id)
+    const slots = new Set(shown)
+    let k = 0
+    pinOrder.set(allPinned().map(({ tab }) => (slots.has(tab.id) ? next[k++] : tab.id)))
+    tabsRevision.update((n) => n + 1)
+    return
+  }
+  update(space, (set) => {
     const tab = set.tabs.find((t) => t.id === id)
     if (!tab) return set
     const rest = set.tabs.filter((t) => t !== tab)
-    // Скрытые вкладки (плагин выключен) не видны — позицию считаем по видимым.
-    const anchor = rest.filter((t) => pageExists(t.page))[to]
-    const want = anchor ? rest.indexOf(anchor) : rest.length
-    const pinned = rest.filter((t) => t.pinned).length
-    const at = tab.pinned ? Math.min(want, pinned) : Math.max(pinned, want)
-    rest.splice(at, 0, tab)
+    // Позицию считаем по видимым: скрытые вкладки (плагин выключен) и закреплённые других пространств.
+    const anchor = strip.filter((t) => t.id !== id)[to]
+    const own = anchor && rest.find((t) => t.id === anchor.id)
+    const want = own ? rest.indexOf(own) : anchor ? 0 : rest.length
+    rest.splice(Math.max(rest.filter((t) => t.pinned).length, want), 0, tab)
     return { ...set, tabs: rest }
   })
 }

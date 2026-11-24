@@ -1,7 +1,6 @@
 import { useEffect } from "react"
 import { useTranslation } from "react-i18next"
-import { ChevronDownIcon, HomeIcon } from "lucide-react"
-import type { IconComponent } from "@nakama/plugin-api"
+import { ChevronDownIcon } from "lucide-react"
 
 import {
   DropdownMenu,
@@ -13,23 +12,8 @@ import {
 import { Shortcut } from "@/components/shortcut"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { useStore } from "@/lib/use-store"
-import { activeSpace, HOME_SPACE, openSpace, resolveLabel, selectedSpace, spaces } from "@/plugins/host"
-
-interface SpaceView {
-  key: string
-  label: string
-  icon: IconComponent
-}
-
-/** Список пространств: «Главная» первой, затем пространства плагинов по `order` и названию. */
-function useSpaces(): SpaceView[] {
-  const { t } = useTranslation()
-  const all = useStore(spaces)
-  const own = all
-    .map((s) => ({ key: s.key, order: s.order, icon: s.icon, label: resolveLabel(s.pluginId ?? "", s.title) }))
-    .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
-  return [{ key: HOME_SPACE, label: t("spaces.home"), icon: HomeIcon }, ...own]
-}
+import { activeSpace, openSpace, selectedSpace } from "@/plugins/host"
+import { useSpaces } from "./use-spaces"
 
 /** Переключатель пространств в шапке левой панели; Ctrl+1…9 — пространство по номеру. */
 export function SpaceSwitcher() {

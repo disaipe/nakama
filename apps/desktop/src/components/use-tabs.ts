@@ -1,12 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 
+import { pinnedTabsScope } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
 import { pages, selectedSpace, spaces } from "@/plugins/host"
-import { activeTab, tabState, visibleTabs, type Tab } from "@/plugins/tabs"
+import { activeTab, pinOrder, tabState, visibleTabs, type Tab } from "@/plugins/tabs"
 
 /** Видимые вкладки открытого пространства и активная; перерисовка при любом их изменении. */
 export function useTabs(): { tabs: Tab[]; active: Tab | null } {
   useStore(tabState)
+  useStore(pinOrder)
+  useStore(pinnedTabsScope)
   useStore(selectedSpace)
   useStore(spaces)
   useStore(pages)

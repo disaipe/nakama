@@ -72,6 +72,15 @@
       "preview": "A click opens a temporary tab (italic) that the next click replaces until you edit it; a double click keeps it open.",
       "explicit": "A click opens the document in the current tab; a new tab only from the menu «Open in new tab» or with the middle mouse button."
     },
+    "pinnedTabsScope": "Pinned tabs",
+    "pinnedTabsScopeOption": {
+      "space": "In their own space",
+      "all": "In all spaces"
+    },
+    "pinnedTabsScopeHint": {
+      "space": "A pinned tab is shown only in the space where it was pinned.",
+      "all": "Pinned tabs are shown in every space; switching to one opens its space."
+    },
     "systemFrame": "System window frame",
     "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header."
   },
@@ -93,7 +102,8 @@
     "closeOthers": "Close others",
     "closeRight": "Close to the right",
     "closeAll": "Close all",
-    "busy": "Working…"
+    "busy": "Working…",
+    "space": "Space: {{name}}"
   },
   "terminal": {
     "approveTitle": "Run a terminal command?",

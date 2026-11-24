@@ -4,6 +4,7 @@ import { LoaderCircleIcon, PinIcon, XIcon } from "lucide-react"
 import { cn } from "cn"
 import type { MenuItem } from "@nakama/plugin-api"
 
+import { pinnedTabsScope } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
 import {
   contextMenu,
@@ -27,8 +28,10 @@ import {
   isTabBusy,
   setPinned,
   tabBusy,
+  tabSpace,
   type Tab,
 } from "@/plugins/tabs"
+import { useSpaces } from "./use-spaces"
 import { useTabs } from "./use-tabs"
 
 /** Текст вкладки: свой (имя файла) или заголовок страницы. */
@@ -79,6 +82,9 @@ export function TabStrip() {
   const { tabs, active } = useTabs()
   const title = useTitle()
   const all = useStore(pages)
+  const spaceList = useSpaces()
+  // Закреплённые видны во всех пространствах — у них иконка своего пространства.
+  const everywhere = useStore(pinnedTabsScope) === "all"
   const strip = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null)
   useTabKeys()
@@ -169,13 +175,15 @@ export function TabStrip() {
         const isActive = tab.id === active?.id
         const text = title(tab)
         const pinnedEnd = tab.pinned && !tabs[i + 1]?.pinned
+        const space = everywhere && tab.pinned ? spaceList.find((s) => s.key === tabSpace(tab.id)) : undefined
+        const SpaceIcon = space?.icon
         return (
           <div
             key={tab.id}
             role="tab"
             tabIndex={isActive ? 0 : -1}
             aria-selected={isActive}
-            title={tab.tooltip ?? text}
+            title={space ? `${tab.tooltip ?? text}\n${t("tabs.space", { name: space.label })}` : (tab.tooltip ?? text)}
             className={cn(
               "group/tab flex h-8 max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1 rounded-md pr-1 pl-2.5 text-sm text-muted-foreground outline-none select-none",
               "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -188,6 +196,7 @@ export function TabStrip() {
             data-active={isActive || undefined}
             data-pinned={tab.pinned || undefined}
             data-preview={tab.preview || undefined}
+            data-space={space?.key}
             onClick={() => !drag.current?.moved && activate(tab.id)}
             onDoubleClick={() => keepTab((x) => x.id === tab.id)}
             onAuxClick={(e) => {
@@ -211,6 +220,7 @@ export function TabStrip() {
             {isTabBusy(busy, tab) && (
               <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-tab-busy aria-label={t("tabs.busy")} />
             )}
+            {SpaceIcon && <SpaceIcon className="size-3.5 shrink-0" aria-hidden data-tab-space-icon />}
             <span className={cn("truncate", tab.preview && "italic")}>{text}</span>
             {tab.pinned ? (
               <button

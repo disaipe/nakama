@@ -26,7 +26,7 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { Switch } from "@/components/ui/switch"
-import { TAB_OPEN_STYLES, tabOpenStyle, type TabOpenStyle } from "@/lib/app-settings"
+import { PINNED_TABS_SCOPES, pinnedTabsScope, TAB_OPEN_STYLES, tabOpenStyle, type PinnedTabsScope, type TabOpenStyle } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
 import { windowFrame } from "@/lib/window-frame"
 import { isTauri } from "@tauri-apps/api/core"
@@ -157,7 +157,9 @@ function AppSection() {
   const { t } = useTranslation()
   const style = useStore(tabOpenStyle)
   const frame = useStore(windowFrame)
+  const scope = useStore(pinnedTabsScope)
   const id = "setting-app-tabOpenStyle"
+  const scopeId = "setting-app-pinnedTabsScope"
   const frameId = "setting-app-systemFrame"
   return (
     <div className="flex flex-col gap-5" data-settings-section={SETTINGS_APP}>
@@ -174,6 +176,24 @@ function AppSection() {
             {TAB_OPEN_STYLES.map((s) => (
               <SelectItem key={s} value={s} data-setting-option={s}>
                 {t(`settings.tabOpenStyleOption.${s}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center justify-between gap-6" data-setting-row="pinnedTabsScope">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={scopeId}>{t("settings.pinnedTabsScope")}</Label>
+          <p className="text-sm text-muted-foreground">{t(`settings.pinnedTabsScopeHint.${scope}`)}</p>
+        </div>
+        <Select value={scope} onValueChange={(v) => pinnedTabsScope.set(v as PinnedTabsScope)}>
+          <SelectTrigger id={scopeId} className="w-56" data-setting="pinnedTabsScope">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PINNED_TABS_SCOPES.map((s) => (
+              <SelectItem key={s} value={s} data-setting-option={s}>
+                {t(`settings.pinnedTabsScopeOption.${s}`)}
               </SelectItem>
             ))}
           </SelectContent>
