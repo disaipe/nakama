@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>nakama-server</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/admin/app.css">
+  <script src="/admin/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">n</span>
+      <span class="title">nakama-server</span>
+      <span class="muted" id="version"></span>
+    </div>
+    <button class="btn ghost" id="logout" hidden data-i18n="logout"></button>
+  </header>
+
+  <main id="app" aria-live="polite">
+    <p class="muted center" id="loading" data-i18n="loading"></p>
+
+    <!-- Пароль ещё не задан -->
+    <section class="card narrow" id="setup" hidden>
+      <h1 data-i18n="setup.title"></h1>
+      <p class="muted" data-i18n="setup.text"></p>
+      <form id="setup-form" novalidate>
+        <label class="field">
+          <span data-i18n="setup.password"></span>
+          <input type="password" id="setup-password" autocomplete="new-password" required minlength="8">
+        </label>
+        <label class="field">
+          <span data-i18n="setup.repeat"></span>
+          <input type="password" id="setup-repeat" autocomplete="new-password" required minlength="8">
+        </label>
+        <p class="error" id="setup-error" role="alert" hidden></p>
+        <button class="btn primary wide" type="submit" data-i18n="setup.submit"></button>
+      </form>
+      <p class="hint"><span data-i18n="setup.reset"></span> <code class="cmd">nakama-server reset-admin</code></p>
+    </section>
+
+    <!-- Вход -->
+    <section class="card narrow" id="login" hidden>
+      <h1 data-i18n="login.title"></h1>
+      <form id="login-form" novalidate>
+        <label class="field">
+          <span data-i18n="login.password"></span>
+          <input type="password" id="login-password" autocomplete="current-password" required>
+        </label>
+        <p class="error" id="login-error" role="alert" hidden></p>
+        <button class="btn primary wide" type="submit" data-i18n="login.submit"></button>
+      </form>
+      <p class="hint"><span data-i18n="login.forgot"></span> <code class="cmd">nakama-server reset-admin</code></p>
+    </section>
+
+    <!-- Управление -->
+    <div id="panel" hidden>
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 data-i18n="invite.title"></h2>
+            <p class="muted" id="invite-text"></p>
+          </div>
+          <button class="btn primary" id="invite-create" data-i18n="invite.create"></button>
+        </div>
+        <div class="invite" id="invite" hidden>
+          <code class="code" id="invite-code"></code>
+          <button class="btn" id="invite-copy" data-i18n="invite.copy"></button>
+          <span class="muted" id="invite-expires"></span>
+        </div>
+        <p class="error" id="invite-error" role="alert" hidden></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="devices.title"></h2>
+          <span class="muted" id="devices-count"></span>
+        </div>
+        <p class="error" id="devices-error" role="alert" hidden></p>
+        <div class="table-wrap">
+          <table id="devices-table" hidden>
+            <thead>
+              <tr>
+                <th data-i18n="devices.name"></th>
+                <th data-i18n="devices.created"></th>
+                <th data-i18n="devices.lastSeen"></th>
+                <th class="actions"><span class="sr" data-i18n="actions"></span></th>
+              </tr>
+            </thead>
+            <tbody id="devices"></tbody>
+          </table>
+        </div>
+        <p class="muted empty" id="devices-empty" data-i18n="devices.empty" hidden></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="vaults.title"></h2>
+          <span class="muted" id="vaults-total"></span>
+        </div>
+        <p class="error" id="vaults-error" role="alert" hidden></p>
+        <div class="table-wrap">
+          <table id="vaults-table" hidden>
+            <thead>
+              <tr>
+                <th data-i18n="vaults.name"></th>
+                <th class="num" data-i18n="vaults.files"></th>
+                <th class="num" data-i18n="vaults.size"></th>
+                <th class="num" data-i18n="vaults.stored"></th>
+                <th data-i18n="vaults.lastChange"></th>
+              </tr>
+            </thead>
+            <tbody id="vaults"></tbody>
+          </table>
+        </div>
+        <p class="muted empty" id="vaults-empty" data-i18n="vaults.empty" hidden></p>
+        <p class="hint" data-i18n="vaults.note"></p>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p class="muted" id="confirm-text"></p>
+      <div class="dialog-actions">
+        <button class="btn" value="cancel" data-i18n="cancel"></button>
+        <button class="btn danger" value="ok" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

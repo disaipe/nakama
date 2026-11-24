@@ -1,0 +1,33 @@
+# nakama-server — сервер синхронизации библиотек nakama (docs/sync-server.md).
+# Образ собирается из Containerfile рядом (бинарник nakama-server — из bin/ репозитория), снаружи — только через Traefik.
+services:
+  nakama-sync:
+    image: localhost/nakama-server:latest
+    build: .
+    container_name: nakama-sync
+    restart: unless-stopped
+    # rootless podman: root в контейнере = владелец сервиса на хосте, данные принадлежат ему
+    user: "0:0"
+    environment:
+      - TZ=Europe/Moscow
+      - RUST_LOG=info
+      # значения по умолчанию для новых хранилищ; у каждого хранилища меняются из приложения
+      # - NAKAMA_SYNC_MAX_FILE_SIZE=104857600
+      # - NAKAMA_SYNC_HISTORY_DAYS=30
+    volumes:
+      - ./data:/data:rw
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.nakama-sync.rule=Host(`${NAKAMA_SYNC_HOST:?задайте NAKAMA_SYNC_HOST в .env}`)
+      - traefik.http.routers.nakama-sync.entrypoints=websecure
+      - traefik.http.routers.nakama-sync.tls=true
+      - traefik.http.routers.nakama-sync.tls.certresolver=le
+      - traefik.http.services.nakama-sync.loadbalancer.server.port=8470
+      - traefik.docker.network=proxy
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: proxy
