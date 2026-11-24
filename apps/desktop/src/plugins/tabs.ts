@@ -52,6 +52,30 @@ const closedTabs = new Map<string, Closed[]>()
 /** Меняется при любом изменении вкладок — для `ctx.tabs.subscribe`. */
 export const tabsRevision = new Store(0)
 
+/** Занятые вкладки (`<page>\0<resource>`): индикатор работы, не сохраняется между запусками. */
+export const tabBusy = new Store<ReadonlySet<string>>(new Set())
+const busyKey = (page: string, resource: string) => `${page}\0${resource}`
+
+export function setTabBusy(page: string, resource: string, busy: boolean) {
+  const key = busyKey(page, resource)
+  const cur = tabBusy.get()
+  if (cur.has(key) === busy) return
+  const next = new Set(cur)
+  if (busy) next.add(key)
+  else next.delete(key)
+  tabBusy.set(next)
+}
+
+export const isTabBusy = (busy: ReadonlySet<string>, tab: { page: string; resource: string | null }) =>
+  tab.resource !== null && busy.has(busyKey(tab.page, tab.resource))
+
+/** Плагин выключен — его вкладки больше не «заняты». */
+export function clearBusy(pagePrefix: string) {
+  const cur = tabBusy.get()
+  const next = new Set([...cur].filter((k) => !k.startsWith(pagePrefix)))
+  if (next.size !== cur.size) tabBusy.set(next)
+}
+
 let seq = 0
 const newId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 

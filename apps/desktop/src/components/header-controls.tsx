@@ -14,18 +14,21 @@ import { LANGUAGES, setLanguage, type Language } from "@/i18n"
 import { rightSidebarOpen, toggleRightSidebar } from "@/lib/right-sidebar"
 import { THEME_MODES, themeMode, type ThemeMode } from "@/lib/theme"
 import { useStore } from "@/lib/use-store"
+import { useRightPanelAvailable } from "@/plugins/ui/use-right-panel"
+import { WindowControls } from "@/components/window-controls"
 
 const themeIcon = { light: SunIcon, dark: MoonIcon, system: MonitorIcon } satisfies Record<ThemeMode, unknown>
 
-/** Правая часть шапки: язык, тема, правая панель. */
+/** Правая часть верхней полосы: язык, тема, правая панель и кнопки окна в углу. */
 export function HeaderControls() {
   const { t, i18n } = useTranslation()
   const mode = useStore(themeMode)
   const rightOpen = useStore(rightSidebarOpen)
+  const rightAvailable = useRightPanelAvailable()
   const ThemeIcon = themeIcon[mode]
 
   return (
-    <div className="flex items-center gap-1 px-3">
+    <div className="flex items-center gap-1 pr-2">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" aria-label={t("header.language")} data-testid="language-menu">
@@ -66,17 +69,22 @@ export function HeaderControls() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Button
-        variant="ghost"
-        size="icon"
-        className="hidden lg:inline-flex"
-        aria-label={t("header.toggleRightSidebar")}
-        aria-pressed={rightOpen}
-        data-testid="toggle-right-sidebar"
-        onClick={toggleRightSidebar}
-      >
-        <PanelRightIcon />
-      </Button>
+      {/* Недоступна, когда странице нечего показать справа; подсказка — на обёртке (у disabled-кнопки её не видно). */}
+      <span className="hidden lg:inline-flex" title={rightAvailable ? undefined : t("header.rightSidebarUnavailable")}>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("header.toggleRightSidebar")}
+          aria-pressed={rightAvailable && rightOpen}
+          disabled={!rightAvailable}
+          data-testid="toggle-right-sidebar"
+          onClick={toggleRightSidebar}
+        >
+          <PanelRightIcon />
+        </Button>
+      </span>
+
+      <WindowControls separator />
     </div>
   )
 }

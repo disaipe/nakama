@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 
 import { useStore } from "@/lib/use-store"
 import { pages, selectedSpace, spaces } from "@/plugins/host"
@@ -13,23 +13,24 @@ export function useTabs(): { tabs: Tab[]; active: Tab | null } {
   return { tabs: visibleTabs(), active: activeTab() }
 }
 
-/** Прокрутка страницы запоминается для каждой вкладки и возвращается при переключении. */
-export function useTabScrollMemory(activeId: string | null) {
+/** Прокрутка области контента `scroller` запоминается для каждой вкладки и возвращается при переключении. */
+export function useTabScrollMemory(scroller: RefObject<HTMLElement | null>, activeId: string | null) {
   const positions = useRef(new Map<string, number>())
   const current = useRef(activeId)
   useEffect(() => {
+    const el = scroller.current
+    if (!el) return
     const onScroll = () => {
-      if (current.current) positions.current.set(current.current, window.scrollY)
+      if (current.current) positions.current.set(current.current, el.scrollTop)
     }
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => window.removeEventListener("scroll", onScroll)
-  }, [])
+    el.addEventListener("scroll", onScroll, { passive: true })
+    return () => el.removeEventListener("scroll", onScroll)
+  }, [scroller])
   useLayoutEffect(() => {
     current.current = activeId
     // Позицию читаем сейчас: событие прокрутки от смены содержимого придёт позже и её перезапишет.
     const y = (activeId && positions.current.get(activeId)) || 0
-    const frame = requestAnimationFrame(() => window.scrollTo(0, y))
+    const frame = requestAnimationFrame(() => scroller.current?.scrollTo(0, y))
     return () => cancelAnimationFrame(frame)
-  }, [activeId])
+  }, [scroller, activeId])
 }
-

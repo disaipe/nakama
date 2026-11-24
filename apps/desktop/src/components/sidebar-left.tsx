@@ -3,11 +3,9 @@ import { useTranslation } from "react-i18next"
 import { BlocksIcon, Settings2Icon } from "lucide-react"
 
 import { NavSecondary } from "@/components/nav-secondary"
-import { SpaceSwitcher } from "@/components/space-switcher"
 import {
   Sidebar,
   SidebarContent,
-  SidebarHeader,
 } from "@/components/ui/sidebar"
 import { ResizeHandle } from "@/components/resize-handle"
 import { leftWidth, PANEL_DEFAULT, PANEL_MIN } from "@/lib/panel-sizes"
@@ -44,10 +42,8 @@ export function SidebarLeft({
   ]
 
   return (
-    <Sidebar className="border-r-0" {...props}>
-      <SidebarHeader>
-        <SpaceSwitcher />
-      </SidebarHeader>
+    // Панель под верхней полосой (переключатель пространств — в ней, ячейкой шириной с панель).
+    <Sidebar className="top-(--app-header) h-auto border-r-0" {...props}>
       <SidebarContent>
         <PluginSidebarSections />
         <PluginSidebarGroup />

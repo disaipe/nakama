@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next"
+import { cn } from "cn"
+import type { MenuItem } from "@nakama/plugin-api"
 
 import {
   AlertDialog,
@@ -12,15 +14,77 @@ import {
 } from "@/components/ui/alert-dialog"
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { MarqueeText } from "@/components/marquee-text"
 import { Shortcut } from "@/components/shortcut"
 import { useStore } from "@/lib/use-store"
 import { confirmDialog, contextMenu, resolveLabel } from "../host"
+import { AskpassDialog } from "./askpass-dialog"
+
+/** Пункты меню; пункт с `items` — подменю сбоку. */
+function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] }) {
+  // Есть переключатели — у остальных пунктов то же место справа под галочку: клавиши в одну колонку.
+  const toggles = items.some((x) => "onSelect" in x && x.checked !== undefined)
+  return items.map((item, i) => {
+    if ("type" in item) return <DropdownMenuSeparator key={i} />
+    if ("items" in item) {
+      const disabled = item.disabled ?? item.items.every((x) => "type" in x || x.disabled)
+      return (
+        <DropdownMenuSub key={i}>
+          <DropdownMenuSubTrigger
+            disabled={disabled}
+            className={item.danger ? "text-destructive focus:text-destructive data-open:text-destructive" : undefined}
+            data-testid="plugin-context-submenu"
+          >
+            {item.icon && <item.icon />}
+            <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-max max-w-[calc(100vw-1rem)] min-w-48" data-testid="plugin-context-submenu-content">
+            <MenuItems pluginId={pluginId} items={item.items} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )
+    }
+    if (item.checked !== undefined) {
+      return (
+        <DropdownMenuCheckboxItem
+          key={i}
+          checked={item.checked}
+          disabled={item.disabled}
+          // group — для подсветки клавиш у выделенного пункта (Shortcut), как у обычного пункта.
+          className="group/dropdown-menu-item data-disabled:pointer-events-auto"
+          onSelect={() => item.onSelect()}
+        >
+          {item.icon && <item.icon />}
+          <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
+          {item.shortcut && <Shortcut keys={item.shortcut} />}
+        </DropdownMenuCheckboxItem>
+      )
+    }
+    return (
+      <DropdownMenuItem
+        key={i}
+        disabled={item.disabled}
+        variant={item.danger ? "destructive" : "default"}
+        // Недоступный пункт тоже ловит наведение — чтобы длинную подпись можно было прочитать.
+        className={cn("data-disabled:pointer-events-auto", toggles && "pr-8")}
+        onSelect={() => item.onSelect()}
+      >
+        {item.icon && <item.icon />}
+        <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
+        {item.shortcut && <Shortcut keys={item.shortcut} />}
+      </DropdownMenuItem>
+    )
+  })
+}
 
 /** Контекстное меню плагинов (ctx.ui.contextMenu): меню у невидимой точки под курсором. */
 function PluginContextMenu() {
@@ -42,27 +106,13 @@ function PluginContextMenu() {
         onCloseAutoFocus={(e) => {
           // Фокус — обратно на элемент, у которого открывали меню.
           e.preventDefault()
+          // Пункт уже перевёл фокус (поле окна, открытого пунктом) — не отнимать.
+          const now = document.activeElement
+          if (now && now !== document.body && now.isConnected) return
           menu.returnFocus?.focus()
         }}
       >
-        {menu.items.map((item, i) =>
-          "type" in item ? (
-            <DropdownMenuSeparator key={i} />
-          ) : (
-            <DropdownMenuItem
-              key={i}
-              disabled={item.disabled}
-              variant={item.danger ? "destructive" : "default"}
-              // Недоступный пункт тоже ловит наведение — чтобы длинную подпись можно было прочитать.
-              className="data-disabled:pointer-events-auto"
-              onSelect={() => item.onSelect()}
-            >
-              {item.icon && <item.icon />}
-              <MarqueeText>{resolveLabel(menu.pluginId, item.label)}</MarqueeText>
-              {item.shortcut && <Shortcut keys={item.shortcut} />}
-            </DropdownMenuItem>
-          ),
-        )}
+        <MenuItems pluginId={menu.pluginId} items={menu.items} />
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -110,6 +160,7 @@ export function PluginOverlays() {
     <>
       <PluginContextMenu />
       <PluginConfirm />
+      <AskpassDialog />
     </>
   )
 }

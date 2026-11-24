@@ -2,13 +2,15 @@
  * Ядро плагинов: поиск на диске, включение/выключение, контекст `ctx`,
  * отмена всех регистраций плагина и изоляция его ошибок.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core"
+import { Channel, invoke, isTauri, type InvokeOptions } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import {
   API_VERSION,
   FileError,
   GitError,
+  SyncError,
+  TerminalError,
   type CommandHandler,
   type ConfirmOptions,
   type MenuItem,
@@ -24,6 +26,14 @@ import {
   type PluginManifest,
   type PluginModule,
   type SettingField,
+  type SyncErrorCode,
+  type SyncStatus,
+  type SyncVault,
+  type TerminalErrorCode,
+  type TerminalActivity,
+  type TerminalExit,
+  type TerminalProfile,
+  type TerminalProfileInfo,
 } from "@nakama/plugin-api"
 import type { ComponentType } from "react"
 import { toast } from "sonner"
@@ -34,7 +44,20 @@ import { writeLog, type LogLevel } from "@/lib/log"
 import { scopePluginCss } from "./scope-css"
 import { sharedModules } from "./shared"
 import { persistedStore } from "@/lib/persisted"
-import { activeResource, closeResource, describeTab, keepTab, openSpace, openTab, retargetTabs, sync, tabResources, tabsRevision } from "./tabs"
+import {
+  activeResource,
+  clearBusy,
+  closeResource,
+  describeTab,
+  keepTab,
+  openSpace,
+  openTab,
+  retargetTabs,
+  setTabBusy,
+  sync,
+  tabResources,
+  tabsRevision,
+} from "./tabs"
 import { Registry, Store } from "@/lib/store"
 
 // ---------- состояние для интерфейса ----------
@@ -99,6 +122,8 @@ export interface SidebarSectionEntry {
   visible?: () => boolean
   /** Полный ключ пространства (для левой панели). */
   space: string
+  /** Полные ключи страниц, на которых правая секция может появиться; `undefined` — на любой. */
+  pages?: readonly string[]
 }
 
 export interface SettingsPanelEntry {
@@ -111,6 +136,16 @@ export interface SettingsFieldsEntry {
   key: string
   pluginId: string
   fields: readonly SettingField[]
+}
+
+/**
+ * Может ли на открытой странице быть правая панель: есть правая секция, объявившая эту страницу (или без `pages`),
+ * либо правая секция уже видна (плагин не перечислил страницу — панель всё равно не прячем).
+ */
+export function rightPanelAvailable(entries: readonly SidebarSectionEntry[], page: string | null): boolean {
+  return entries.some(
+    (s) => s.side === "right" && (!s.pages || (page !== null && s.pages.includes(page)) || isSectionVisible(s)),
+  )
 }
 
 /** Видна ли секция плагина; ошибка в функции плагина — секция скрыта. */
@@ -336,6 +371,15 @@ const FILE_ERROR_CODES: readonly FileErrorCode[] = ["denied", "not_found", "conf
 
 // ---------- меню и диалоги плагинов ----------
 
+/** Обернуть обработчики пунктов меню (и подменю) — ошибка плагина не роняет ядро. */
+export function guardMenu(items: MenuItem[], wrap: (fn: () => void) => () => void): MenuItem[] {
+  return items.map((item) => {
+    if ("type" in item) return item
+    if ("items" in item) return { ...item, items: guardMenu(item.items, wrap) }
+    return { ...item, onSelect: wrap(item.onSelect) }
+  })
+}
+
 export interface ContextMenuState {
   pluginId: string
   x: number
@@ -370,9 +414,9 @@ function toFileError(e: unknown): Error {
   return e instanceof Error ? e : new Error(String(e))
 }
 
-async function filesCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+async function filesCall<T>(cmd: string, args: Record<string, unknown> | Uint8Array, options?: InvokeOptions): Promise<T> {
   try {
-    return await invoke<T>(cmd, args)
+    return await invoke<T>(cmd, args, options)
   } catch (e) {
     throw toFileError(e)
   }
@@ -400,6 +444,10 @@ const GIT_ERROR_CODES: readonly GitErrorCode[] = [
   "locked",
   "checked_out",
   "index_locked",
+  "changed",
+  "not_found",
+  "too_large",
+  "binary",
   "exists",
 ]
 
@@ -421,6 +469,45 @@ async function gitCall<T>(cmd: string, args: Record<string, unknown>): Promise<T
 }
 
 const gitListeners = new Map<string, Set<(change: GitChange) => void>>()
+
+const SYNC_ERROR_CODES: readonly SyncErrorCode[] = [
+  "offline",
+  "unauthorized",
+  "not_found",
+  "invalid",
+  "wrong_password",
+  "denied",
+  "refused",
+  "server",
+  "io",
+]
+
+/** Ошибка Rust-команды `sync_*` (`{ code, message }`) → SyncError. */
+function toSyncError(e: unknown): Error {
+  const raw = e as { code?: string; message?: string } | null
+  if (raw && typeof raw === "object" && SYNC_ERROR_CODES.includes(raw.code as SyncErrorCode)) {
+    return new SyncError(raw.code as SyncErrorCode, raw.message ?? String(raw.code))
+  }
+  return e instanceof Error ? e : new Error(String(e))
+}
+
+async function syncCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    throw toSyncError(e)
+  }
+}
+
+/** Хранилище сервера (`encryption` — параметры шифрования) → `SyncVault`. */
+function toVault(v: SyncVault & { encryption?: unknown }): SyncVault {
+  return { id: v.id, name: v.name, encrypted: v.encryption != null, settings: v.settings, created: v.created }
+}
+
+/** Состояние папки из Rust — с лишними для плагина полями (`plugin`, `binding`). */
+type RawSyncStatus = SyncStatus & { plugin: string; binding?: string }
+const toStatus = ({ plugin: _plugin, binding: _binding, ...s }: RawSyncStatus): SyncStatus => s
+const syncListeners = new Map<string, Set<(status: SyncStatus) => void>>()
 /** Прогресс идущих операций git: `<плагин>\0<id операции>` → обработчик. */
 const gitProgress = new Map<string, (line: string) => void>()
 let gitOpSeq = 0
@@ -446,6 +533,92 @@ const opData = <T extends GitOpOptions>(o: T | undefined) => {
   const { signal: _signal, onProgress: _onProgress, ...rest } = o ?? ({} as T)
   return rest
 }
+const TERMINAL_ERROR_CODES: readonly TerminalErrorCode[] = ["not_found", "not_approved", "declined", "invalid", "denied", "io"]
+
+/** Ошибка Rust-команды `terminal_*` (`{ code, message }`) → TerminalError. */
+function toTerminalError(e: unknown): Error {
+  const raw = e as { code?: string; message?: string } | null
+  if (raw && typeof raw === "object" && TERMINAL_ERROR_CODES.includes(raw.code as TerminalErrorCode)) {
+    return new TerminalError(raw.code as TerminalErrorCode, raw.message ?? String(raw.code))
+  }
+  return e instanceof Error ? e : new Error(String(e))
+}
+
+async function terminalCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    throw toTerminalError(e)
+  }
+}
+
+/** Необязательные аргументы `terminal_spawn`: запуск профиля, подключение к tmux или SSH. */
+const SPAWN_NONE = { profile: null, cwd: null, tmux: null, ssh: null, sshTmux: null }
+
+/** Запрос ssh через SSH_ASKPASS: показывает и отвечает ядро, плагин секрета не видит. */
+export interface AskpassRequest {
+  request: string
+  plugin: string
+  pluginName?: string
+  host: string
+  prompt: string
+  kind: "secret" | "code" | "confirm"
+}
+export const askpassDialog = new Store<AskpassRequest | null>(null)
+
+/** Ответ диалога (`null` — отмена). */
+export function answerAskpass(answer: string | null, remember: boolean) {
+  const req = askpassDialog.get()
+  if (!req) return
+  askpassDialog.set(null)
+  void invoke("terminal_askpass_reply", { request: req.request, answer, remember })
+}
+
+const sshChangeListeners = new Set<() => void>()
+const activityListeners = new Map<string, Set<(a: TerminalActivity) => void>>()
+const busyTracked = new Set<string>()
+/** Окно в фокусе: события окна Tauri (у WebKitGTK `document.hasFocus()` не всегда точен). */
+let windowFocused = document.hasFocus()
+const terminalExitListeners = new Map<string, Set<(id: string, exit: TerminalExit) => void>>()
+
+/** Аргумент для показа: в кавычках, если в нём пробелы или спецсимволы оболочки. */
+const shellWord = (w: string) => (w !== "" && /^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", `'\\''`)}'`)
+
+/**
+ * Запуск профиля, который пользователь ещё не одобрял: показать команду, папку и окружение
+ * и спросить. Согласие запоминается в Rust для этой версии профиля (отпечаток).
+ */
+async function approveProfile(pluginId: string, pluginName: string, profileId: string | undefined): Promise<boolean> {
+  const { profiles, default: fallback } = await terminalCall<{ profiles: (TerminalProfileInfo & { fingerprint: string })[]; default: string }>(
+    "terminal_profiles",
+    {},
+  )
+  const p = profiles.find((x) => x.id === (profileId ?? fallback))
+  if (!p) return false
+  const t = i18n.t
+  const details = [
+    `${t("terminal.command")}: ${[p.command, ...p.args].map(shellWord).join(" ")}`,
+    `${t("terminal.folder")}: ${p.cwd || t("terminal.defaultFolder")}`,
+    ...(Object.keys(p.env).length
+      ? [`${t("terminal.env")}:`, ...Object.entries(p.env).map(([k, v]) => `  ${k}=${shellWord(v)}`)]
+      : []),
+  ].join("\n")
+  const ok = await new Promise<boolean>((resolve) => {
+    confirmDialog.get()?.resolve(false)
+    confirmDialog.set({
+      pluginId,
+      options: {
+        title: t("terminal.approveTitle"),
+        description: t("terminal.approveDescription", { plugin: pluginName, name: p.name, details }),
+        confirmLabel: t("terminal.run"),
+      },
+      resolve,
+    })
+  })
+  if (ok) await terminalCall("terminal_approve", { id: p.id, fingerprint: p.fingerprint })
+  return ok
+}
+
 const closeHandlers = new Set<{ pluginId: string; fn: () => void | Promise<void> }>()
 const CLOSE_TIMEOUT_MS = 3000
 
@@ -487,6 +660,9 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
   /** `space` плагина → полный ключ: свой id, чужой `<pluginId>.<id>`, нет — «Главная». */
   const spaceKey = (space?: string) => (!space ? HOME_SPACE : space.includes(".") ? space : `${id}.${space}`)
   const settings = settingsOf(id)
+  // Подключённые сеансы терминала: выключили плагин — вывод больше некуда отдавать (процессы живут).
+  const attached = new Set<string>()
+  track(() => attached.forEach((session) => void invoke("terminal_detach", { plugin: id, id: session }).catch(() => {})))
   let definedFields: Dispose | null = null // повторный settings.define заменяет поля
   const ns = `plugin:${id}`
   // Новая функция t при каждой смене языка/переводов: по её смене useT перерисовывает компонент.
@@ -542,6 +718,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             side: section.side ?? "left",
             visible: section.visible,
             space: spaceKey(section.space),
+            pages: section.pages?.map((p) => `${id}.${p}`),
           }),
         ),
       reveal: (sectionId) => {
@@ -574,6 +751,16 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       active: (page) => activeResource(`${id}.${page}`),
       list: (page) => tabResources(`${id}.${page}`),
       update: (page, resource, tab) => describeTab(`${id}.${page}`, resource, tab),
+      setBusy: (page, resource, busy) => {
+        if (!busyTracked.has(id)) {
+          busyTracked.add(id)
+          track(() => {
+            busyTracked.delete(id)
+            clearBusy(`${id}.`)
+          })
+        }
+        setTabBusy(`${id}.${page}`, resource, busy)
+      },
       retarget: (page, from, to, describe) => retargetTabs(`${id}.${page}`, from, to, describe),
       close: (page, resource) => closeResource(`${id}.${page}`, resource),
       subscribe: (fn) => track(tabsRevision.subscribe(fn)),
@@ -635,6 +822,14 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       rename: (root, path, newName) => filesCall("files_rename", { plugin: id, root, path, newName }),
       trash: (root, path) => filesCall("files_trash", { plugin: id, root, path }),
       reveal: (root, path) => filesCall("files_reveal", { plugin: id, root, path }),
+      openExternal: (root, path) => filesCall("files_open_external", { plugin: id, root, path }),
+      createBinary: (root, dir, name, bytes) =>
+        filesCall("files_create_binary", bytes, {
+          headers: { "x-nakama-args": encodeURIComponent(JSON.stringify({ plugin: id, root, dir, name })) },
+        }),
+      pasteFiles: (root, dir) => filesCall("files_paste_files", { plugin: id, root, dir }),
+      move: (root, path, destRoot, destDir) => filesCall("files_move", { plugin: id, root, path, destRoot, destDir }),
+      copy: (root, path, destRoot, destDir) => filesCall("files_copy", { plugin: id, root, path, destRoot, destDir }),
       readText: (root, path) => filesCall("files_read_text", { plugin: id, root, path }),
       readBytes: async (root, path) =>
         new Uint8Array(await filesCall<ArrayBuffer>("files_read_bytes", { plugin: id, root, path })),
@@ -668,6 +863,9 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       moveWorktree: (path, location) => gitCall("git_worktree_move", { plugin: id, path, location }),
       pruneWorktrees: (repo) => gitCall("git_worktree_prune", { plugin: id, repo }),
       merge: (path, options) => gitCall("git_merge", { plugin: id, path, options }),
+      localCommits: (path) => gitCall("git_local_commits", { plugin: id, path }),
+      dropCommit: (path, oid) => gitCall("git_drop_commit", { plugin: id, path, oid }),
+      rewordCommit: (path, oid, message) => gitCall("git_reword_commit", { plugin: id, path, oid, message }),
       rebase: (path, onto) => gitCall("git_rebase", { plugin: id, path, onto }),
       cherryPick: (path, oid) => gitCall("git_cherry_pick", { plugin: id, path, oid }),
       revert: (path, oid) => gitCall("git_revert", { plugin: id, path, oid }),
@@ -683,6 +881,10 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       refs: (path) => gitCall("git_refs", { plugin: id, path }),
       commit: (path, oid) => gitCall("git_commit", { plugin: id, path, oid }),
       diff: (path, query) => gitCall("git_diff", { plugin: id, path, query }),
+      readFile: (path, file) => gitCall("git_read_file", { plugin: id, path, file }),
+      baseText: (path, file, from) => gitCall("git_base_text", { plugin: id, path, file, from }),
+      writeFile: (path, file, content, options) =>
+        gitCall("git_write_file", { plugin: id, path, file, content, expectedVersion: options?.expectedVersion ?? null }),
       stage: (path, files) => gitCall("git_stage", { plugin: id, path, paths: files }),
       unstage: (path, files) => gitCall("git_unstage", { plugin: id, path, paths: files }),
       discard: (path, files) => gitCall("git_discard", { plugin: id, path, paths: files }),
@@ -717,7 +919,45 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         })
       },
     },
+    sync: {
+      deviceName: () => syncCall("sync_device_name", {}),
+      accounts: () => syncCall("sync_accounts", {}),
+      connect: (url, code, deviceName) => syncCall("sync_connect", { url, code, deviceName }),
+      disconnect: (account) => syncCall("sync_disconnect", { account }),
+      vaults: async (account) => (await syncCall<SyncVault[]>("sync_remote_vaults", { account })).map(toVault),
+      devices: (account) => syncCall("sync_devices", { account }),
+      invite: (account) => syncCall("sync_invite", { account }),
+      revoke: (account, device) => syncCall("sync_revoke", { account, device }),
+      bind: async (root, options) =>
+        toStatus(await syncCall<RawSyncStatus>("sync_bind", { args: { ...options, plugin: id, root } })),
+      unbind: (root) => syncCall("sync_unbind", { plugin: id, root }),
+      status: async () => (await syncCall<RawSyncStatus[]>("sync_status", { plugin: id })).map(toStatus),
+      syncNow: (root) => syncCall("sync_now", { plugin: id, root }),
+      pause: (root, paused) => syncCall("sync_pause", { plugin: id, root, paused }),
+      updateVault: async (root, patch) => toVault(await syncCall("sync_vault_settings", { plugin: id, root, patch })),
+      conflicts: (root) => syncCall("sync_conflicts", { plugin: id, root }),
+      conflictContent: async (root, path) =>
+        new Uint8Array(await syncCall<ArrayBuffer>("sync_conflict_content", { plugin: id, root, path })),
+      resolve: (root, path, choice) => syncCall("sync_resolve", { plugin: id, root, path, choice }),
+      history: (root, path) => syncCall("sync_history", { plugin: id, root, path }),
+      versionContent: async (root, blob) =>
+        new Uint8Array(await syncCall<ArrayBuffer>("sync_version_content", { plugin: id, root, blob })),
+      onStatus: (listener) => {
+        const fn = guard(id, listener)
+        let set = syncListeners.get(id)
+        if (!set) syncListeners.set(id, (set = new Set()))
+        set.add(fn)
+        return track(() => {
+          set.delete(fn)
+        })
+      },
+    },
     ui: {
+      desktopNotify: ({ title, body, actionLabel }) =>
+        invoke<boolean>("app_notify", { title, body: body ?? "", action: actionLabel ?? i18n.t("notify.open") }).catch((e) => {
+          console.warn(`[plugin ${id}] desktop notification failed`, e)
+          return false
+        }),
       toast: (text, options = {}) => {
         const kind = options.kind ?? "info"
         const action = options.action
@@ -736,7 +976,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
           x = r.left + 16
           y = r.bottom
         }
-        const wrapped = items.map((item) => ("type" in item ? item : { ...item, onSelect: guard(id, item.onSelect) }))
+        const wrapped = guardMenu(items, (fn) => guard(id, fn))
         contextMenu.set({ pluginId: id, x, y, items: wrapped, returnFocus: target ?? (document.activeElement as HTMLElement | null) })
       },
       confirm: (options) =>
@@ -745,7 +985,98 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
           confirmDialog.set({ pluginId: id, options, resolve })
         }),
     },
+    terminal: {
+      profiles: async () => {
+        const r = await terminalCall<{ profiles: (TerminalProfileInfo & { fingerprint?: string })[]; default: string }>("terminal_profiles", {})
+        return { default: r.default, profiles: r.profiles.map(({ fingerprint: _f, ...p }) => p) }
+      },
+      saveProfile: (profile: TerminalProfile) => terminalCall("terminal_save_profile", { profile }),
+      removeProfile: (profileId) => terminalCall("terminal_remove_profile", { id: profileId }),
+      setDefaultProfile: (profileId) => terminalCall("terminal_set_default", { id: profileId }),
+      spawn: async (options) => {
+        const args = { ...SPAWN_NONE, plugin: id, profile: options.profile ?? null, cwd: options.cwd ?? null, cols: options.cols, rows: options.rows }
+        try {
+          return await terminalCall("terminal_spawn", args)
+        } catch (e) {
+          if (!(e instanceof TerminalError) || e.code !== "not_approved") throw e
+          if (!(await approveProfile(id, manifest.name, options.profile))) throw new TerminalError("declined", "the user declined to run the profile")
+          return await terminalCall("terminal_spawn", args)
+        }
+      },
+      attachTmux: (options) =>
+        terminalCall("terminal_spawn", { ...SPAWN_NONE, plugin: id, profile: options.profile ?? null, tmux: options.name, cols: options.cols, rows: options.rows }),
+      connectSsh: (options) =>
+        terminalCall("terminal_spawn", { ...SPAWN_NONE, plugin: id, ssh: options.target, sshTmux: !!options.tmux, cols: options.cols, rows: options.rows }),
+      sshHosts: () => terminalCall("terminal_ssh_hosts", {}),
+      saveSshHost: (host) => terminalCall("terminal_save_host", { host }),
+      removeSshHost: (hostId) => terminalCall("terminal_remove_host", { id: hostId }),
+      pickSshKey: (options) => terminalCall("terminal_pick_identity", { title: options?.title ?? null }),
+      setSshRemember: (target, enabled) => terminalCall("terminal_ssh_remember", { target, enabled }),
+      tmuxVersion: () => terminalCall("terminal_tmux_version", {}),
+      tmuxSessions: () => terminalCall("terminal_tmux_sessions", { plugin: id }),
+      killTmux: (name) => terminalCall("terminal_tmux_kill", { plugin: id, name }),
+      renameTmux: (name, title) => terminalCall("terminal_tmux_rename", { plugin: id, name, title }),
+      tmuxAppMenu: (session, enabled) => terminalCall("terminal_tmux_app_menu", { plugin: id, id: session, enabled }),
+      tmuxMouse: (session) => terminalCall("terminal_tmux_mouse", { plugin: id, id: session }),
+      sessions: () => terminalCall("terminal_sessions", { plugin: id }),
+      attach: async (session, onData) => {
+        const output = new Channel<ArrayBuffer>()
+        output.onmessage = (buffer) => {
+          const bytes = new Uint8Array(buffer)
+          // Подтверждение — когда плагин обработал вывод (Promise из onData): иначе Rust приостановит программу.
+          const ack = () => void invoke("terminal_ack", { plugin: id, id: session, bytes: bytes.length }).catch(() => {})
+          let result: unknown
+          try {
+            result = onData(bytes)
+          } catch (e) {
+            reportPluginError(id, e)
+          }
+          if (result instanceof Promise) result.catch((e) => reportPluginError(id, e)).finally(ack)
+          else ack()
+        }
+        const info = await terminalCall<Awaited<ReturnType<PluginContext["terminal"]["attach"]>>>("terminal_attach", { plugin: id, id: session, output })
+        attached.add(session)
+        return info
+      },
+      detach: (session) => {
+        attached.delete(session)
+        return terminalCall("terminal_detach", { plugin: id, id: session })
+      },
+      write: (session, data) => terminalCall("terminal_write", { plugin: id, id: session, data }),
+      resize: (session, cols, rows) => terminalCall("terminal_resize", { plugin: id, id: session, cols, rows }),
+      close: (session, options) => {
+        attached.delete(session)
+        return terminalCall("terminal_close", { plugin: id, id: session, keepTmux: !!options?.keepTmux })
+      },
+      onExit: (listener) => {
+        const fn = guard(id, listener)
+        let set = terminalExitListeners.get(id)
+        if (!set) terminalExitListeners.set(id, (set = new Set()))
+        set.add(fn)
+        return track(() => {
+          set.delete(fn)
+        })
+      },
+      activity: () => terminalCall("terminal_activity", { plugin: id }),
+      onActivity: (listener) => {
+        const fn = guard(id, listener)
+        let set = activityListeners.get(id)
+        if (!set) activityListeners.set(id, (set = new Set()))
+        set.add(fn)
+        return track(() => {
+          set.delete(fn)
+        })
+      },
+      onSshChange: (listener) => {
+        const fn = guard(id, listener)
+        sshChangeListeners.add(fn)
+        return track(() => {
+          sshChangeListeners.delete(fn)
+        })
+      },
+    },
     app: {
+      isFocused: () => windowFocused,
       onBeforeClose: (fn) => {
         const handler = { pluginId: id, fn }
         closeHandlers.add(handler)
@@ -949,9 +1280,30 @@ export async function startPluginHost() {
     const { pluginId, ...change } = payload
     gitListeners.get(pluginId)?.forEach((fn) => fn(change))
   })
+  // Состояние синхронизации папок плагинов.
+  await listen<RawSyncStatus>("sync://status", ({ payload }) => {
+    syncListeners.get(payload.plugin)?.forEach((fn) => fn(toStatus(payload)))
+  })
   // Прогресс долгих операций git (fetch, pull, push).
   await listen<{ pluginId: string; op: string; line: string }>("git://progress", ({ payload }) => {
     gitProgress.get(`${payload.pluginId}\0${payload.op}`)?.(payload.line)
+  })
+  // ssh спрашивает пароль, passphrase или подтверждение — диалог ядра (askpass.rs).
+  await listen<AskpassRequest>("terminal://askpass", ({ payload }) => {
+    const prev = askpassDialog.get()
+    if (prev) void invoke("terminal_askpass_reply", { request: prev.request, answer: null, remember: false })
+    askpassDialog.set({ ...payload, pluginName: plugins.get().find((p) => p.id === payload.plugin)?.manifest?.name ?? payload.plugin })
+  })
+  await listen("terminal://ssh-changed", () => sshChangeListeners.forEach((fn) => fn()))
+  await listen<TerminalActivity & { plugin: string }>("terminal://activity", ({ payload: { plugin, ...a } }) => {
+    activityListeners.get(plugin)?.forEach((fn) => fn(a))
+  })
+  await getCurrentWindow().onFocusChanged(({ payload }) => {
+    windowFocused = payload
+  })
+  // Процесс терминала завершился.
+  await listen<{ plugin: string; id: string; exit: TerminalExit }>("terminal://exit", ({ payload }) => {
+    terminalExitListeners.get(payload.plugin)?.forEach((fn) => fn(payload.id, payload.exit))
   })
   // Закрытие окна ждёт, пока плагины сохранят несохранённое.
   await getCurrentWindow().onCloseRequested(runCloseHandlers)

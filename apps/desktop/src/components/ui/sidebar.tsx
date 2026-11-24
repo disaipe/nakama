@@ -97,6 +97,8 @@ function SidebarProvider({
   React.useEffect(() => {
     if (!keyboardShortcut) return
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Сочетание уже обработал редактор (Ctrl+B — жирный в тексте или ячейке таблицы).
+      if (event.defaultPrevented) return
       // Пока открыт модальный диалог, панель за ним не трогаем.
       if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
       if (

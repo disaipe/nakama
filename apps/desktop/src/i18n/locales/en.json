@@ -8,7 +8,14 @@
   "header": {
     "language": "Language",
     "theme": "Theme",
-    "toggleRightSidebar": "Toggle right sidebar"
+    "toggleRightSidebar": "Toggle right sidebar",
+    "rightSidebarUnavailable": "Nothing to show on the right for this page"
+  },
+  "window": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close"
   },
   "theme": {
     "light": "Light",
@@ -64,11 +71,14 @@
     "tabOpenStyleHint": {
       "preview": "A click opens a temporary tab (italic) that the next click replaces until you edit it; a double click keeps it open.",
       "explicit": "A click opens the document in the current tab; a new tab only from the menu «Open in new tab» or with the middle mouse button."
-    }
+    },
+    "systemFrame": "System window frame",
+    "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header."
   },
   "panels": {
     "resizeLeft": "Resize the left panel",
-    "resizeRight": "Resize the right panel"
+    "resizeRight": "Resize the right panel",
+    "rightEmpty": "Nothing to show here for this page yet"
   },
   "spaces": {
     "home": "Home",
@@ -82,6 +92,24 @@
     "close": "Close",
     "closeOthers": "Close others",
     "closeRight": "Close to the right",
-    "closeAll": "Close all"
+    "closeAll": "Close all",
+    "busy": "Working…"
+  },
+  "terminal": {
+    "approveTitle": "Run a terminal command?",
+    "approveDescription": "The plugin “{{plugin}}” is starting the terminal profile “{{name}}”. The command runs with your permissions:\n\n{{details}}\n\nIf the profile changes, you will be asked again.",
+    "command": "Command",
+    "folder": "Folder",
+    "env": "Environment",
+    "defaultFolder": "home folder or the one the terminal is opened from",
+    "run": "Run",
+    "askpassTitle": "SSH: {{host}}",
+    "askpassRemember": "Remember in the system keyring",
+    "askpassRememberHint": "Next time it is entered automatically. If it stops working, you will be asked again.",
+    "askpassYes": "Yes, connect",
+    "askpassNo": "No"
+  },
+  "notify": {
+    "open": "Open"
   }
 }

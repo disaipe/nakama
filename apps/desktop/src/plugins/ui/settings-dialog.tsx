@@ -28,6 +28,8 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { TAB_OPEN_STYLES, tabOpenStyle, type TabOpenStyle } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
+import { windowFrame } from "@/lib/window-frame"
+import { isTauri } from "@tauri-apps/api/core"
 import {
   plugins,
   reportPluginError,
@@ -154,7 +156,9 @@ function PluginSection({ pluginId }: { pluginId: string }) {
 function AppSection() {
   const { t } = useTranslation()
   const style = useStore(tabOpenStyle)
+  const frame = useStore(windowFrame)
   const id = "setting-app-tabOpenStyle"
+  const frameId = "setting-app-systemFrame"
   return (
     <div className="flex flex-col gap-5" data-settings-section={SETTINGS_APP}>
       <div className="flex items-center justify-between gap-6" data-setting-row="tabOpenStyle">
@@ -175,6 +179,20 @@ function AppSection() {
           </SelectContent>
         </Select>
       </div>
+      {isTauri() && (
+        <div className="flex items-center justify-between gap-6" data-setting-row="systemFrame">
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor={frameId}>{t("settings.systemFrame")}</Label>
+            <p className="text-sm text-muted-foreground">{t("settings.systemFrameHint")}</p>
+          </div>
+          <Switch
+            id={frameId}
+            checked={frame === "system"}
+            onCheckedChange={(on) => windowFrame.set(on ? "system" : "custom")}
+            data-setting="systemFrame"
+          />
+        </div>
+      )}
     </div>
   )
 }

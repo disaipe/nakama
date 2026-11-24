@@ -96,6 +96,12 @@ export interface SidebarSectionSpec {
   visible?: () => boolean
   /** Пространство левой секции (см. `SpaceSpec`); по умолчанию — «Главная». Правая панель от пространства не зависит. */
   space?: string
+  /**
+   * Правая секция: id страниц плагина, на которых она может появиться. На странице, где не может появиться ни одна
+   * правая секция, ядро скрывает правую панель; где может, но `visible()` сейчас ложно — показывает заглушку.
+   * Без `pages` секция считается возможной на любой странице (панель не скрывается нигде).
+   */
+  pages?: readonly string[]
 }
 
 /** Страница в основной области окна. */
@@ -239,6 +245,13 @@ export class FileError extends Error {
   }
 }
 
+export interface PastedFile {
+  /** Путь копии от корня. */
+  path: string
+  /** Имя исходного файла. */
+  name: string
+}
+
 export interface FileChange {
   root: string
   /** Изменившиеся пути относительно корня (файлы и папки, без скрытых). */
@@ -273,10 +286,30 @@ export interface PluginFiles {
   createDir(root: string, dir: string, name: string): Promise<{ path: string }>
   /** Переименовать в пределах той же папки; существующее не затирается (`exists`). */
   rename(root: string, path: string, newName: string): Promise<{ path: string }>
+  /**
+   * Переместить файл или папку в папку `destDir` корня `destRoot` (можно в другую папку библиотеки).
+   * Имя сохраняется: занятое — `exists`, папку внутрь себя — `invalid_name`.
+   */
+  move(root: string, path: string, destRoot: string, destDir: string): Promise<{ path: string }>
+  /** Скопировать файл или папку целиком в папку `destDir` корня `destRoot`; занятое имя — `имя 1.ext`. */
+  copy(root: string, path: string, destRoot: string, destDir: string): Promise<{ path: string }>
   /** В системную корзину (восстанавливается средствами системы). Корень удалить нельзя. */
   trash(root: string, path: string): Promise<void>
   /** Показать в файловом менеджере; `""` — сам корень. */
   reveal(root: string, path: string): Promise<void>
+  /**
+   * Открыть файл программой по умолчанию. Папки и исполняемые файлы (бит `x`, `.desktop`, `.sh`
+   * и т. п.) не открываются — `denied`: открытие запустило бы их.
+   */
+  openExternal(root: string, path: string): Promise<void>
+  /** Новый двоичный файл (картинка из буфера и т. п.) в папке `dir`; существующий не перезаписывается (`exists`). */
+  createBinary(root: string, dir: string, name: string, bytes: Uint8Array): Promise<{ path: string }>
+  /**
+   * Файлы, скопированные в файловом менеджере, — копиями в папку `dir` (занятое имя — `имя 1.ext`).
+   * Системный буфер читает приложение, а не плагин: скопировать можно только то, что скопировал
+   * пользователь. Папки пропускаются; в буфере нет файлов — пустой список.
+   */
+  pasteFiles(root: string, dir: string): Promise<PastedFile[]>
   /** Изменения в папках плагина, в том числе собственные записи (сверяйте `version`). */
   onChange(listener: (change: FileChange) => void): Dispose
 }
@@ -358,6 +391,14 @@ export type GitErrorCode =
   | "checked_out"
   /** Индекс занят другим процессом git (IDE, терминал) — повторить. */
   | "index_locked"
+  /** `writeFile`: файл изменился на диске после чтения (`expectedVersion` не совпала). */
+  | "changed"
+  /** `readFile` / `writeFile`: файла нет. */
+  | "not_found"
+  /** `readFile` / `baseText`: файл больше 8 МБ — правка невозможна. */
+  | "too_large"
+  /** `readFile` / `baseText`: двоичный файл или не UTF-8. */
+  | "binary"
 
 /**
  * Ошибка операции git. `denied` — репозиторий не добавлен пользователем, `not_repo` — каталог
@@ -433,11 +474,16 @@ export type GitWorktreeTarget =
 
 export type GitResetMode = "soft" | "mixed" | "hard"
 
-/** Итог merge, rebase, cherry-pick, revert и `operation`. */
+/** Слияние: перемотка, когда возможно; всегда коммит слияния; squash — изменения одним набором в индекс, без коммита. */
+export type GitMergeMode = "ff" | "no-ff" | "squash"
+
+/** Итог merge, rebase, cherry-pick, revert, `dropCommit` и `operation`. */
 export interface GitStepResult {
-  /** Операция остановилась (конфликт, пустой коммит) — продолжить, пропустить или прервать. */
+  /** Операция остановилась (конфликт, пустой коммит, `noCommit`) — продолжить, пропустить или прервать. */
   stopped: GitOperation | null
   output: string
+  /** Squash: сообщение для коммита, которое подготовил git; нет — сливать было нечего. */
+  message?: string
 }
 
 export interface GitStash {
@@ -552,6 +598,12 @@ export interface GitDiffQuery {
   ignoreWhitespace?: boolean
 }
 
+/** Текст файла рабочего каталога и его версия (для `writeFile` с проверкой). */
+export interface GitTextFile {
+  content: string
+  version: string
+}
+
 export interface GitDiff {
   /** Unified diff в формате `git diff` (пусто — изменений нет). */
   text: string
@@ -660,11 +712,29 @@ export interface PluginGit {
   /** Убрать записи worktree, каталогов которых больше нет. */
   pruneWorktrees(repo: string): Promise<void>
   /**
-   * Слить ревизию (ветку, удалённую ветку, тег или коммит) в текущую ветку; `noFf` — всегда коммит
-   * слияния. Конфликт — не ошибка: `stopped: "merge"`, дальше `operation(path, …)`. Идёт другая
+   * Слить ревизию (ветку, удалённую ветку, тег или коммит) в текущую ветку; `mode` по умолчанию `ff`.
+   * `noCommit` — остановиться перед коммитом слияния (`stopped: "merge"`, даже если возможна перемотка);
+   * у `squash` коммита нет и так: изменения в индексе, сообщение — в `message`.
+   * Конфликт — не ошибка: `stopped: "merge"`, дальше `operation(path, …)`. Идёт другая
    * операция — `busy`, изменения мешают — `dirty`.
    */
-  merge(path: string, options: { rev: string; noFf?: boolean }): Promise<GitStepResult>
+  merge(path: string, options: { rev: string; mode?: GitMergeMode; noCommit?: boolean }): Promise<GitStepResult>
+  /** Неотправленные коммиты текущей ветки (нет ни в одной удалённой ветке), от HEAD; не больше 1000. */
+  localCommits(path: string): Promise<string[]>
+  /**
+   * Убрать неотправленный коммит текущей ветки вместе с изменениями, как будто его не было. HEAD —
+   * незакоммиченные правки остаются (пересекаются с коммитом — `dirty`); более ранний — следующие
+   * коммиты пересоздаются (rebase), конфликт — `stopped: "rebase"`. Отправлен, не в ветке, корневой,
+   * после него есть слияния, detached HEAD — `invalid`.
+   */
+  dropCommit(path: string, oid: string): Promise<GitStepResult>
+  /**
+   * Заменить сообщение неотправленного коммита текущей ветки; возвращает новый хеш этого коммита.
+   * Коммит и более поздние пересоздаются с теми же деревьями (без rebase): рабочий каталог и индекс
+   * не меняются, подпись GPG снимается. Сообщение очищается как при коммите (комментарии `#`, пустые
+   * строки по краям). Пустое, отправлен, не в ветке, detached HEAD — `invalid`.
+   */
+  rewordCommit(path: string, oid: string, message: string): Promise<string>
   /** Перенести текущую ветку на ревизию (неинтерактивно). Остановка — `stopped: "rebase"`. */
   rebase(path: string, onto: string): Promise<GitStepResult>
   /** Перенести коммит в текущую ветку (у коммита слияния — относительно первого родителя). */
@@ -704,6 +774,22 @@ export interface PluginGit {
   commit(path: string, oid: string): Promise<GitCommitDetails>
   /** Изменения одного файла в формате `git diff`. */
   diff(path: string, query: GitDiffQuery): Promise<GitDiff>
+  /**
+   * Текст файла рабочего каталога `path` (`file` — путь от его корня) как есть (BOM и переводы
+   * строк не меняются) и версия для `writeFile`. Только внутри рабочего каталога, не в `.git`;
+   * двоичный — `binary`, больше 8 МБ — `too_large`.
+   */
+  readFile(path: string, file: string): Promise<GitTextFile>
+  /**
+   * Версия файла в индексе (`index`, stage 0) или в HEAD — в виде рабочего каталога (фильтры
+   * `.gitattributes`, `core.autocrlf`): для сравнения с файлом на диске. Нет там — `null`.
+   */
+  baseText(path: string, file: string, from: "index" | "head"): Promise<string | null>
+  /**
+   * Перезаписать существующий файл рабочего каталога (атомарно, права сохраняются). С
+   * `expectedVersion` — только если файл с тех пор не менялся, иначе `changed`.
+   */
+  writeFile(path: string, file: string, content: string, options?: { expectedVersion?: string }): Promise<{ version: string }>
   /** Подготовить файлы к коммиту (новые, изменённые, удалённые). */
   stage(path: string, files: string[]): Promise<void>
   /** Убрать из подготовленного; файлы на диске не меняются. */
@@ -753,6 +839,161 @@ export interface PluginGit {
   onChange(listener: (change: GitChange) => void): Dispose
 }
 
+// ---------- синхронизация ----------
+
+/**
+ * Синхронизация папок плагина с сервером `nakama-server` (docs/plans/sync.md). Сеть, файлы,
+ * токены и ключи — в ядре; плагин подключает свои папки (`root` — корень `ctx.files`) и
+ * показывает состояние, конфликты и историю. Файлы на диске синхронизация меняет сама —
+ * изменения приходят обычным `ctx.files.onChange`.
+ */
+export type SyncStateKind = "idle" | "syncing" | "offline" | "error" | "locked" | "paused"
+
+/** Подключение к серверу (общее для всех плагинов). */
+export interface SyncAccount {
+  id: string
+  url: string
+  deviceId: string
+  deviceName: string
+}
+
+export interface SyncVaultSettings {
+  /** Предел размера файла в байтах; больше — не синхронизируется. */
+  maxFileSize: number
+  /** Сколько дней хранить прежние версии; `0` — только текущие. */
+  historyDays: number
+}
+
+/** Хранилище на сервере. */
+export interface SyncVault {
+  id: string
+  name: string
+  /** Сквозное шифрование: сервер не видит ни путей, ни содержимого. */
+  encrypted: boolean
+  settings: SyncVaultSettings
+  created: number
+}
+
+/** Файл, который не синхронизируется. */
+export type SyncSkipped =
+  | { reason: "tooLarge"; path: string; size: number; limit: number }
+  | { reason: "failed"; path: string; message: string }
+
+/** Состояние синхронизации папки. */
+export interface SyncStatus {
+  root: string
+  account: string
+  vault: string
+  vaultName: string
+  encrypted: boolean
+  state: SyncStateKind
+  lastSync: number | null
+  error: string | null
+  /** Нерешённых конфликтов. */
+  conflicts: number
+  skipped: SyncSkipped[]
+}
+
+/** Конфликт: файл правили и здесь, и на другом устройстве. Файл на диске — правка этого устройства. */
+export interface SyncConflict {
+  path: string
+  /** Устройство (id), записавшее версию сервера, и время записи. */
+  device: string
+  time: number
+}
+
+/** Версия файла на сервере (`history`). */
+export interface SyncVersion {
+  seq: number
+  /** Содержимое для `versionContent`; `null` — файл удалён. */
+  blob: string | null
+  size: number
+  mtime: number
+  device: string
+  time: number
+  /** Конфликтная версия (не стала текущей). */
+  conflict: boolean
+  /** Текущая версия. */
+  head: boolean
+}
+
+export interface SyncDevice {
+  id: string
+  name: string
+  created: number
+  lastSeen: number | null
+  /** Это устройство. */
+  current: boolean
+}
+
+export type SyncErrorCode =
+  | "offline"
+  | "unauthorized"
+  | "not_found"
+  | "invalid"
+  | "wrong_password"
+  | "denied"
+  | "refused"
+  | "server"
+  | "io"
+
+/**
+ * Ошибка синхронизации: `offline` — сервер недоступен, `unauthorized` — код приглашения
+ * неверен или устройство отозвано, `wrong_password` — пароль шифрования не подходит,
+ * `refused` — синхронизация остановлена ради сохранности файлов (папка пропала или опустела).
+ */
+export class SyncError extends Error {
+  readonly code: SyncErrorCode
+  constructor(code: SyncErrorCode, message: string) {
+    super(message)
+    this.name = "SyncError"
+    this.code = code
+  }
+}
+
+export interface PluginSync {
+  /** Имя этого компьютера — подпись устройства по умолчанию. */
+  deviceName(): Promise<string>
+  accounts(): Promise<SyncAccount[]>
+  /** Подключиться к серверу кодом приглашения (`nakama-server invite` или `invite` с другого устройства). */
+  connect(url: string, code: string, deviceName: string): Promise<SyncAccount>
+  /** Отключиться от сервера: папки этого сервера перестают синхронизироваться, файлы остаются. */
+  disconnect(account: string): Promise<void>
+  vaults(account: string): Promise<SyncVault[]>
+  devices(account: string): Promise<SyncDevice[]>
+  /** Код для подключения нового устройства (одноразовый, 15 минут). */
+  invite(account: string): Promise<{ code: string; expires: number }>
+  revoke(account: string, device: string): Promise<void>
+  /**
+   * Синхронизировать папку: с существующим хранилищем (`vault`) или новым (`name`, `encrypted`).
+   * Шифрованному — `passphrase` (неверный — `wrong_password`).
+   */
+  bind(
+    root: string,
+    options: { account: string; vault?: string; name?: string; encrypted?: boolean; passphrase?: string },
+  ): Promise<SyncStatus>
+  /** Перестать синхронизировать папку; файлы на диске и на сервере остаются. */
+  unbind(root: string): Promise<void>
+  /** Состояние синхронизируемых папок плагина. */
+  status(): Promise<SyncStatus[]>
+  syncNow(root: string): Promise<void>
+  pause(root: string, paused: boolean): Promise<void>
+  updateVault(root: string, patch: { name?: string; maxFileSize?: number; historyDays?: number }): Promise<SyncVault>
+  conflicts(root: string): Promise<SyncConflict[]>
+  /** Версия сервера в конфликте. */
+  conflictContent(root: string, path: string): Promise<Uint8Array>
+  /**
+   * Решить конфликт: `local` — файл на диске (в том числе слитый вручную) уходит поверх версии
+   * сервера; `remote` — версия сервера записывается на диск.
+   */
+  resolve(root: string, path: string, choice: "local" | "remote"): Promise<void>
+  /** Версии файла на сервере, новые сверху. */
+  history(root: string, path: string): Promise<SyncVersion[]>
+  versionContent(root: string, blob: string): Promise<Uint8Array>
+  /** Смена состояния синхронизации папки плагина. */
+  onStatus(listener: (status: SyncStatus) => void): Dispose
+}
+
 // ---------- интерфейс ----------
 
 export type MenuItem =
@@ -764,9 +1005,241 @@ export type MenuItem =
       /** Красный пункт (удаление). */
       danger?: boolean
       disabled?: boolean
+      /**
+       * Переключатель: `true` — галочка справа (оформление уже стоит), `false` — место под неё.
+       * Не задано — обычный пункт.
+       */
+      checked?: boolean
       onSelect: () => void
     }
+  | {
+      /** Подменю: пункт со стрелкой, варианты открываются сбоку (наведение, → или Enter). */
+      label: Label
+      icon?: IconComponent
+      danger?: boolean
+      /** Недоступно всё подменю; без этого — недоступно, если недоступны все его пункты. */
+      disabled?: boolean
+      items: MenuItem[]
+    }
   | { type: "separator" }
+
+/**
+ * Профиль терминала: что запускать. Профили хранит ядро (общие для всех плагинов); профиль по
+ * умолчанию — оболочка пользователя (`$SHELL`).
+ */
+export interface TerminalProfile {
+  id: string
+  name: string
+  /** Программа: путь или имя из `PATH`. */
+  command: string
+  args: string[]
+  /** Папка запуска (абсолютная или с `~`); пусто — домашняя или папка из `spawn`. */
+  cwd: string
+  env: Record<string, string>
+  /** Запускать внутри tmux: сеанс переживает закрытие приложения. */
+  tmux: boolean
+  /** Вид терминала (одобрения не требует): копировать выделенное сразу. */
+  copyOnSelect: boolean
+  /** Меню приложения по правому клику; `false` — клик получает программа (в tmux — меню tmux). */
+  contextMenu: boolean
+}
+
+export interface TerminalProfileInfo extends TerminalProfile {
+  /** Пользователь одобрил именно эту команду (после правки профиля — снова нет). */
+  approved: boolean
+}
+
+export interface TerminalExit {
+  code: number
+  /** Сигнал, которым завершён процесс (`Hangup`, `Killed`…), иначе `null`. */
+  signal: string | null
+}
+
+export interface TerminalSession {
+  id: string
+  /** Id профиля, которым запущен сеанс. */
+  profile: string
+  /** Папка запуска. */
+  cwd: string
+  /** Процесс завершился (сеанс остаётся до `close` — вывод можно перечитать). */
+  exit: TerminalExit | null
+  /** Имя сеанса tmux, если терминал работает внутри него (профиль с `tmux`). */
+  tmux: string | null
+}
+
+/** Хост из `~/.ssh/config` (только для списка: подключается сам `ssh <alias>`). */
+export interface TerminalSshConfigHost {
+  alias: string
+  hostName: string | null
+  user: string | null
+  port: string | null
+  proxyJump: string | null
+  /** Раздел — заголовок-комментарий в конфиге (блок `#`, за ним пустая строка). */
+  group: string | null
+  /** Комментарий прямо над `Host`. */
+  comment: string | null
+}
+
+/** Свой SSH-хост, сохранённый в приложении (`id` пуст — новый). */
+export interface TerminalSshHost {
+  id: string
+  name: string
+  /** Имя или адрес; не может начинаться с `-`. */
+  host: string
+  user: string
+  port: number | null
+  group: string
+  /** Ключ (`-i`, `IdentitiesOnly`): путь только из `pickSshKey` (или прежний), иначе `invalid`. */
+  identityFile: string | null
+}
+
+/** Куда подключиться: alias из `~/.ssh/config` или свой хост. */
+export type TerminalSshTarget = { kind: "config"; alias: string } | { kind: "saved"; id: string }
+
+/** Сеанс tmux плагина на сервере tmux приложения. */
+export interface TerminalTmuxSession {
+  name: string
+  /** Сколько клиентов подключено (0 — работает в фоне без вкладки). */
+  attached: number
+  /** Время создания, секунды Unix. */
+  created: number
+  /** Папка и программа активной панели. */
+  path: string
+  command: string
+  /** Имя, данное пользователем (`renameTmux`), — `null`, если не задано. */
+  title: string | null
+}
+
+/**
+ * `not_approved` — профиль не одобрен (ядро уже спросило пользователя), `declined` — пользователь
+ * отказался запускать, `denied` — папка запуска вне домашней, `invalid` — неверные данные профиля
+ * или размеры, `not_found` — нет профиля, сеанса, папки или программы.
+ */
+export type TerminalErrorCode = "not_found" | "not_approved" | "declined" | "invalid" | "denied" | "io"
+
+export class TerminalError extends Error {
+  readonly code: TerminalErrorCode
+  constructor(code: TerminalErrorCode, message: string) {
+    super(message)
+    this.name = "TerminalError"
+    this.code = code
+  }
+}
+
+/**
+ * Терминал: процессы в псевдотерминале (PTY), которые живут в ядре, а не в окне. Перезагрузка
+ * плагина или окна процессы не убивает — плагин снова подключается (`attach`) и получает
+ * последний вывод. Команду собирает ядро из профиля; новый или изменённый профиль запускается
+ * только после подтверждения пользователя в диалоге ядра.
+ */
+export interface PluginTerminal {
+  profiles(): Promise<{ profiles: TerminalProfileInfo[]; default: string }>
+  /** Создать (`id` пуст) или изменить профиль; изменённая команда снова требует одобрения. */
+  saveProfile(profile: TerminalProfile): Promise<TerminalProfile>
+  /** Последний профиль удалить нельзя (`invalid`). */
+  removeProfile(id: string): Promise<void>
+  setDefaultProfile(id: string): Promise<void>
+  /**
+   * Запустить профиль (по умолчанию — профиль по умолчанию) в папке `cwd` (каталог внутри
+   * домашнего; нет — папка профиля или домашняя). Профиль не одобрен — ядро показывает команду
+   * и спрашивает; отказ — `TerminalError("declined")`.
+   */
+  spawn(options: { profile?: string; cwd?: string; cols: number; rows: number }): Promise<TerminalSession>
+  /**
+   * Подключиться к работающему сеансу tmux этого плагина (после перезапуска приложения или
+   * оставленному в фоне): новый сеанс-клиент, ничего нового не запускается, подтверждение не нужно.
+   * `profile` — только для `TerminalSession.profile`. Сеанса нет — `not_found`.
+   */
+  attachTmux(options: { name: string; profile?: string; cols: number; rows: number }): Promise<TerminalSession>
+  /**
+   * Подключиться по SSH: `ssh <alias>` или `ssh -p … -l … -- <host>` своего хоста (argv собирает ядро,
+   * подтверждение не нужно). `tmux` — внутри сеанса tmux (переживает закрытие приложения).
+   * Alias нет в конфиге или хоста нет — `not_found`.
+   */
+  connectSsh(options: { target: TerminalSshTarget; tmux?: boolean; cols: number; rows: number }): Promise<TerminalSession>
+  /** Хосты `~/.ssh/config` (читается заново при каждом вызове) и свои; `ssh` — установлен ли клиент. */
+  sshHosts(): Promise<{
+    config: TerminalSshConfigHost[]
+    saved: TerminalSshHost[]
+    configPath: string
+    ssh: boolean
+    /** Хосты с «Запоминать пароль» и с уже сохранёнными секретами (`config:<alias>`, `saved:<id>`). */
+    remember: string[]
+    stored: string[]
+  }>
+  /** Ключ для своего хоста — в системном диалоге (папка `~/.ssh`); отмена — `null`. */
+  pickSshKey(options?: { title?: string }): Promise<string | null>
+  /**
+   * «Запоминать пароль и passphrase» хоста. Включено — запросы `ssh` (пароль, passphrase ключа,
+   * подтверждение ключа сервера, коды) показывает диалог ядра, введённое можно сохранить в системном
+   * хранилище секретов; плагин секретов не видит. Выключение удаляет сохранённое.
+   */
+  setSshRemember(target: TerminalSshTarget, enabled: boolean): Promise<void>
+  saveSshHost(host: TerminalSshHost): Promise<TerminalSshHost>
+  removeSshHost(id: string): Promise<void>
+  /** Версия tmux, если он установлен и подходит (3.2+), иначе `null`. */
+  tmuxVersion(): Promise<string | null>
+  /**
+   * Сеансы tmux плагина. Сервер tmux у приложения свой (сокет в папке данных, свой конфиг без
+   * статус-строки и префикса): сеансы пользователя не видны, его `~/.tmux.conf` не участвует.
+   */
+  tmuxSessions(): Promise<TerminalTmuxSession[]>
+  /** Завершить сеанс tmux, к которому не подключена вкладка. */
+  killTmux(name: string): Promise<void>
+  /**
+   * Имя сеанса tmux от пользователя (пустое — снять): хранится в самом сеансе, поэтому видно в
+   * `tmuxSessions()` и после перезапуска приложения. Управляющие символы — пробел, не длиннее 100.
+   */
+  renameTmux(name: string, title: string): Promise<void>
+  /**
+   * Правый клик в сеансе tmux: `true` — меню рисует плагин (tmux своё не показывает, клик
+   * получает только программа, которая сама ждёт мышь), `false` — меню tmux. Не tmux — ничего.
+   */
+  tmuxAppMenu(id: string, enabled: boolean): Promise<void>
+  /** Программа в сеансе tmux сама обрабатывает мышь (mc, htop) — правый клик её, меню не нужно. */
+  tmuxMouse(id: string): Promise<boolean>
+  /** Сеансы этого плагина, в том числе завершившиеся и пока не закрытые. */
+  sessions(): Promise<TerminalSession[]>
+  /**
+   * Получать вывод: сначала последний накопленный (до 1 МБ), затем новый. Пока Promise из
+   * `onData` не выполнен, байты считаются необработанными — при отставании окна программа
+   * приостанавливается, а не копит вывод в памяти. Новый `attach` заменяет прежний; при
+   * выключении плагина ядро отключает сам.
+   */
+  attach(id: string, onData: (data: Uint8Array) => void | Promise<void>): Promise<TerminalSession>
+  detach(id: string): Promise<void>
+  /** Ввод (то, что отдаёт `onData` xterm.js). */
+  write(id: string, data: string): Promise<void>
+  resize(id: string, cols: number, rows: number): Promise<void>
+  /**
+   * Завершить процесс (SIGHUP) и забыть сеанс; сеанс tmux завершается тоже, а с `keepTmux` —
+   * остаётся работать в фоне. Выход из приложения сеансы tmux не завершает.
+   */
+  close(id: string, options?: { keepTmux?: boolean }): Promise<void>
+  /** Процесс сеанса этого плагина завершился. */
+  onExit(listener: (id: string, exit: TerminalExit) => void): Dispose
+  /** Изменилось «Запоминать пароль» или сохранённые секреты (в том числе из диалога ядра) — перечитать `sshHosts()`. */
+  onSshChange(listener: () => void): Dispose
+  /** Какие терминалы плагина сейчас заняты (для старта; дальше — `onActivity`). */
+  activity(): Promise<TerminalActivity[]>
+  /**
+   * Терминал занят командой или освободился. Ядро раз в секунду смотрит процесс переднего плана
+   * PTY (у tmux — панели): не оболочка — выполняется команда. Без настройки оболочки; SSH без
+   * tmux «занят» не бывает (корень — сам `ssh`). Событие и для сеансов tmux без вкладки (`id: null`).
+   */
+  onActivity(listener: (activity: TerminalActivity) => void): Dispose
+}
+
+/** Занятость терминала. */
+export interface TerminalActivity {
+  /** Сеанс (вкладка); `null` — сеанс tmux без вкладки. */
+  id: string | null
+  tmux: string | null
+  /** Выполняется: строка команды (последней в периоде) и начало периода, мс Unix; `null` — свободен. */
+  running: { command: string; since: number } | null
+  /** Только что завершилось — в событии перехода «занят → свободен». */
+  ended: { command: string; since: number } | null
+}
 
 export interface ConfirmOptions {
   title: string
@@ -791,6 +1264,11 @@ export interface ToastOptions {
 export interface PluginUI {
   /** Всплывающее уведомление в общем стиле приложения. */
   toast(message: string, options?: ToastOptions): void
+  /**
+   * Уведомление на рабочем столе (когда окно неактивно). `true` — по нему щёлкнули: окно уже
+   * развёрнуто и в фокусе, осталось показать нужное; `false` — закрыли или оно истекло.
+   */
+  desktopNotify(options: { title: string; body?: string; actionLabel?: string }): Promise<boolean>
   /**
    * Контекстное меню в точке события (`onContextMenu`). Рисует приложение — вид и клавиатура
    * у всех плагинов одинаковые. Открытое меню одно: новое закрывает предыдущее.
@@ -832,6 +1310,8 @@ export interface PluginContext {
     list(page: string): string[]
     /** Новый текст или подсказка вкладки ресурса. */
     update(page: string, resource: string, tab: { title?: string; tooltip?: string }): void
+    /** Индикатор работы на вкладке ресурса (крутящийся значок); не сохраняется, снимается при выключении плагина. */
+    setBusy(page: string, resource: string, busy: boolean): void
     /** Ресурс переименовали или перенесли: вкладки переходят на новый (`from` — и всё внутри `from/`). */
     retarget(page: string, from: string, to: string, describe: (resource: string) => { title?: string; tooltip?: string }): void
     /** Закрыть вкладки ресурса (и всё внутри `resource/`), даже закреплённые: файл удалён. */
@@ -857,6 +1337,8 @@ export interface PluginContext {
   settings: PluginSettings
   files: PluginFiles
   git: PluginGit
+  sync: PluginSync
+  terminal: PluginTerminal
   ui: PluginUI
   app: {
     /**
@@ -864,6 +1346,8 @@ export interface PluginContext {
      * но не дольше 3 секунд.
      */
     onBeforeClose(handler: () => void | Promise<void>): Dispose
+    /** Окно приложения активно (в фокусе): свёрнутое или за другим окном — `false`. */
+    isFocused(): boolean
   }
   log: PluginLogger
   /** Вызвать функцию при выключении плагина (таймеры, подписки и т. п.). */

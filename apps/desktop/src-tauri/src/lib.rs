@@ -1,6 +1,13 @@
+mod activity;
+mod askpass;
 mod files;
 mod git;
+mod notify;
 mod plugins;
+mod ssh;
+mod sync;
+mod terminal;
+mod tmux;
 
 use tauri::Manager;
 
@@ -25,6 +32,35 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
+/// Синхронизация библиотек: состояние в `<папка данных>/sync`, секреты — в системном
+/// хранилище, удаление файлов — в корзину, смена состояния — событие `sync://status`.
+fn sync_state(app: &tauri::AppHandle) -> Result<sync::commands::SyncState, String> {
+    use tauri::Emitter;
+    let data = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("app data dir: {e}"))?;
+    let handle = app.clone();
+    let manager = sync::Manager::new(
+        &data.join("sync"),
+        Box::new(sync::secrets::Keyring::new(&data.display().to_string())),
+        Box::new(|path| trash::delete(path).map_err(std::io::Error::other)),
+        Box::new(move |status| {
+            let _ = handle.emit("sync://status", status);
+        }),
+    )
+    .map_err(|e| e.message)?;
+    if let Err(e) = manager.start() {
+        log::warn!("sync: {}", e.message);
+    }
+    Ok(sync::commands::SyncState(manager))
+}
+
+/// `nakama` запущен как `SSH_ASKPASS` терминала — ответить ssh и выйти (`askpass.rs`).
+pub fn askpass_helper() -> Option<i32> {
+    askpass::helper()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -42,12 +78,14 @@ pub fn run() {
             if let Err(e) = files::start_watcher(app.handle()) {
                 log::warn!("files watcher disabled: {e}");
             }
+            app.manage(sync_state(app.handle())?);
             app.manage(git::GitState::load(app.handle())?);
             app.manage(git::Ops::default());
             // Без наблюдателя плагины не узнают об изменениях в репозиториях.
             if let Err(e) = git::start_watcher(app.handle()) {
                 log::warn!("git watcher disabled: {e}");
             }
+            app.manage(terminal::TerminalState::load(app.handle())?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -68,6 +106,11 @@ pub fn run() {
             files::files_rename,
             files::files_trash,
             files::files_reveal,
+            files::files_open_external,
+            files::files_create_binary,
+            files::files_paste_files,
+            files::files_move,
+            files::files_copy,
             git::git_version,
             git::git_repos,
             git::git_add_repo,
@@ -80,6 +123,9 @@ pub fn run() {
             git::git_refs,
             git::git_commit,
             git::git_diff,
+            git::git_read_file,
+            git::git_base_text,
+            git::git_write_file,
             git::git_stage,
             git::git_unstage,
             git::git_discard,
@@ -105,6 +151,9 @@ pub fn run() {
             git::git_remote_remove,
             git::git_reveal,
             git::git_merge,
+            git::git_local_commits,
+            git::git_drop_commit,
+            git::git_reword_commit,
             git::git_rebase,
             git::git_cherry_pick,
             git::git_revert,
@@ -123,6 +172,52 @@ pub fn run() {
             git::git_worktree_unlock,
             git::git_worktree_move,
             git::git_worktree_prune,
+            sync::commands::sync_device_name,
+            sync::commands::sync_accounts,
+            sync::commands::sync_connect,
+            sync::commands::sync_disconnect,
+            sync::commands::sync_remote_vaults,
+            sync::commands::sync_devices,
+            sync::commands::sync_invite,
+            sync::commands::sync_revoke,
+            sync::commands::sync_bind,
+            sync::commands::sync_unbind,
+            sync::commands::sync_status,
+            sync::commands::sync_now,
+            sync::commands::sync_pause,
+            sync::commands::sync_vault_settings,
+            sync::commands::sync_conflicts,
+            sync::commands::sync_conflict_content,
+            sync::commands::sync_resolve,
+            sync::commands::sync_history,
+            sync::commands::sync_version_content,
+            terminal::terminal_profiles,
+            terminal::terminal_save_profile,
+            terminal::terminal_remove_profile,
+            terminal::terminal_set_default,
+            terminal::terminal_approve,
+            terminal::terminal_spawn,
+            terminal::terminal_attach,
+            terminal::terminal_detach,
+            terminal::terminal_ack,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_close,
+            terminal::terminal_sessions,
+            terminal::terminal_tmux_version,
+            terminal::terminal_tmux_sessions,
+            terminal::terminal_tmux_kill,
+            terminal::terminal_tmux_rename,
+            terminal::terminal_activity,
+            notify::app_notify,
+            terminal::terminal_tmux_app_menu,
+            terminal::terminal_tmux_mouse,
+            terminal::terminal_ssh_hosts,
+            terminal::terminal_save_host,
+            terminal::terminal_remove_host,
+            terminal::terminal_pick_identity,
+            terminal::terminal_ssh_remember,
+            terminal::terminal_askpass_reply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

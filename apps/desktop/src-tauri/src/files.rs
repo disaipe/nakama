@@ -39,8 +39,10 @@ pub const CHANGED_EVENT: &str = "files://changed";
 const MAX_TREE_ENTRIES: usize = 50_000;
 /// Предел для `files_read_text` / `files_read_bytes`.
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// Копия файла из буфера (вставка вложения): видео и архивы бывают большими.
+const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Каталоги, которые никогда не показываем в дереве.
-const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
+pub(crate) const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
 
 // ---------- ошибки ----------
 
@@ -81,6 +83,12 @@ impl FileError {
             ErrorCode::Io
         };
         Self::new(code, format!("{}: {e}", path.display()))
+    }
+}
+
+impl std::fmt::Display for FileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
     }
 }
 
@@ -139,6 +147,15 @@ impl FilesState {
     fn save(&self, roots: &Roots) -> Result<()> {
         let text = serde_json::to_string_pretty(roots).expect("roots serialize");
         write_atomic(&self.store, text.as_bytes())
+    }
+
+    /// Корень `root` выбран пользователем для плагина `plugin`.
+    pub(crate) fn has_root(&self, plugin: &str, root: &str) -> bool {
+        self.roots
+            .lock()
+            .unwrap()
+            .of(plugin)
+            .contains(&PathBuf::from(root))
     }
 
     /// Канонический путь файла `rel` внутри корня `root` плагина `plugin`.
@@ -444,7 +461,12 @@ pub async fn files_tree(
 // ---------- чтение и запись ----------
 
 fn version_of(path: &Path) -> Result<String> {
-    let meta = fs::metadata(path).map_err(|e| FileError::io(path, e))?;
+    file_version(path).map_err(|e| FileError::io(path, e))
+}
+
+/// Версия файла для записи с проверкой: время изменения и размер.
+pub(crate) fn file_version(path: &Path) -> std::io::Result<String> {
+    let meta = fs::metadata(path)?;
     let mtime = meta
         .modified()
         .ok()
@@ -625,6 +647,186 @@ pub fn files_create_file(
     create_entry(&root, &dir, &name, Some(content.as_deref().unwrap_or("")))
 }
 
+/// Аргументы `files_create_binary` — в заголовке `x-nakama-args` (JSON, %-кодирование:
+/// заголовки только ASCII), байты — телом запроса без JSON.
+#[derive(Deserialize)]
+struct BinaryArgs {
+    plugin: String,
+    root: String,
+    dir: String,
+    name: String,
+}
+
+/// `%D0%9F` → байты UTF-8; `None` — испорченная последовательность.
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Новый двоичный файл (картинка из буфера и т. п.). Существующий не перезаписывается (`exists`).
+#[tauri::command]
+pub fn files_create_binary(
+    state: State<FilesState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<PathResult> {
+    let invalid = |m: &str| FileError::new(ErrorCode::Io, m.to_string());
+    let args: BinaryArgs = request
+        .headers()
+        .get("x-nakama-args")
+        .and_then(|v| v.to_str().ok())
+        .and_then(percent_decode)
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .ok_or_else(|| invalid("missing x-nakama-args"))?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(invalid("expected raw bytes"));
+    };
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(FileError::new(
+            ErrorCode::TooLarge,
+            format!("larger than {MAX_FILE_BYTES} bytes"),
+        ));
+    }
+    let root = state.root_of(&args.plugin, &args.root)?;
+    check_name(&args.name)?;
+    let parent = resolve_dir(&root, &args.dir)?;
+    let target = parent.join(&args.name);
+    match write_new(&target, bytes) {
+        Ok(()) => Ok(PathResult {
+            path: rel_of(&root, &target),
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(FileError::new(
+            ErrorCode::Exists,
+            format!("already exists: {}", args.name),
+        )),
+        Err(e) => Err(FileError::io(&target, e)),
+    }
+}
+
+/// Записать новый файл; существующий не затирается даже при гонке (`create_new`).
+fn write_new(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .and_then(|mut f| f.write_all(bytes))
+}
+
+/// Имена-кандидаты: `name`, `stem 1.ext`, `stem 2.ext`, …
+fn numbered(name: &str, n: usize) -> String {
+    if n == 0 {
+        return name.to_string();
+    }
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => format!("{} {n}{}", &name[..dot], &name[dot..]),
+        _ => format!("{name} {n}"),
+    }
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ImportedFile {
+    /// Путь копии относительно корня.
+    path: String,
+    /// Имя исходного файла.
+    name: String,
+}
+
+/// Скопировать файлы в папку `parent` корня; занятое имя — `имя 1.ext`. Папки пропускаются.
+fn import_files(root: &Path, parent: &Path, sources: &[PathBuf]) -> Result<Vec<ImportedFile>> {
+    let mut out = Vec::new();
+    for source in sources {
+        let meta = fs::metadata(source).map_err(|e| FileError::io(source, e))?;
+        if !meta.is_file() {
+            continue;
+        }
+        if meta.len() > MAX_IMPORT_BYTES {
+            return Err(FileError::new(
+                ErrorCode::TooLarge,
+                format!("{}: larger than {MAX_IMPORT_BYTES} bytes", source.display()),
+            ));
+        }
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        check_name(&name)?;
+        let mut done = false;
+        for n in 0..1000 {
+            let candidate = parent.join(numbered(&name, n));
+            // Сначала занять имя (create_new), потом копировать: чужой файл не затирается.
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(mut dest) => {
+                    let mut src = fs::File::open(source).map_err(|e| FileError::io(source, e))?;
+                    if let Err(e) = std::io::copy(&mut src, &mut dest) {
+                        let _ = fs::remove_file(&candidate);
+                        return Err(FileError::io(&candidate, e));
+                    }
+                    out.push(ImportedFile {
+                        path: rel_of(root, &candidate),
+                        name: name.clone(),
+                    });
+                    done = true;
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(FileError::io(&candidate, e)),
+            }
+        }
+        if !done {
+            return Err(FileError::new(
+                ErrorCode::Exists,
+                format!("no free name for {name}"),
+            ));
+        }
+    }
+    Ok(out)
+}
+
+/// Файлы, скопированные в файловом менеджере (список путей в системном буфере), — копиями
+/// в папку `dir` корня. Буфер читает приложение само: плагин не может подсунуть чужой путь.
+/// Нет файлов в буфере (текст, картинка) — пустой список.
+#[tauri::command]
+pub async fn files_paste_files(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    dir: String,
+) -> Result<Vec<ImportedFile>> {
+    let (root, parent) = {
+        let state = app.state::<FilesState>();
+        let root = state.root_of(&plugin, &root)?;
+        let parent = resolve_dir(&root, &dir)?;
+        (root, parent)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let sources = match arboard::Clipboard::new().and_then(|mut c| c.get().file_list()) {
+            Ok(list) => list,
+            Err(e) => {
+                log::debug!("clipboard has no files: {e}");
+                return Ok(Vec::new());
+            }
+        };
+        import_files(&root, &parent, &sources)
+    })
+    .await
+    .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
+}
+
 #[tauri::command]
 pub fn files_create_dir(
     state: State<FilesState>,
@@ -682,6 +884,183 @@ pub fn files_rename(
     rename_entry(&root, &path, &new_name)
 }
 
+/// Путь записи `path` в корне (сама запись, а не цель symlink-а) и путь папки назначения.
+fn entry_and_dest(
+    root: &Path,
+    path: &str,
+    dest_root: &Path,
+    dest_dir: &str,
+) -> Result<(PathBuf, PathBuf)> {
+    resolve_inside(root, path)?;
+    let rel = Path::new(path);
+    let parent = match rel.parent() {
+        Some(p) if !p.as_os_str().is_empty() => resolve_inside(root, &p.to_string_lossy())?,
+        _ => root.to_path_buf(),
+    };
+    let source = parent.join(rel.file_name().unwrap_or_default());
+    let dest = resolve_dir(dest_root, dest_dir)?;
+    // Папку в саму себя или внутрь себя — нельзя.
+    if dest == source || dest.starts_with(&source) {
+        return Err(FileError::new(
+            ErrorCode::InvalidName,
+            format!("cannot put a folder inside itself: {path}"),
+        ));
+    }
+    Ok((source, dest))
+}
+
+/// Скопировать файл или папку целиком. Symlink-и внутри пропускаются (дерево их не показывает).
+fn copy_recursive(source: &Path, target: &Path) -> std::io::Result<()> {
+    let meta = fs::symlink_metadata(source)?;
+    if meta.is_dir() {
+        fs::create_dir(target)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            if entry.file_type()?.is_symlink() {
+                continue;
+            }
+            copy_recursive(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        // create_new: чужой файл не затирается даже при гонке.
+        let mut dest = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(target)?;
+        let mut src = fs::File::open(source)?;
+        std::io::copy(&mut src, &mut dest)?;
+        Ok(())
+    }
+}
+
+fn move_entry(root: &Path, path: &str, dest_root: &Path, dest_dir: &str) -> Result<PathResult> {
+    let (source, dest) = entry_and_dest(root, path, dest_root, dest_dir)?;
+    let name = source.file_name().unwrap_or_default().to_owned();
+    let target = dest.join(&name);
+    if target == source {
+        return Ok(PathResult {
+            path: rel_of(dest_root, &target),
+        });
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(FileError::new(
+            ErrorCode::Exists,
+            format!("already exists: {}", name.to_string_lossy()),
+        ));
+    }
+    match fs::rename(&source, &target) {
+        Ok(()) => {}
+        // Другая файловая система (папки библиотеки на разных дисках): копия, потом удаление.
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+            if let Err(e) = copy_recursive(&source, &target) {
+                let _ = if target.is_dir() {
+                    fs::remove_dir_all(&target)
+                } else {
+                    fs::remove_file(&target)
+                };
+                return Err(FileError::io(&source, e));
+            }
+            let removed = if source.is_dir() {
+                fs::remove_dir_all(&source)
+            } else {
+                fs::remove_file(&source)
+            };
+            removed.map_err(|e| FileError::io(&source, e))?;
+        }
+        Err(e) => return Err(FileError::io(&source, e)),
+    }
+    Ok(PathResult {
+        path: rel_of(dest_root, &target),
+    })
+}
+
+fn copy_entry(root: &Path, path: &str, dest_root: &Path, dest_dir: &str) -> Result<PathResult> {
+    let (source, dest) = entry_and_dest(root, path, dest_root, dest_dir)?;
+    let name = source
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    // Занятое имя (в том числе копия в ту же папку) — «имя 1.ext», «имя 2.ext», …
+    for n in 0..1000 {
+        let target = dest.join(numbered(&name, n));
+        if fs::symlink_metadata(&target).is_ok() {
+            continue;
+        }
+        match copy_recursive(&source, &target) {
+            Ok(()) => {
+                return Ok(PathResult {
+                    path: rel_of(dest_root, &target),
+                });
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AlreadyExists
+                    && fs::symlink_metadata(&target).is_ok()
+                    && n < 999 =>
+            {
+                // Имя заняли между проверкой и записью: начатую копию папки не трогаем — следующее имя.
+                continue;
+            }
+            Err(e) => {
+                if source.is_dir() {
+                    let _ = fs::remove_dir_all(&target);
+                }
+                return Err(FileError::io(&source, e));
+            }
+        }
+    }
+    Err(FileError::new(
+        ErrorCode::Exists,
+        format!("no free name for {name}"),
+    ))
+}
+
+/// Переместить файл или папку в папку `dest_dir` корня `dest_root` (может быть другой папкой
+/// библиотеки). Имя сохраняется; занятое — `exists`. Папку внутрь себя — `invalid_name`.
+#[tauri::command]
+pub async fn files_move(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    path: String,
+    dest_root: String,
+    dest_dir: String,
+) -> Result<PathResult> {
+    let (root, dest_root) = {
+        let state = app.state::<FilesState>();
+        (
+            state.root_of(&plugin, &root)?,
+            state.root_of(&plugin, &dest_root)?,
+        )
+    };
+    tauri::async_runtime::spawn_blocking(move || move_entry(&root, &path, &dest_root, &dest_dir))
+        .await
+        .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
+}
+
+/// Скопировать файл или папку в папку `dest_dir` корня `dest_root`; занятое имя — `имя 1.ext`.
+#[tauri::command]
+pub async fn files_copy(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    path: String,
+    dest_root: String,
+    dest_dir: String,
+) -> Result<PathResult> {
+    let (root, dest_root) = {
+        let state = app.state::<FilesState>();
+        (
+            state.root_of(&plugin, &root)?,
+            state.root_of(&plugin, &dest_root)?,
+        )
+    };
+    tauri::async_runtime::spawn_blocking(move || copy_entry(&root, &path, &dest_root, &dest_dir))
+        .await
+        .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
+}
+
 /// Файл или папку — в системную корзину (можно восстановить). Сам корень удалить нельзя.
 #[tauri::command]
 pub async fn files_trash(app: AppHandle, plugin: String, root: String, path: String) -> Result<()> {
@@ -712,6 +1091,57 @@ pub fn files_reveal(app: AppHandle, plugin: String, root: String, path: String) 
     app.opener()
         .reveal_item_in_dir(&target)
         .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))
+}
+
+/// Файл, который нельзя отдавать «программе по умолчанию»: исполняемый (бит `x`) или ярлык
+/// `.desktop` — открытие запустило бы его, а не показало. Папки тоже не открываются.
+fn launchable(path: &Path) -> std::io::Result<bool> {
+    let meta = std::fs::metadata(path)?;
+    if !meta.is_file() {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 != 0 {
+            return Ok(true);
+        }
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    Ok([
+        "desktop", "exe", "bat", "cmd", "com", "msi", "app", "appimage", "sh",
+    ]
+    .iter()
+    .any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
+/// Открыть файл программой по умолчанию. Исполняемые файлы и папки — `denied`.
+#[tauri::command]
+pub async fn files_open_external(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    path: String,
+) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let target = {
+        let state = app.state::<FilesState>();
+        let root = state.root_of(&plugin, &root)?;
+        resolve_inside(&root, &path)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        if launchable(&target).map_err(|e| FileError::io(&target, e))? {
+            return Err(FileError::new(
+                ErrorCode::Denied,
+                format!("not an openable document: {path}"),
+            ));
+        }
+        app.opener()
+            .open_path(target.to_string_lossy(), None::<&str>)
+            .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))
+    })
+    .await
+    .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
 }
 
 // ---------- наблюдение ----------
@@ -759,11 +1189,16 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), 
                     let paths: BTreeSet<String> =
                         changed.iter().filter_map(|p| rel_path(root, p)).collect();
                     if !paths.is_empty() {
+                        let root = root.display().to_string();
+                        // Синхронизация корня (если он подключён) отправит изменения.
+                        if let Some(sync) = handle.try_state::<crate::sync::commands::SyncState>() {
+                            sync.0.local_changed(plugin, &root);
+                        }
                         let _ = handle.emit(
                             CHANGED_EVENT,
                             ChangedPayload {
                                 plugin_id: plugin.clone(),
-                                root: root.display().to_string(),
+                                root,
                                 paths: paths.into_iter().collect(),
                             },
                         );
@@ -841,6 +1276,120 @@ mod tests {
             resolve_inside(&root, "missing.md").unwrap_err().code,
             ErrorCode::NotFound
         );
+    }
+
+    #[test]
+    fn import_files_numbers_names_and_skips_dirs() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::create_dir(root.join("att")).unwrap();
+        fs::write(root.join("att/photo.png"), "old").unwrap();
+        let src = tmp();
+        let s = canon(&src);
+        fs::write(s.join("photo.png"), "new").unwrap();
+        fs::write(s.join("README"), "r").unwrap();
+        fs::create_dir(s.join("folder")).unwrap();
+        let got = import_files(
+            &root,
+            &root.join("att"),
+            &[
+                s.join("photo.png"),
+                s.join("folder"),
+                s.join("README"),
+                s.join("photo.png"),
+            ],
+        )
+        .unwrap();
+        let paths: Vec<_> = got.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["att/photo 1.png", "att/README", "att/photo 2.png"]);
+        assert_eq!(got[0].name, "photo.png");
+        assert_eq!(
+            fs::read_to_string(root.join("att/photo.png")).unwrap(),
+            "old"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("att/photo 1.png")).unwrap(),
+            "new"
+        );
+        assert!(import_files(&root, &root, &[s.join("missing.png")]).is_err());
+    }
+
+    #[test]
+    fn move_and_copy_entries() {
+        let d = tmp();
+        let root = canon(&d);
+        for dir in ["a/sub", "b"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("a/x.md"), "x").unwrap();
+        fs::write(root.join("a/sub/y.png"), "y").unwrap();
+        fs::write(root.join("b/x.md"), "other").unwrap();
+
+        // Файл: занятое имя — exists, файл на месте.
+        assert_eq!(
+            move_entry(&root, "a/x.md", &root, "b").unwrap_err().code,
+            ErrorCode::Exists
+        );
+        assert!(root.join("a/x.md").exists());
+        // Копия рядом с собой и в занятую папку — с номером.
+        assert_eq!(
+            copy_entry(&root, "a/x.md", &root, "a").unwrap().path,
+            "a/x 1.md"
+        );
+        assert_eq!(
+            copy_entry(&root, "a/x.md", &root, "b").unwrap().path,
+            "b/x 1.md"
+        );
+        assert_eq!(fs::read_to_string(root.join("b/x.md")).unwrap(), "other");
+        // Папка целиком.
+        assert_eq!(copy_entry(&root, "a", &root, "b").unwrap().path, "b/a");
+        assert_eq!(fs::read_to_string(root.join("b/a/sub/y.png")).unwrap(), "y");
+        assert_eq!(move_entry(&root, "a/sub", &root, "").unwrap().path, "sub");
+        assert!(root.join("sub/y.png").exists() && !root.join("a/sub").exists());
+        // Внутрь себя — нельзя; в корень другой папки библиотеки — можно.
+        assert_eq!(
+            move_entry(&root, "b", &root, "b/a").unwrap_err().code,
+            ErrorCode::InvalidName
+        );
+        assert_eq!(
+            copy_entry(&root, "b", &root, "b").unwrap_err().code,
+            ErrorCode::InvalidName
+        );
+        let other = tmp();
+        let root2 = canon(&other);
+        assert_eq!(move_entry(&root, "sub", &root2, "").unwrap().path, "sub");
+        assert!(root2.join("sub/y.png").exists() && !root.join("sub").exists());
+        assert_eq!(
+            move_entry(&root, "../x", &root2, "").unwrap_err().code,
+            ErrorCode::Denied
+        );
+    }
+
+    #[test]
+    fn numbered_and_percent_decode() {
+        assert_eq!(numbered("a.png", 0), "a.png");
+        assert_eq!(numbered("a.tar.gz", 2), "a.tar 2.gz");
+        assert_eq!(numbered("README", 1), "README 1");
+        assert_eq!(numbered(".env", 1), ".env 1");
+        assert_eq!(percent_decode("%D0%9F%20x").as_deref(), Some("П x"));
+        assert_eq!(percent_decode("%zz"), None);
+    }
+
+    #[test]
+    fn launchable_blocks_executables_and_dirs() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp();
+        let root = canon(&d);
+        for f in ["doc.pdf", "run.sh", "app.desktop", "tool", "Photo.PNG"] {
+            fs::write(root.join(f), "x").unwrap();
+        }
+        fs::set_permissions(root.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir(root.join("dir")).unwrap();
+        assert!(!launchable(&root.join("doc.pdf")).unwrap());
+        assert!(!launchable(&root.join("Photo.PNG")).unwrap());
+        for bad in ["run.sh", "app.desktop", "tool", "dir"] {
+            assert!(launchable(&root.join(bad)).unwrap(), "{bad}");
+        }
     }
 
     #[test]
