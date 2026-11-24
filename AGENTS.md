@@ -8,17 +8,26 @@
 
 | Путь | Что там |
 |---|---|
-| `src/` | ядро интерфейса: `App.tsx`, левая/правая панели, i18n (`src/i18n/locales/{en,ru}.json`), тема (`src/lib/theme.ts`) |
-| `src/plugins/host.ts` | ядро плагинов: поиск, включение, `ctx`, отмена регистраций, изоляция ошибок |
-| `src/plugins/ui/` | менеджер плагинов, описание плагина (README), диалог «Настройки», меню и подтверждения |
-| `src/components/ui/` | компоненты shadcn приложения (добавлять через `npx shadcn@latest add <name>`) |
-| `src-tauri/src/plugins.rs` | Rust: список плагинов, чтение `main.js`/`main.css`/README/картинок, наблюдение за папкой |
-| `src-tauri/src/files.rs` | Rust: файлы только внутри папок, выбранных пользователем; атомарная запись, корзина, watcher |
-| `src-tauri/src/git.rs` | Rust: git (системный `git`) только для репозиториев, выбранных пользователем, и их worktree; watcher каталога `.git` |
+| `apps/desktop/` | приложение: фронтенд (`src/`, `index.html`, `vite.config.ts`, `components.json`) и Rust (`src-tauri/`) |
+| `apps/desktop/src/` | ядро интерфейса: `App.tsx`, левая/правая панели, i18n (`src/i18n/locales/{en,ru}.json`), тема (`src/lib/theme.ts`) |
+| `apps/desktop/src/plugins/host.ts` | ядро плагинов: поиск, включение, `ctx`, отмена регистраций, изоляция ошибок |
+| `apps/desktop/src/plugins/ui/` | менеджер плагинов, описание плагина (README), диалог «Настройки», меню и подтверждения |
+| `apps/desktop/src/components/ui/` | компоненты shadcn приложения (добавлять из `apps/desktop`: `npx shadcn@latest add <name>`) |
+| `apps/desktop/src-tauri/src/plugins.rs` | Rust: список плагинов, чтение `main.js`/`main.css`/README/картинок, наблюдение за папкой |
+| `apps/desktop/src-tauri/src/files.rs` | Rust: файлы только внутри папок, выбранных пользователем; атомарная запись, корзина, watcher |
+| `apps/desktop/src-tauri/src/git.rs` | Rust: git (системный `git`) только для репозиториев, выбранных пользователем, и их worktree; watcher каталога `.git` |
+| `apps/desktop/src-tauri/src/terminal.rs` | Rust: терминал — профили запуска с одобрением пользователя, сеансы в PTY (живут в ядре), поток вывода с подтверждением |
+| `apps/desktop/src-tauri/src/ssh.rs` | Rust: хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
+| `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных) — сеансы переживают закрытие приложения |
+| `apps/server/` | сервер синхронизации `nakama-server`; `deploy/` — образ, compose, скрипт кросс-сборки (развёртывание — `docs/sync-server.md`) |
+| `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
 | `packages/plugin-api/` | контракт плагинов: типы `ctx` (`src/index.ts`), общая тема (`theme.css`), конфиг сборки (`vite.ts`) |
-| `plugin-template/` | шаблон и пример плагина `hello` |
+| `templates/plugin/` | шаблон и пример плагина `hello` |
 | `plugins/markdown-library/` | рабочий плагин: библиотека markdown на CodeMirror 6 — образец для сложных плагинов |
-| `scripts/build-app.js` | сборка бинарника в `bin/` |
+| `plugins/terminal/` | встроенный терминал на xterm.js: профили, вкладки, сеансы в ядре |
+| `scripts/build-app.js` | сборка приложения в `bin/` |
+| `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>` |
+| `Cargo.toml`, `target/` | один cargo workspace на весь Rust-код: общий `Cargo.lock`, профили сборки, кэш |
 
 ## Команды
 
@@ -32,7 +41,8 @@ npm test -w plugins/markdown-library      # модульные тесты пла
 npm run library:dev                       # пересборка markdown-library прямо в папку плагинов
 npm run build:app                         # только бинарник → bin/nakama, профиль release-local (~1 мин)
 npm run build:release                     # бинарник + пакеты rpm/AppImage, полная оптимизация
-cd src-tauri && cargo test && cargo clippy --all-targets && cargo fmt --check
+npm run build:server [-- arm64|amd64]     # сервер синхронизации → bin/nakama-server-<arch> (кросс-сборка musl)
+cargo test && cargo clippy --all-targets && cargo fmt --check   # весь Rust, из корня репозитория
 ```
 
 Папка плагинов пользователя: `~/.local/share/ru.disaipe.nakama/plugins/<id>/`. Установка собранного плагина:

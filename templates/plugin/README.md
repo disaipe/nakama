@@ -5,7 +5,7 @@
 ## Быстрый старт
 
 ```bash
-cp -r plugin-template ../my-plugin   # или работайте прямо в шаблоне
+cp -r templates/plugin ../my-plugin   # или работайте прямо в шаблоне
 cd ../my-plugin
 # поменяйте id/name в manifest.json и name в package.json
 bun install
@@ -39,9 +39,10 @@ npm run dev     # пересборка при изменениях прямо в
 ```ts
 ctx.spaces.register({ id, title, icon, order?, page? })  // своё пространство (переключатель в шапке, Ctrl+1…9)
 ctx.sidebar.addItem({ id, title, icon?, page?, onSelect?, order?, space? })   // title: строка или () => строка
-ctx.sidebar.addSection({ id, title, component, action?, order?, side?, visible?, space? })
+ctx.sidebar.addSection({ id, title, component, action?, order?, side?, visible?, space?, pages? })
 ctx.sidebar.reveal(id)                         // развернуть панель и показать секцию
-                                                // своя секция: слева (дерево) или справа (side: "right"), visible() — когда показывать
+                                                // своя секция: слева (дерево) или справа (side: "right"), visible() — когда показывать,
+                                                // pages — страницы, где правая секция может быть (на других правая панель скрыта)
 ctx.pages.register({ id, title, component, space?, tabMenu? })    // страница в основной области; space — по умолчанию «Главная»
 ctx.pages.open(id)                               // открыть вкладкой (одна на страницу)
 ctx.tabs.open({ page, resource, title?, tooltip? }, "browse" | "keep" | "new")  // вкладка документа
@@ -63,20 +64,35 @@ ctx.i18n.t(key, values?) / ctx.i18n.language / ctx.i18n.subscribe(fn)
 ctx.files.addRoot() / roots() / removeRoot(root)    // папки, выбранные пользователем в системном диалоге
 ctx.files.tree(root, { extensions? }) / readText / readBytes / writeText(..., { expectedVersion })
 ctx.files.createFile / createDir / rename / trash / reveal   // без перезаписи; удаление — в системную корзину
+ctx.files.openExternal(root, path)              // программой по умолчанию; исполняемые — denied
+ctx.files.createBinary(root, dir, name, bytes)  // двоичный файл (картинка из буфера)
+ctx.files.pasteFiles(root, dir)                 // скопированные в файловом менеджере файлы — копиями в папку
+ctx.files.move / copy(root, path, destRoot, destDir) // перенести / скопировать файл или папку
 ctx.files.onChange(fn)                          // изменения в этих папках (в том числе снаружи)
+ctx.sync.connect(url, code, device) / accounts() / disconnect(account)  // сервер синхронизации nakama-server
+ctx.sync.bind(root, { account, vault | name, encrypted?, passphrase? }) / unbind(root) / status() / onStatus(fn)
+ctx.sync.conflicts(root) / conflictContent / resolve(root, path, "local" | "remote") / history / versionContent
+ctx.terminal.profiles() / saveProfile / removeProfile / setDefaultProfile  // профили терминала (общие, хранит ядро)
+ctx.terminal.spawn({ profile?, cwd?, cols, rows })  // новый профиль — после подтверждения пользователя; отказ — declined
+ctx.terminal.attach(id, onData) / write / resize / close(id, { keepTmux? }) / sessions() / onExit(fn)  // PTY живёт в ядре
+ctx.terminal.attachTmux({ name, cols, rows }) / tmuxSessions() / killTmux(name) / tmuxVersion()  // сеансы tmux: переживают закрытие приложения
+ctx.terminal.sshHosts() / saveSshHost / removeSshHost / connectSsh({ target, tmux?, cols, rows })  // ~/.ssh/config и свои хосты
+ctx.terminal.tmuxAppMenu(id, enabled) / tmuxMouse(id)  // правый клик в tmux: меню плагина или tmux; программа ждёт мышь
 ctx.git.addRepo() / repos() / removeRepo(repo)  // git-репозитории, выбранные пользователем
 ctx.git.version() / info(path) / onChange(fn)   // ветка, upstream, merge/rebase; изменения ссылок, индекса и файлов
 ctx.git.status(path) / worktrees(repo)          // изменённые файлы; рабочие каталоги репозитория
 ctx.git.reveal(path)                            // открыть рабочий каталог в файловом менеджере
 ctx.git.log(path, query) / findCommit / refs / commit   // история, ветки и теги, подробности коммита
 ctx.git.diff(path, { kind, file, … })          // изменения файла текстом `git diff`
+ctx.git.readFile / baseText / writeFile        // правка файла рабочего каталога: текст с версией, индекс/HEAD, запись с проверкой
 ctx.git.stage / unstage / discard / createCommit  // подготовка, отмена изменений, коммит
 ctx.git.fetch / pull / push(path, { signal, onProgress })  // сеть: отмена и прогресс
 ctx.git.createBranch / switch / renameBranch / deleteBranch / setUpstream  // ветки
 ctx.git.createTag / deleteTag / pushTags / deleteRemoteRef               // теги, удаление на сервере
 ctx.git.worktreeBase / pickWorktreeBase / addWorktree / removeWorktree     // worktree: где создать, создать, удалить
 ctx.git.lockWorktree / unlockWorktree / moveWorktree / pruneWorktrees      // блокировка, перенос, очистка
-ctx.git.merge / rebase / cherryPick / revert / reset                        // история; конфликт → { stopped }
+ctx.git.merge / rebase / cherryPick / revert / reset / dropCommit           // история; конфликт → { stopped }
+ctx.git.rewordCommit(path, oid, message)                                    // новое сообщение неотправленного коммита → новый хеш
 ctx.git.operation(path, "continue" | "skip" | "abort") / resolve(path, file, side?)  // незавершённая операция
 ctx.git.stashes / stashPush / stash(path, entry, "apply" | "pop" | "drop")  // stash
 ctx.git.applyPatch(path, file, patch, "stage" | "unstage" | "discard")     // частичная подготовка
@@ -104,7 +120,7 @@ React-хук `useSetting(ctx, key, fallback)` из `@nakama/plugin-api` возв
 ## Правила
 
 - **React, react-dom и `@nakama/plugin-api` даёт приложение.** Они объявлены внешними в общем конфиге сборки (`@nakama/plugin-api/vite`, его подключает `vite.config.ts`); не меняйте это, иначе в окне окажутся две копии React и хуки сломаются. Любые другие зависимости (иконки, radix-ui, свои библиотеки) попадают в бандл плагина.
-- **Компоненты shadcn копируются в плагин** (`src/components/ui/`), как в обычном проекте на shadcn: берите нужные из `src/components/ui/` приложения (шаблон уже содержит `button`, `card`, `input`). CLI shadcn в шаблоне не настроен. Внешний вид совпадает с приложением, потому что плагин использует его тему (`@nakama/plugin-api/theme.css`).
+- **Компоненты shadcn копируются в плагин** (`src/components/ui/`), как в обычном проекте на shadcn: берите нужные из `apps/desktop/src/components/ui/` приложения (шаблон уже содержит `button`, `card`, `input`). CLI shadcn в шаблоне не настроен. Внешний вид совпадает с приложением, потому что плагин использует его тему (`@nakama/plugin-api/theme.css`).
 - **Стили — только утилиты Tailwind** (`src/style.css`), без собственного preflight и без глобальных селекторов, чтобы не ломать приложение.
 - **Ошибки изолированы.** Исключение в `activate` переводит плагин в статус Error и откатывает всё, что он успел зарегистрировать. Ошибка в обработчике или при рендере компонента показывается в менеджере и не роняет приложение.
 - **Доступ.** Плагин выполняется в окне приложения и технически может всё, что может приложение. Пользуйтесь только `ctx`: прямые вызовы команд приложения (`invoke`) не являются частью API и могут измениться без предупреждения.

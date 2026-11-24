@@ -21,12 +21,12 @@
 ## Документация
 
 - [ ] `README.md` для пользователя: заголовок = `name`, одно предложение, скриншот из `docs/`, возможности, настройки; разработка — в конце.
-- [ ] Новые методы `ctx` описаны в `packages/plugin-api/src/index.ts`, `plugin-template/README.md` и `docs/plugins/`.
+- [ ] Новые методы `ctx` описаны в `packages/plugin-api/src/index.ts`, `templates/plugin/README.md` и `docs/plugins/`.
 
 ## Проверка
 
 - [ ] `npm run lint`, `npm run typecheck`, `npm run build -w plugins/<имя>` (с тестами) — без ошибок и предупреждений.
-- [ ] Изменения Rust: `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check` в `src-tauri`.
+- [ ] Изменения Rust: `cargo test`, `cargo clippy --all-targets`, `cargo fmt --check` в корне репозитория.
 - [ ] e2e в окне приложения с отдельным `XDG_DATA_HOME`; скриншоты просмотрены.
 - [ ] Включение, выключение и повторное включение плагина: регистрации исчезают и возвращаются, настройки сохраняются.
 - [ ] Временные e2e-файлы удалены; `nakama` и `vite` не запущены (`pgrep -ax nakama; pgrep -af vite`).
