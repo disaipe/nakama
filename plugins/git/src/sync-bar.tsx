@@ -5,7 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudDownloadIc
 
 import { Button } from "@/components/ui/button"
 import { useObservable } from "./observable.ts"
-import type { Choosing, Ops, ProblemAction } from "./ops.ts"
+import { PUSH_FLAG, PUSH_VARIANTS, type Choosing, type Ops, type ProblemAction } from "./ops.ts"
 import type { TreeState } from "./repos.ts"
 
 /** Fetch / Pull / Push / Sync рабочего каталога, ход операции с отменой и плашка ошибки. */
@@ -81,7 +81,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
     const t = useT(ctx)
     const box = useRef<HTMLDivElement>(null)
     useEffect(() => {
-      box.current?.querySelector<HTMLElement>("[data-git-remote-choice]")?.focus()
+      box.current?.querySelector<HTMLElement>("[data-git-choice]")?.focus()
       const onDown = (e: MouseEvent) => {
         if (!box.current?.contains(e.target as Node)) ops.closeChooser()
       }
@@ -95,7 +95,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
         return
       }
       if (e.code !== "ArrowDown" && e.code !== "ArrowUp") return
-      const items = [...(box.current?.querySelectorAll<HTMLElement>("[data-git-remote-choice]") ?? [])]
+      const items = [...(box.current?.querySelectorAll<HTMLElement>("[data-git-choice]") ?? [])]
       const i = items.indexOf(document.activeElement as HTMLElement)
       items[(i + (e.code === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
       e.preventDefault()
@@ -105,7 +105,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
         ref={box}
         role="menu"
         aria-label={t(`choose.${c.op}`)}
-        className="absolute top-full left-0 z-30 mt-1 flex w-60 flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+        className="absolute top-full left-0 z-30 mt-1 flex w-72 flex-col rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
         data-testid="git-remote-chooser"
         data-op={c.op}
         onKeyDown={onKeyDown}
@@ -117,6 +117,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
             type="button"
             role="menuitem"
             className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
+            data-git-choice
             data-git-remote-choice={r}
             onClick={() => void ops.chosen(r)}
           >
@@ -125,6 +126,30 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
             {r === c.current && <CheckIcon className="size-3.5 shrink-0 opacity-70" aria-label={t("choose.tracked")} />}
           </button>
         ))}
+        {c.op === "push" && (
+          <>
+            <div role="separator" className="-mx-1 my-1 h-px bg-border" />
+            <p className="px-2 pt-0.5 pb-1 text-xs font-medium text-muted-foreground">{t("push.variants")}</p>
+            {PUSH_VARIANTS.map((v) => (
+              <button
+                key={v}
+                type="button"
+                role="menuitem"
+                className={cn(
+                  "flex h-7 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted",
+                  v === "forceWithLease" && "text-destructive",
+                )}
+                title={t(`push.${v}.hint`)}
+                data-git-choice
+                data-git-push-variant={v}
+                onClick={() => void ops.pushVariant(c.path, v)}
+              >
+                <span className="min-w-0 flex-1 truncate">{t(`push.${v}`)}</span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{PUSH_FLAG[v]}</span>
+              </button>
+            ))}
+          </>
+        )}
       </div>
     )
   }

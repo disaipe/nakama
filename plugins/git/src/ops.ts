@@ -89,6 +89,15 @@ export interface Choosing {
   current: string | null
 }
 
+/** Push с параметрами — пункты под списком удалённых у стрелки ▾ кнопки Push. */
+export const PUSH_VARIANTS = ["forceWithLease", "noVerify", "followTags"] as const
+export type PushVariant = (typeof PUSH_VARIANTS)[number]
+export const PUSH_FLAG: Record<PushVariant, string> = {
+  forceWithLease: "--force-with-lease",
+  noVerify: "--no-verify",
+  followTags: "--follow-tags",
+}
+
 /** Ошибку отмены не показываем: пользователь сам остановил операцию. */
 const isCancel = (e: unknown) => e instanceof GitError && e.code === "cancelled"
 
@@ -341,7 +350,7 @@ export class Ops extends Observable {
     })
   }
 
-  async push(path: string, options: { force?: boolean; publish?: string; remote?: string } = {}) {
+  async push(path: string, options: { force?: boolean; noVerify?: boolean; followTags?: boolean; publish?: string; remote?: string } = {}) {
     const target = await this.resolve(path, "push", options.publish ?? options.remote)
     if (!target) return
     const branch = this.tree(path)?.info?.head.branch ?? undefined
@@ -356,10 +365,17 @@ export class Ops extends Observable {
         if (!ok) return null
       }
       const to = target.kind === "remote" && branch ? { remote: target.remote, branch, setUpstream: target.setUpstream } : {}
-      await this.ctx.git.push(path, { ...to, forceWithLease: options.force, ...this.progress(run) })
+      const flags = { forceWithLease: options.force, noVerify: options.noVerify, followTags: options.followTags }
+      await this.ctx.git.push(path, { ...to, ...flags, ...this.progress(run) })
       if (target.kind === "remote") return this.t(target.setUpstream ? "done.publish" : "done.pushTo", { remote: target.remote })
       return this.t("done.push")
     })
+  }
+
+  /** Пункт «Push с параметрами» у стрелки ▾: туда же, куда обычный Push. */
+  pushVariant(path: string, variant: PushVariant) {
+    this.closeChooser()
+    return this.push(path, { force: variant === "forceWithLease", noVerify: variant === "noVerify", followTags: variant === "followTags" })
   }
 
   /**

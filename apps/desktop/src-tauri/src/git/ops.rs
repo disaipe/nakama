@@ -293,6 +293,12 @@ pub struct PushOptions {
     /// Только `--force-with-lease --force-if-includes`: чужие коммиты на сервере не затираются.
     #[serde(default)]
     force_with_lease: bool,
+    /// `--no-verify`: не запускать хук `pre-push`.
+    #[serde(default)]
+    no_verify: bool,
+    /// `--follow-tags`: вместе с коммитами отправить аннотированные теги, которые на них указывают.
+    #[serde(default)]
+    follow_tags: bool,
 }
 
 pub(super) fn fetch_args(path: &Path, o: &FetchOptions) -> Result<Vec<String>> {
@@ -344,6 +350,12 @@ pub(super) fn push_args(path: &Path, o: &PushOptions) -> Result<Vec<String>> {
     }
     if o.force_with_lease {
         args.extend(["--force-with-lease".into(), "--force-if-includes".into()]);
+    }
+    if o.no_verify {
+        args.push("--no-verify".into());
+    }
+    if o.follow_tags {
+        args.push("--follow-tags".into());
     }
     match (&o.remote, &o.branch) {
         (Some(remote), Some(branch)) => {
@@ -868,6 +880,77 @@ mod tests {
         assert_eq!(
             git(&a, &["rev-parse", "HEAD"]),
             git(&server, &["rev-parse", "main"])
+        );
+    }
+
+    /// `--no-verify` обходит отказ хука `pre-push`, `--follow-tags` отправляет аннотированный тег коммита.
+    #[test]
+    fn push_no_verify_and_follow_tags() {
+        let (_d, root) = tmp();
+        let server = root.join("server.git");
+        git(
+            &root,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                server.to_str().unwrap(),
+            ],
+        );
+        let a = root.join("a");
+        fs::create_dir(&a).unwrap();
+        repo_with_commit(&a);
+        git(&a, &["config", "user.name", "Test"]);
+        git(&a, &["config", "user.email", "test@example.com"]);
+        git(&a, &["remote", "add", "origin", server.to_str().unwrap()]);
+        let hook = a.join(".git/hooks/pre-push");
+        fs::write(&hook, "#!/bin/sh\necho blocked by hook >&2\nexit 1\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let run_net = |args: Vec<String>| {
+            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+            exec(
+                Some(&a),
+                &argv,
+                Exec {
+                    env: network_env(&a),
+                    ..Exec::default()
+                },
+            )
+        };
+        let to = |no_verify: bool, follow_tags: bool| PushOptions {
+            remote: Some("origin".into()),
+            branch: Some("main".into()),
+            set_upstream: true,
+            no_verify,
+            follow_tags,
+            ..Default::default()
+        };
+        assert!(run_net(push_args(&a, &to(false, false)).unwrap()).is_err());
+        run_net(push_args(&a, &to(true, false)).unwrap()).unwrap();
+        assert_eq!(
+            git(&a, &["rev-parse", "HEAD"]),
+            git(&server, &["rev-parse", "main"])
+        );
+
+        fs::write(a.join("t.txt"), "t\n").unwrap();
+        git(&a, &["add", "t.txt"]);
+        git(&a, &["commit", "-q", "-m", "tagged"]);
+        git(&a, &["tag", "-a", "v1", "-m", "v1"]);
+        run_net(push_args(&a, &to(true, true)).unwrap()).unwrap();
+        assert_eq!(
+            git(&a, &["rev-parse", "v1^{commit}"]),
+            git(&server, &["rev-parse", "v1^{commit}"])
+        );
+        let args = push_args(&a, &to(true, true)).unwrap();
+        assert!(
+            args.contains(&"--no-verify".to_string())
+                && args.contains(&"--follow-tags".to_string())
         );
     }
 

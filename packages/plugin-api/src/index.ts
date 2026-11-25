@@ -653,6 +653,10 @@ export interface GitPushOptions {
   setUpstream?: boolean
   /** Перезаписать ветку на сервере, только если там нет чужих новых коммитов. */
   forceWithLease?: boolean
+  /** Не запускать хук `pre-push` (`--no-verify`). */
+  noVerify?: boolean
+  /** Вместе с коммитами отправить аннотированные теги, которые на них указывают (`--follow-tags`). */
+  followTags?: boolean
 }
 
 /** Удалённый репозиторий; учётные данные из адреса скрыты (`https://***@host/…`). */
