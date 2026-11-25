@@ -31,7 +31,8 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
     const p = ops.problems.get(path)
     if (!p) return null
     const key = `problem.${p.code}`
-    const text = ctx.i18n.t(key) === key ? t("problem.failed", { op: t(`op.${p.op}`) }) : t(key)
+    // «failed» — общий текст с названием операции (у него есть свой ключ, но с подстановкой {{op}}).
+    const text = p.code === "failed" || ctx.i18n.t(key) === key ? t("problem.failed", { op: t(`op.${p.op}`) }) : t(key)
     return (
       <div
         className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
