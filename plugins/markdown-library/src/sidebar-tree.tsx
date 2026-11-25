@@ -212,32 +212,6 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Звёздочка справа в строке: видна при наведении, у избранного — всегда (залитая). */
-  function Star({ node, name }: { node: NodeRef; name: string }) {
-    const tr = useT(ctx)
-    const on = library.isFavorite(node)
-    const label = tr(on ? "menu.unfavorite" : "menu.favorite")
-    return (
-      <button
-        type="button"
-        tabIndex={-1}
-        className={cn(
-          "absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-sm",
-          on
-            ? "text-amber-500 dark:text-amber-400"
-            : "text-sidebar-foreground/50 opacity-0 group-hover/node:opacity-100 hover:text-sidebar-foreground",
-        )}
-        title={label}
-        aria-label={`${label}: ${name}`}
-        aria-pressed={on}
-        data-ml-star={node.path}
-        onClick={() => library.toggleFavorite(node)}
-      >
-        <StarIcon className={cn("size-3.5", on && "fill-current")} />
-      </button>
-    )
-  }
-
   /** Значок синхронизации у корня: идёт, готово, нет сети, ошибка, пауза, конфликты. */
   function SyncBadge({ root }: { root: string }) {
     const tr = useT(ctx)
@@ -278,46 +252,43 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
       if (isRenaming(root, node.path)) return <RenameInput node={library.renaming!} depth={depth} icon={icon} />
       const active = library.isOpen({ root, path: node.path })
       return (
-        <div className="group/node relative">
-          <button
-            type="button"
-            className={cn(row, "pr-7", active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground", rowState(ref))}
-            style={indent(depth)}
-            title={node.path}
-            data-ml-node={node.path}
-            data-kind={kind}
-            data-active={active || undefined}
-            // Клик — «browse», двойной — постоянная вкладка, средняя кнопка — новая (что именно — настройка приложения).
-            onClick={() => library.open({ root, path: node.path })}
-            onDoubleClick={() => library.open({ root, path: node.path }, "keep")}
-            onAuxClick={(e) => {
-              if (e.button !== 1) return
-              e.preventDefault()
-              library.open({ root, path: node.path }, "new")
-            }}
-            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-            {...rowHandlers(ref)}
-          >
-            <span className="w-3.5 shrink-0" />
-            {icon}
-            <span className="truncate">{displayName(node.name)}</span>
-            {library.sync.conflictOf({ root, path: node.path }) && (
-              <TriangleAlertIcon
-                className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
-                aria-label={ctx.i18n.t("sync.conflict.short")}
-                data-ml-sync-conflict={node.path}
-              >
-                <title>{ctx.i18n.t("sync.conflict.short")}</title>
-              </TriangleAlertIcon>
-            )}
-            {ext && (
-              <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[10px] leading-4 font-medium text-sidebar-foreground/70 uppercase">
-                {ext}
-              </span>
-            )}
-          </button>
-          <Star node={ref} name={node.name} />
-        </div>
+        <button
+          type="button"
+          className={cn(row, active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground", rowState(ref))}
+          style={indent(depth)}
+          title={node.path}
+          data-ml-node={node.path}
+          data-kind={kind}
+          data-active={active || undefined}
+          // Клик — «browse», двойной — постоянная вкладка, средняя кнопка — новая (что именно — настройка приложения).
+          onClick={() => library.open({ root, path: node.path })}
+          onDoubleClick={() => library.open({ root, path: node.path }, "keep")}
+          onAuxClick={(e) => {
+            if (e.button !== 1) return
+            e.preventDefault()
+            library.open({ root, path: node.path }, "new")
+          }}
+          onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+          {...rowHandlers(ref)}
+        >
+          <span className="w-3.5 shrink-0" />
+          {icon}
+          <span className="truncate">{displayName(node.name)}</span>
+          {library.sync.conflictOf({ root, path: node.path }) && (
+            <TriangleAlertIcon
+              className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
+              aria-label={ctx.i18n.t("sync.conflict.short")}
+              data-ml-sync-conflict={node.path}
+            >
+              <title>{ctx.i18n.t("sync.conflict.short")}</title>
+            </TriangleAlertIcon>
+          )}
+          {ext && (
+            <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[10px] leading-4 font-medium text-sidebar-foreground/70 uppercase">
+              {ext}
+            </span>
+          )}
+        </button>
       )
     }
     const open = library.isExpanded(root, node.path)
@@ -327,26 +298,23 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
         {isRenaming(root, node.path) ? (
           <RenameInput node={library.renaming!} depth={depth} icon={<Icon className="size-4 shrink-0 opacity-60" />} />
         ) : (
-          <div className="group/node relative">
-            <button
-              type="button"
-              className={cn(row, "pr-7", rowState(ref))}
-              style={indent(depth)}
-              title={node.path}
-              aria-expanded={open}
-              data-ml-node={node.path}
-              onClick={() => library.setExpanded(root, node.path, !open)}
-              {...rowHandlers(ref)}
-            >
-              <ChevronRightIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", open && "rotate-90")} />
-              <Icon className="size-4 shrink-0 opacity-60" />
-              <span className="truncate">{node.name}</span>
-              {library.attachmentDir(root) === node.path && (
-                <PaperclipIcon className="size-3.5 shrink-0 opacity-60" aria-label={ctx.i18n.t("attachmentsFolder")} data-ml-attachments />
-              )}
-            </button>
-            <Star node={ref} name={node.name} />
-          </div>
+          <button
+            type="button"
+            className={cn(row, rowState(ref))}
+            style={indent(depth)}
+            title={node.path}
+            aria-expanded={open}
+            data-ml-node={node.path}
+            onClick={() => library.setExpanded(root, node.path, !open)}
+            {...rowHandlers(ref)}
+          >
+            <ChevronRightIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", open && "rotate-90")} />
+            <Icon className="size-4 shrink-0 opacity-60" />
+            <span className="truncate">{node.name}</span>
+            {library.attachmentDir(root) === node.path && (
+              <PaperclipIcon className="size-3.5 shrink-0 opacity-60" aria-label={ctx.i18n.t("attachmentsFolder")} data-ml-attachments />
+            )}
+          </button>
         )}
         {open && node.children?.map((child) => <Node key={child.path} root={root} node={child} depth={depth + 1} />)}
       </>
