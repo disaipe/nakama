@@ -55,6 +55,11 @@ const theme = EditorView.theme({
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": {
     backgroundColor: "var(--ml-selection) !important",
   },
+  // Слой выделения CodeMirror лежит под текстом, и непрозрачный фон строк (блок кода, inline-код,
+  // выноски в живом режиме) его закрывает — выделение там не видно. Цвет выделения полупрозрачный,
+  // поэтому слой можно класть поверх текста; щелчки проходят сквозь него.
+  // z-index слоя CodeMirror ставит в style самого элемента (−1 − номер слоя) — нужен !important.
+  ".cm-selectionLayer": { zIndex: "1 !important", pointerEvents: "none" },
   ".cm-selectionMatch": { backgroundColor: "var(--ml-match)" },
   ".cm-panels": { backgroundColor: "var(--background)", color: "var(--foreground)", borderColor: "var(--border)" },
   ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
