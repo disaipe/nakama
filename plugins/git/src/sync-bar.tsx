@@ -5,7 +5,7 @@ import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudDownloadIc
 
 import { Button } from "@/components/ui/button"
 import { useObservable } from "./observable.ts"
-import { PUSH_FLAG, PUSH_VARIANTS, type Choosing, type Ops, type ProblemAction } from "./ops.ts"
+import { PUSH_FLAG, PUSH_VARIANTS, pushFlagList, type Choosing, type Ops, type ProblemAction } from "./ops.ts"
 import type { TreeState } from "./repos.ts"
 
 /** Fetch / Pull / Push / Sync рабочего каталога, ход операции с отменой и плашка ошибки. */
@@ -80,6 +80,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
   function Chooser({ c }: { c: Choosing }) {
     const t = useT(ctx)
     const box = useRef<HTMLDivElement>(null)
+    const flags = pushFlagList(c.flags)
     useEffect(() => {
       box.current?.querySelector<HTMLElement>("[data-git-choice]")?.focus()
       const onDown = (e: MouseEvent) => {
@@ -95,7 +96,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
         return
       }
       if (e.code !== "ArrowDown" && e.code !== "ArrowUp") return
-      const items = [...(box.current?.querySelectorAll<HTMLElement>("[data-git-choice]") ?? [])]
+      const items = [...(box.current?.querySelectorAll<HTMLElement>("[data-git-choice]:not(:disabled)") ?? [])]
       const i = items.indexOf(document.activeElement as HTMLElement)
       items[(i + (e.code === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus()
       e.preventDefault()
@@ -134,7 +135,8 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
               <button
                 key={v}
                 type="button"
-                role="menuitem"
+                role="menuitemcheckbox"
+                aria-checked={!!c.flags[v]}
                 className={cn(
                   "flex h-7 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted",
                   v === "forceWithLease" && "text-destructive",
@@ -142,12 +144,29 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
                 title={t(`push.${v}.hint`)}
                 data-git-choice
                 data-git-push-variant={v}
-                onClick={() => void ops.pushVariant(c.path, v)}
+                onClick={() => ops.togglePushFlag(v)}
               >
+                <CheckIcon className={cn("size-3.5 shrink-0", !c.flags[v] && "invisible")} />
                 <span className="min-w-0 flex-1 truncate">{t(`push.${v}`)}</span>
                 <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{PUSH_FLAG[v]}</span>
               </button>
             ))}
+            <button
+              type="button"
+              role="menuitem"
+              disabled={flags.length === 0}
+              className="mt-1 flex h-7 items-center gap-2 rounded-md bg-primary px-2 text-left text-sm text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
+              title={flags.join(" ")}
+              data-git-choice
+              data-git-push-with-flags
+              onClick={() => void ops.pushWithFlags(c.path)}
+            >
+              <ArrowUpIcon className="size-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{t("push.withFlags")}</span>
+            </button>
+            <p className="px-2 pt-1 pb-0.5 text-xs text-muted-foreground" data-git-push-flags-hint>
+              {t(flags.length === 0 ? "push.flagsNone" : "push.flagsHint")}
+            </p>
           </>
         )}
       </div>

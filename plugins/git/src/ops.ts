@@ -87,15 +87,30 @@ export interface Choosing {
   remotes: string[]
   /** Удалённый отслеживаемой ветки (отмечается в списке). */
   current: string | null
+  /** Только у push: отмеченные параметры — с ними уйдёт push в любой выбранный удалённый. */
+  flags: PushFlags
 }
 
-/** Push с параметрами — пункты под списком удалённых у стрелки ▾ кнопки Push. */
+/** Push с параметрами — флажки под списком удалённых у стрелки ▾ кнопки Push (сочетаются). */
 export const PUSH_VARIANTS = ["forceWithLease", "noVerify", "followTags"] as const
 export type PushVariant = (typeof PUSH_VARIANTS)[number]
+export type PushFlags = Partial<Record<PushVariant, boolean>>
 export const PUSH_FLAG: Record<PushVariant, string> = {
   forceWithLease: "--force-with-lease",
   noVerify: "--no-verify",
   followTags: "--follow-tags",
+}
+
+/** Переключить флажок; в результате — только включённые, в порядке `PUSH_VARIANTS`. */
+export function togglePushFlag(flags: PushFlags, variant: PushVariant): PushFlags {
+  const next: PushFlags = {}
+  for (const v of PUSH_VARIANTS) if (v === variant ? !flags[v] : flags[v]) next[v] = true
+  return next
+}
+
+/** Флаги git для подписи кнопки: `--no-verify --follow-tags`. */
+export function pushFlagList(flags: PushFlags): string[] {
+  return PUSH_VARIANTS.filter((v) => flags[v]).map((v) => PUSH_FLAG[v])
 }
 
 /** Ошибку отмены не показываем: пользователь сам остановил операцию. */
@@ -292,11 +307,19 @@ export class Ops extends Observable {
   }
 
   /** Показать выбор удалённого у кнопки (`explicit` — стрелка ▾: выбор всегда). */
-  async choose(path: string, op: Choosing["op"]) {
+  async choose(path: string, op: Choosing["op"], flags: PushFlags = {}) {
     const remotes = await this.ctx.git.remotes(path).catch(() => [])
     if (remotes.length === 0) return this.noRemotes(path)
     const upstream = this.tree(path)?.info?.upstream?.name ?? null
-    this.choosing = { path, op, remotes, current: upstream ? upstream.slice(0, upstream.indexOf("/")) : null }
+    this.choosing = { path, op, remotes, current: upstream ? upstream.slice(0, upstream.indexOf("/")) : null, flags }
+    this.notify()
+  }
+
+  /** Флажок параметра push в открытом списке. */
+  togglePushFlag(variant: PushVariant) {
+    const c = this.choosing
+    if (!c || c.op !== "push") return
+    this.choosing = { ...c, flags: togglePushFlag(c.flags, variant) }
     this.notify()
   }
 
@@ -312,7 +335,7 @@ export class Ops extends Observable {
     if (!c) return
     this.choosing = null
     this.notify()
-    if (c.op === "push") return this.push(c.path, { remote })
+    if (c.op === "push") return this.push(c.path, { ...c.flags, remote })
     if (c.op === "pull") return this.pull(c.path, undefined, remote)
     return this.sync(c.path, remote)
   }
@@ -326,14 +349,15 @@ export class Ops extends Observable {
   }
 
   /** Цель известна — вернуть её; нет удалённых или их надо выбрать — показать и вернуть `null`. */
-  private async resolve(path: string, op: Choosing["op"], explicit?: string) {
+  private async resolve(path: string, op: Choosing["op"], explicit?: string, flags?: PushFlags) {
     const target = await this.target(path, explicit)
     if (target.kind === "none") {
       this.noRemotes(path)
       return null
     }
     if (target.kind === "choose") {
-      await this.choose(path, op)
+      // Флажки push не теряются: выбранный удалённый получит push с ними же.
+      await this.choose(path, op, flags)
       return null
     }
     return target
@@ -350,12 +374,13 @@ export class Ops extends Observable {
     })
   }
 
-  async push(path: string, options: { force?: boolean; noVerify?: boolean; followTags?: boolean; publish?: string; remote?: string } = {}) {
-    const target = await this.resolve(path, "push", options.publish ?? options.remote)
+  async push(path: string, options: PushFlags & { publish?: string; remote?: string } = {}) {
+    const flags: PushFlags = { forceWithLease: options.forceWithLease, noVerify: options.noVerify, followTags: options.followTags }
+    const target = await this.resolve(path, "push", options.publish ?? options.remote, flags)
     if (!target) return
     const branch = this.tree(path)?.info?.head.branch ?? undefined
     return this.network(path, "push", async (run) => {
-      if (options.force) {
+      if (flags.forceWithLease) {
         const ok = await this.ctx.ui.confirm({
           title: this.t("force.title", { branch: branch ?? "HEAD" }),
           description: this.t("force.description"),
@@ -365,17 +390,17 @@ export class Ops extends Observable {
         if (!ok) return null
       }
       const to = target.kind === "remote" && branch ? { remote: target.remote, branch, setUpstream: target.setUpstream } : {}
-      const flags = { forceWithLease: options.force, noVerify: options.noVerify, followTags: options.followTags }
       await this.ctx.git.push(path, { ...to, ...flags, ...this.progress(run) })
       if (target.kind === "remote") return this.t(target.setUpstream ? "done.publish" : "done.pushTo", { remote: target.remote })
       return this.t("done.push")
     })
   }
 
-  /** Пункт «Push с параметрами» у стрелки ▾: туда же, куда обычный Push. */
-  pushVariant(path: string, variant: PushVariant) {
+  /** Кнопка «Отправить» под флажками у стрелки ▾: туда же, куда обычный Push, с отмеченными параметрами. */
+  pushWithFlags(path: string) {
+    const flags = this.choosing?.op === "push" ? this.choosing.flags : {}
     this.closeChooser()
-    return this.push(path, { force: variant === "forceWithLease", noVerify: variant === "noVerify", followTags: variant === "followTags" })
+    return this.push(path, flags)
   }
 
   /**
@@ -419,7 +444,7 @@ export class Ops extends Observable {
       case "pullAndPush":
         return this.sync(path)
       case "forcePush":
-        return this.push(path, { force: true })
+        return this.push(path, { forceWithLease: true })
       case "pull":
         return this.pull(path, action.mode)
       case "showChanges":

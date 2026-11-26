@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { actionsFor, pickTarget } from "../src/ops.ts"
+import { actionsFor, pickTarget, pushFlagList, togglePushFlag } from "../src/ops.ts"
 
 test("no upstream: publish to each remote (up to 3), nothing on detached HEAD", () => {
   assert.deepEqual(actionsFor("no_upstream", { remotes: ["origin", "fork"], branch: "main" }), [
@@ -34,4 +34,14 @@ test("pickTarget: upstream, single remote, choose, none, explicit", () => {
   assert.deepEqual(pickTarget("origin/main", [], "origin"), { kind: "upstream" })
   assert.deepEqual(pickTarget("origin/main", [], "fork"), { kind: "remote", remote: "fork", setUpstream: false })
   assert.deepEqual(pickTarget(null, [], "fork"), { kind: "remote", remote: "fork", setUpstream: true })
+})
+
+test("push flags: combine, untoggle, git order", () => {
+  let f = togglePushFlag({}, "followTags")
+  f = togglePushFlag(f, "forceWithLease")
+  assert.deepEqual(f, { forceWithLease: true, followTags: true })
+  assert.deepEqual(pushFlagList(f), ["--force-with-lease", "--follow-tags"])
+  f = togglePushFlag(f, "forceWithLease")
+  assert.deepEqual(f, { followTags: true })
+  assert.deepEqual(pushFlagList(togglePushFlag(f, "followTags")), [])
 })
