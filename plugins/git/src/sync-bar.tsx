@@ -120,6 +120,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
             className="flex h-7 items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted"
             data-git-choice
             data-git-remote-choice={r}
+            title={flags.length ? t("push.toRemoteWith", { remote: r, flags: flags.join(" ") }) : undefined}
             onClick={() => void ops.chosen(r)}
           >
             <CloudIcon className="size-3.5 shrink-0 opacity-60" />
@@ -151,22 +152,19 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
                 <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{PUSH_FLAG[v]}</span>
               </button>
             ))}
-            <button
-              type="button"
+            <Button
+              size="sm"
               role="menuitem"
+              className="mx-1 mt-1 mb-0.5"
               disabled={flags.length === 0}
-              className="mt-1 flex h-7 items-center gap-2 rounded-md bg-primary px-2 text-left text-sm text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50"
-              title={flags.join(" ")}
+              title={flags.length ? flags.join(" ") : undefined}
               data-git-choice
               data-git-push-with-flags
               onClick={() => void ops.pushWithFlags(c.path)}
             >
-              <ArrowUpIcon className="size-3.5 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t("push.withFlags")}</span>
-            </button>
-            <p className="px-2 pt-1 pb-0.5 text-xs text-muted-foreground" data-git-push-flags-hint>
-              {t(flags.length === 0 ? "push.flagsNone" : "push.flagsHint")}
-            </p>
+              <ArrowUpIcon />
+              {t("op.push")}
+            </Button>
           </>
         )}
       </div>
