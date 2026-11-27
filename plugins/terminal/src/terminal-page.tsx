@@ -23,7 +23,7 @@ export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
         entry.term.open(entry.el)
         entry.opened = true
         entry.fit.fit()
-        void terms.attach(entry)
+        terms.wire(id)
       } else {
         entry.fit.fit()
       }

@@ -17,6 +17,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { Unicode11Addon } from "@xterm/addon-unicode11"
 
 import { formatDuration, parseShellMark, type ShellMark } from "./activity.ts"
+import { isTerminalReport } from "./reports.ts"
 
 /** Страница терминала: ресурс вкладки — id сеанса. */
 export const TERM_PAGE = "term"
@@ -49,6 +50,10 @@ export class Entry {
   /** Свой элемент xterm: при смене вкладки переносится, а не создаётся заново. */
   readonly el: HTMLDivElement
   opened = false
+  /** Вывод сеанса подключён к xterm (`wire`). */
+  wired = false
+  /** Идёт повтор вывода, уже показанного прежним xterm: его запросы не отвечать (`attach`). */
+  replaying = false
   state: EntryState = "starting"
   exit: TerminalExit | null = null
   /** Заголовок от программы (OSC 0/2): каталог, команда. */
@@ -164,6 +169,8 @@ export class Terminals {
   private readonly listeners = new Set<() => void>()
   /** Сеансы, которые знает ядро (живые и завершившиеся), — по id. */
   private live = new Map<string, TerminalSession>()
+  /** Сеансы, открытые до этого окна (перезагрузка, переустановка плагина): ядро повторит их вывод. */
+  private restored = new Set<string>()
   profiles: TerminalProfileInfo[] = []
   defaultProfile = ""
   /** Версия tmux или `null` — не установлен (профили с tmux не запустятся). */
@@ -242,6 +249,7 @@ export class Terminals {
     try {
       const [sessions, version] = await Promise.all([this.ctx.terminal.sessions(), this.ctx.terminal.tmuxVersion(), this.loadProfiles()])
       this.live = new Map(sessions.map((s) => [s.id, s]))
+      this.restored = new Set(sessions.map((s) => s.id))
       this.tmuxVersion = version
       if (version) await this.reattach()
     } catch (e) {
@@ -249,6 +257,7 @@ export class Terminals {
     }
     this.ready = true
     this.syncTabs()
+    for (const id of this.ctx.tabs.list(TERM_PAGE)) if (this.live.has(id)) this.wire(id)
     await Promise.all([this.refreshBackground(), this.refreshSsh()])
     for (const a of await this.ctx.terminal.activity().catch(() => [])) this.onActivity(a)
     this.notify()
@@ -265,6 +274,7 @@ export class Terminals {
         this.live.set(s.id, s)
         this.setMeta(s.id, meta)
         this.ctx.tabs.retarget(TERM_PAGE, id, s.id, () => ({ title: meta.name || meta.title }))
+        this.wire(s.id)
       } catch (e) {
         this.ctx.log.warn("reattach failed", meta.tmux, e)
       }
@@ -292,6 +302,7 @@ export class Terminals {
       const title = name.slice(name.indexOf("_") + 1)
       this.setMeta(s.id, { profile: "", title, name: own, tmux: name })
       this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title: own || title }, "new")
+      this.wire(s.id)
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.spawn"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
     }
@@ -455,6 +466,7 @@ export class Terminals {
       const title = this.profileName(s.profile)
       this.setMeta(s.id, { profile: s.profile, cwd: options.cwd, title, tmux: s.tmux ?? undefined })
       this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title, tooltip: s.cwd }, "new")
+      this.wire(s.id)
       this.notify()
       return s.id
     } catch (e) {
@@ -510,6 +522,7 @@ export class Terminals {
       const title = this.sshTitle(target)
       this.setMeta(s.id, { profile: "", title, tmux: s.tmux ?? undefined, ssh: target })
       this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title, tooltip: this.sshAddress(target) }, "new")
+      this.wire(s.id)
       this.notify()
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.ssh"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
@@ -539,18 +552,34 @@ export class Terminals {
       if (name && s.tmux && !alive) void this.ctx.terminal.renameTmux(s.tmux, name).catch(() => {})
       // Вкладка переходит на новый сеанс; старый закроет syncTabs.
       this.ctx.tabs.retarget(TERM_PAGE, id, s.id, () => ({ title: name || title, tooltip: meta?.ssh ? this.sshAddress(meta.ssh) : s.cwd }))
+      this.wire(s.id)
     } catch (e) {
       if (e instanceof TerminalError && e.code === "declined") return
       this.ctx.ui.toast(this.ctx.i18n.t("errors.spawn"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
     }
   }
 
-  /** Терминал вкладки (создаётся при первом показе). */
+  /**
+   * Подключить вывод сеанса к xterm сразу, не дожидаясь показа вкладки: xterm отвечает на запросы
+   * программы и без отрисовки. Иначе новый клиент tmux (вкладки после перезапуска приложения) ждёт
+   * ответа на DA, через 5 с перестаёт, а поздний ответ при первом показе вкладки отдаёт оболочке —
+   * в строке ввода появляется `1;2c0;276;0c`.
+   */
+  wire(id: string) {
+    const entry = this.entry(id)
+    if (entry.wired) return
+    entry.wired = true
+    void this.attach(entry)
+  }
+
+  /** Терминал вкладки (создаётся при подключении сеанса или первом показе). */
   entry(id: string): Entry {
     let e = this.entries.get(id)
     if (e) return e
     const term = new Terminal({
       allowProposedApi: true,
+      // До показа — размер последнего терминала (с ним запущен процесс); при показе подгонит fit.
+      ...this.size,
       fontFamily: this.setting("fontFamily") || "monospace",
       fontSize: this.setting("fontSize"),
       cursorStyle: this.setting("cursorStyle") as "block" | "bar" | "underline",
@@ -603,6 +632,8 @@ export class Terminals {
     })
     el.addEventListener("contextmenu", (ev) => void this.onContextMenu(entry, ev))
     term.onData((data) => {
+      // Повторный ответ на старый запрос программа не ждёт и отдаёт оболочке («1;2c0;276;0c»).
+      if (entry.replaying && isTerminalReport(data)) return
       if (entry.state === "running") void this.ctx.terminal.write(id, data).catch(() => {})
     })
     term.onResize(({ cols, rows }) => {
@@ -634,7 +665,7 @@ export class Terminals {
     return e
   }
 
-  /** Подключить вывод сеанса к его xterm (после `term.open`, чтобы последний вывод отрисовался). */
+  /** Подключить вывод сеанса к его xterm (через `wire`; до `term.open` xterm копит вывод и отрисует его при открытии). */
   async attach(entry: Entry) {
     const known = this.live.get(entry.id)
     if (!known) {
@@ -643,7 +674,24 @@ export class Terminals {
       return
     }
     try {
-      const s = await this.ctx.terminal.attach(entry.id, (data) => new Promise<void>((resolve) => entry.term.write(data, resolve)))
+      // Первым ядро отдаёт последний вывод. У сеанса из прошлого окна его уже видел прежний xterm —
+      // запросы в нём (DA от tmux и т. п.) уже получили ответ.
+      let replay = this.restored.delete(entry.id)
+      const s = await this.ctx.terminal.attach(
+        entry.id,
+        (data) =>
+          new Promise<void>((resolve) => {
+            if (!replay) return entry.term.write(data, resolve)
+            // Флаг снимает обратный вызов этого куска: следующий кусок может прийти раньше, чем
+            // xterm разберёт этот, но разбирается он строго после.
+            replay = false
+            entry.replaying = true
+            entry.term.write(data, () => {
+              entry.replaying = false
+              resolve()
+            })
+          }),
+      )
       entry.exit = s.exit
       entry.state = s.exit ? "exited" : "running"
       this.syncTmuxMenus()
