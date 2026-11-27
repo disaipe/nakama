@@ -294,5 +294,6 @@ export function createHermes({ id, name, track, guard, confirm }: Deps): PluginH
     readImage: (path, options) => call<string>("hermes_read_image", { ...args(options), path }),
     readPreview: (path, options) => call<string>("hermes_read_preview", { connection: conn(options), profile: options?.profile ?? null, path }),
     openFolder: (path) => call<void>("hermes_open_folder", { path }),
+    openFile: (path) => call<void>("hermes_open_file", { path }),
   }
 }

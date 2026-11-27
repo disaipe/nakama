@@ -127,6 +127,16 @@ const workKey = (sid: string, kind: "s" | "p", id: string) => `${sid}\0${kind}\0
 export class WorkMemory {
   private seen = new Set<string>()
   private hidden = new Set<string>()
+  private listeners = new Set<() => void>()
+  /** Растёт при «Скрыть завершённое»: стек у поля ввода и правая панель перерисовываются вместе. */
+  revision = 0
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn)
+    return () => {
+      this.listeners.delete(fn)
+    }
+  }
 
   visible(sid: string, work: SessionWork): SessionWork {
     const keep = (kind: "s" | "p") => (x: { id: string; state: WorkState }) => {
@@ -144,5 +154,10 @@ export class WorkMemory {
   hideFinished(sid: string, work: SessionWork) {
     for (const a of work.subagents) if (a.state !== "running") this.hidden.add(workKey(sid, "s", a.id))
     for (const p of work.processes) if (p.state !== "running") this.hidden.add(workKey(sid, "p", p.id))
+    this.revision++
+    this.listeners.forEach((fn) => fn())
   }
 }
+
+/** Общая память окна: стек над полем ввода и секция правой панели. */
+export const workMemory = new WorkMemory()

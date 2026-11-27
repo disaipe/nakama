@@ -6,6 +6,7 @@ import { CHAT_PAGE, isDraft } from "./agent.ts"
 import { ChatView, ConnectionBanner, NewChat } from "./chat-view.tsx"
 import type { FolderAsk } from "./folder-ask.ts"
 import type { Profiles } from "./profiles.ts"
+import { MediaViewer } from "./media-viewer.tsx"
 import { RemoteFolderDialog } from "./remote-folder.tsx"
 
 /** Высота страницы: окно без верхней полосы и отступов области. */
@@ -42,6 +43,7 @@ export function createChatPage(ctx: PluginContext, profiles: Profiles, folders: 
         {banner}
         <ChatView key={resource} ctx={ctx} agent={agent} id={id} />
         {dialog}
+        <MediaViewer ctx={ctx} agent={agent} />
       </div>
     )
   }

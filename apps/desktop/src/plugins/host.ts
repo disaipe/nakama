@@ -127,6 +127,7 @@ export interface SidebarSectionEntry {
   space: string
   /** Полные ключи страниц, на которых правая секция может появиться; `undefined` — на любой. */
   pages?: readonly string[]
+  collapsible: boolean
 }
 
 export interface SettingsPanelEntry {
@@ -222,6 +223,8 @@ export const pluginFilesRevision = new Store(0)
 export const currentPage = new Store<string | null>(null)
 /** Меняется при каждой навигации — заголовки-функции (Label) перечитываются, даже если страница та же. */
 export const navigationRevision = new Store(0)
+/** Плагин попросил перечитать `visible()` своих секций (`ctx.sidebar.refresh`). */
+export const sectionsRevision = new Store(0)
 /** Запрос «показать секцию сайдбара» (`ctx.sidebar.reveal`); выполняет `SidebarRevealer` внутри SidebarProvider. */
 export const sidebarReveal = new Store<{ key: string; side: "left" | "right"; n: number } | null>(null)
 
@@ -738,8 +741,10 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             visible: section.visible,
             space: spaceKey(section.space),
             pages: section.pages?.map((p) => `${id}.${p}`),
+            collapsible: section.collapsible ?? false,
           }),
         ),
+      refresh: () => sectionsRevision.update((n) => n + 1),
       reveal: (sectionId) => {
         const key = `${id}.${sectionId}`
         const section = sidebarSections.get().find((s) => s.key === key)

@@ -715,6 +715,7 @@ function AssistantBlock({
   return (
     <div
       data-hermes-item="assistant"
+      data-hermes-item-id={item.id}
       data-streaming={item.streaming || undefined}
       className="group/msg flex min-w-0 flex-col gap-1"
       onContextMenu={(e) => {

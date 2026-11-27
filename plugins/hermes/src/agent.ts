@@ -41,6 +41,7 @@ import {
 import { countWork, isUnread, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
 import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "./work.ts"
+import { openWay, parseStats, sameStats, type SessionStats } from "./session-stats.ts"
 import { matchKept, nextKept, parseKept, sameKept } from "./kept.ts"
 import { branchThrough, findUserRow, questionOf, userOrdinal } from "./message-actions.ts"
 import { moveProject, PROJECT_SORTS, projectForCwd, projectLanes, toggleHidden, sessionProjects, sessionsShown, type SessionsShown, toProject, type Lane, type Project, type ProjectSort, type ProjectView } from "./projects-model.ts"
@@ -250,6 +251,11 @@ export class Agent {
   /** Субагенты и фоновые процессы открытых сессий (`subagent.list` + `process.list`). */
   private work = new Map<string, SessionWork>()
   private workOff = false
+  /** `session.stats` по сессиям (правая панель); `statsOff` — ядро или gateway метода не знает. */
+  private stats = new Map<string, SessionStats>()
+  private statsOff = false
+  /** Файл агента в окне просмотра (картинка, HTML) — рисует страница чата. */
+  viewing: { id: string; path: string } | null = null
   /** Команды Hermes (`commands.catalog`): синонимы и где команда выполняется. */
   slashCatalog: SlashCatalog = EMPTY_CATALOG
   /** Что делать с сообщением во время хода, по сессиям (`config.get busy`). */
@@ -340,6 +346,72 @@ export class Agent {
     if (sameWork(next, this.workOf(id))) return
     if (next.subagents.length || next.processes.length) this.work.set(id, next)
     else this.work.delete(id)
+    this.changed()
+  }
+
+  /** Сведения `/status` о сессии для правой панели; `null` — ещё не прочитаны или недоступны. */
+  statsOf(id: string): SessionStats | null {
+    return this.stats.get(id) ?? null
+  }
+
+  get statsAvailable() {
+    return !this.statsOff
+  }
+
+  /** Перечитать `session.stats`: панель открыла сессию, ход кончился, кнопка «Обновить», опрос во время хода. */
+  async refreshStats(id: string) {
+    if (this.statsOff || this.disposed || !this.connected) return
+    let next: SessionStats
+    try {
+      next = parseStats(await this.hermes.request("session.stats", { session_id: id }, { timeoutMs: 10_000 }))
+    } catch (e) {
+      // Старый бинарник (метода нет в списке ядра) или старый Hermes — дальше не спрашивать.
+      if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) {
+        this.statsOff = true
+        this.changed()
+      }
+      return
+    }
+    if (sameStats(next, this.statsOf(id))) return
+    this.stats.set(id, next)
+    this.changed()
+  }
+
+  /**
+   * Открыть файл агента: картинку и HTML — в окне просмотра, markdown — в библиотеке (если он в её
+   * папке), остальное — программой по умолчанию. У удалённого подключения — только просмотр.
+   */
+  async openAgentFile(id: string, path: string) {
+    const t = this.ctx.i18n.t
+    const way = openWay(path)
+    if (way === "view") {
+      this.viewing = { id, path }
+      this.changed()
+      return
+    }
+    if (this.remote) {
+      this.ctx.ui.toast(t("files.remote"), { description: path })
+      return
+    }
+    if (way === "library") {
+      const opened = await this.ctx.commands.execute<boolean>("markdown-library.openPath", path).catch(() => false)
+      if (opened) return
+    }
+    await this.openExternal(path)
+  }
+
+  /** Файл агента программой по умолчанию (только этот компьютер; исполняемые ядро не откроет). */
+  async openExternal(path: string) {
+    try {
+      await this.ctx.hermes.openFile(path)
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.openFile"), { kind: "error", description: describeError(e) })
+    }
+  }
+
+  closeViewer() {
+    if (!this.viewing) return
+    this.viewing = null
     this.changed()
   }
 
@@ -463,6 +535,7 @@ export class Agent {
       void this.refreshList()
       this.rosterOff = false
       this.workOff = false
+      this.statsOff = false
       void this.refreshRoster()
       void this.refreshCatalog()
       this.rosterTimer ??= setInterval(() => void this.refreshRoster(), ROSTER_POLL_MS)
@@ -491,6 +564,7 @@ export class Agent {
         this.scheduleList()
         // Ход кончился, а субагенты и фоновые процессы могли остаться — не ждать опроса.
         void this.refreshRoster()
+        if (this.stats.has(id)) void this.refreshStats(id)
         this.notifyDone(id)
       }
       if (e.type === "session.info") this.patchRow(id, { running: chat.state.running })

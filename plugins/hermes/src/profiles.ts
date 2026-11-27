@@ -50,6 +50,8 @@ export class Profiles {
   connections: HermesConnection[] = [{ id: LOCAL, kind: "local", name: "", approved: true, signedIn: true }]
   connectionsError: string | null = null
   revision = 0
+  /** Изменилось состояние любого профиля (правая панель пересчитывает, какие секции видны). */
+  onAgentChange: (() => void) | null = null
   /** Окно выбора папки на хосте удалённого подключения (ставит страница плагина). */
   remoteFolderPicker: ((agent: Agent, title: string) => Promise<string | null>) | null = null
 
@@ -184,7 +186,10 @@ export class Profiles {
       this.setProfile(found?.name ?? null, connection)
       return true
     }
-    a.onWork = this.syncBadge
+    a.onWork = () => {
+      this.syncBadge()
+      this.onAgentChange?.()
+    }
     this.agents.set(key, a)
     void a.init()
     return a

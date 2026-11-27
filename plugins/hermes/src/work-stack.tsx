@@ -1,13 +1,10 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
 import type { Agent } from "./agent.ts"
-import { formatUptime, runningCount, stateCounts, WorkMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
-
-/** Что уже видели «в работе» и что скрыли — общее для всех вкладок, на время работы плагина. */
-const memory = new WorkMemory()
+import { formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 
 /** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
 const WORK_POLL_MS = 5000
@@ -26,7 +23,7 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
   const t = useT(ctx)
   const [open, setOpen] = useSetting(ctx, "workOpen", false)
   const [shown, setShown] = useState<string | null>(null)
-  const [, setHiddenRev] = useState(0)
+  useSyncExternalStore(memory.subscribe, () => memory.revision)
   const work = agent.workOf(id)
   const busy = agent.roster.has(id)
 
@@ -130,10 +127,7 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
             title={t("work.clear")}
             aria-label={t("work.clear")}
             data-hermes-work-clear
-            onClick={() => {
-              memory.hideFinished(id, work)
-              setHiddenRev((n) => n + 1)
-            }}
+            onClick={() => memory.hideFinished(id, work)}
           >
             <XIcon className="size-3.5" />
           </button>

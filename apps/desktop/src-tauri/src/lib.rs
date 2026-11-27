@@ -236,6 +236,7 @@ pub fn run() {
             hermes::hermes_read_image,
             hermes::hermes_read_preview,
             hermes::hermes_open_folder,
+            hermes::hermes_open_file,
             hermes::hermes_connections,
             hermes::hermes_save_connection,
             hermes::hermes_remove_connection,

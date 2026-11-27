@@ -4,6 +4,7 @@ import { FolderPlusIcon, FolderTreeIcon, NotebookTextIcon, XIcon } from "lucide-
 import "./style.css"
 import { createEditorPage } from "./editor-page"
 import { translations } from "./i18n"
+import { fileInRoots } from "./external"
 import { EDITOR_PAGE, Library } from "./library"
 import { createOutlinePanel } from "./outline-panel"
 import { createResultPanels } from "./result-panels"
@@ -27,6 +28,15 @@ export default definePlugin({
       component: createSidebarTree(ctx, lib),
       action: { title: t("addFolder"), icon: FolderPlusIcon, onSelect: () => void lib.addRoot() },
       order: 10,
+    })
+    // Другие плагины (файлы агента Hermes): `ctx.commands.execute("markdown-library.openPath", "/абс/путь.md")` →
+    // `true`, если документ лежит в папке библиотеки и открыт во вкладке; иначе `false`.
+    ctx.commands.register("openPath", async (path) => {
+      if (typeof path !== "string") return false
+      const file = fileInRoots(path, (await ctx.files.roots()).map((r) => r.path))
+      if (!file) return false
+      lib.open(file, "keep")
+      return true
     })
     // Оглавление открытого документа — в правой панели, пока открыт редактор.
     ctx.sidebar.addSection({

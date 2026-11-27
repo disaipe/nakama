@@ -147,6 +147,26 @@ pub fn folder_to_open(path: &str) -> Result<PathBuf> {
     Ok(real)
 }
 
+/// Файл агента (`MEDIA:`) для программы по умолчанию: существующий обычный файл по абсолютному
+/// пути, после разрешения ссылок. Исполняемые файлы и ярлыки (`files::launchable`) — `denied`:
+/// «открыть» их значило бы запустить.
+pub fn file_to_open(path: &str) -> Result<PathBuf> {
+    if !Path::new(path).is_absolute() {
+        return Err(HermesError::new(
+            ErrorCode::Invalid,
+            "path must be absolute",
+        ));
+    }
+    let real = fs::canonicalize(path).map_err(io(path))?;
+    if crate::files::launchable(&real).map_err(io(path))? {
+        return Err(HermesError::new(
+            ErrorCode::Denied,
+            "not an openable document",
+        ));
+    }
+    Ok(real)
+}
+
 /// HTML-превью агента как текст.
 pub fn read_html(path: &str) -> Result<String> {
     if !is_html(Path::new(path)) {
@@ -229,6 +249,39 @@ mod tests {
         std::os::unix::fs::symlink(&secret, &link).unwrap();
         let e = read_html(&link.display().to_string()).unwrap_err();
         assert_eq!(e.code, ErrorCode::Denied);
+    }
+
+    #[test]
+    fn only_documents_open_as_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("report.md");
+        fs::write(&doc, "# x").unwrap();
+        let tool = dir.path().join("tool");
+        fs::write(&tool, "x").unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = dir.path().join("run.sh");
+        fs::write(&script, "#!/bin/sh").unwrap();
+        let link = dir.path().join("doc-link.txt");
+        std::os::unix::fs::symlink(&script, &link).unwrap();
+        let s = |p: &Path| p.display().to_string();
+        assert_eq!(
+            file_to_open(&s(&doc)).unwrap(),
+            fs::canonicalize(&doc).unwrap()
+        );
+        for bad in [&tool, &script, &link, &dir.path().to_path_buf()] {
+            assert_eq!(
+                file_to_open(&s(bad)).unwrap_err().code,
+                ErrorCode::Denied,
+                "{bad:?}"
+            );
+        }
+        assert_eq!(
+            file_to_open("relative.md").unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        let gone = s(&dir.path().join("gone.md"));
+        assert_eq!(file_to_open(&gone).unwrap_err().code, ErrorCode::NotFound);
     }
 
     #[test]

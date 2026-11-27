@@ -1,5 +1,5 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { BotIcon, PlusIcon } from "lucide-react"
+import { BotIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
 
 import "./style.css"
 import { CHAT_PAGE, SPACE } from "./agent.ts"
@@ -7,6 +7,8 @@ import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FO
 import { createChatPage } from "./chat-page.tsx"
 import { createConnectionsPanel } from "./connections-panel.tsx"
 import { FolderAsk } from "./folder-ask.ts"
+import { activeSession, createInfoSections, panelContent } from "./info-panel.tsx"
+import { workMemory } from "./work.ts"
 import { translations } from "./i18n.ts"
 import { Profiles } from "./profiles.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
@@ -32,6 +34,46 @@ export default definePlugin({
       space: SPACE,
       order: 10,
     })
+
+    // Правая панель чата: сессия (`/status`), фоновая работа, файлы агента.
+    const info = createInfoSections(ctx, store)
+    const shown = () => (ctx.pages.current() === CHAT_PAGE ? panelContent(ctx, store) : { session: false, work: false, files: false })
+    ctx.sidebar.addSection({
+      id: "info",
+      title: t("info.title"),
+      component: info.SessionInfo,
+      side: "right",
+      pages: [CHAT_PAGE],
+      collapsible: true,
+      order: 10,
+      visible: () => shown().session,
+      action: {
+        title: t("info.refresh"),
+        icon: RefreshCwIcon,
+        onSelect: () => {
+          const s = activeSession(ctx, store)
+          if (s) void s.agent.refreshStats(s.id)
+        },
+      },
+    })
+    ctx.sidebar.addSection({ id: "work", title: t("info.work"), component: info.Work, side: "right", pages: [CHAT_PAGE], collapsible: true, order: 20, visible: () => shown().work })
+    ctx.sidebar.addSection({ id: "files", title: t("info.files"), component: info.Files, side: "right", pages: [CHAT_PAGE], collapsible: true, order: 30, visible: () => shown().files })
+    // Появились или пропали записи без смены вкладки — ядро перечитывает `visible()` по просьбе.
+    let lastShown = ""
+    let frame = 0
+    const syncPanel = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const key = JSON.stringify(shown())
+        if (key === lastShown) return
+        lastShown = key
+        ctx.sidebar.refresh()
+      })
+    }
+    store.onAgentChange = syncPanel
+    ctx.onDispose(workMemory.subscribe(syncPanel))
+    ctx.onDispose(() => cancelAnimationFrame(frame))
 
     // Другие плагины: ctx.commands.execute("hermes.new", { cwd: "/путь", text?: "…" }).
     ctx.commands.register("new", (options) => {

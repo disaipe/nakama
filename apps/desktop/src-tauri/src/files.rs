@@ -1130,7 +1130,7 @@ pub fn files_reveal(app: AppHandle, plugin: String, root: String, path: String) 
 
 /// Файл, который нельзя отдавать «программе по умолчанию»: исполняемый (бит `x`) или ярлык
 /// `.desktop` — открытие запустило бы его, а не показало. Папки тоже не открываются.
-fn launchable(path: &Path) -> std::io::Result<bool> {
+pub(crate) fn launchable(path: &Path) -> std::io::Result<bool> {
     let meta = std::fs::metadata(path)?;
     if !meta.is_file() {
         return Ok(true);

@@ -17,6 +17,8 @@ pub const ALLOWED: &[&str] = &[
     "session.resume",
     "session.detach",
     "session.info",
+    // Только чтение: счётчики сессии для `/status` (модель, контекст, токены, скорость).
+    "session.stats",
     "session.transcript",
     "session.events.since",
     "session.interrupt",

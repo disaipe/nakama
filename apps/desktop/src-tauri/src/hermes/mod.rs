@@ -1159,6 +1159,20 @@ pub async fn hermes_default_cwd(
     .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
 }
 
+/// Файл агента программой по умолчанию: только документ этого компьютера (`media.rs`).
+#[tauri::command]
+pub async fn hermes_open_file(app: AppHandle, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = media::file_to_open(&path)?;
+        app.opener()
+            .open_path(file.to_string_lossy(), None::<&str>)
+            .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
+    })
+    .await
+    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
+}
+
 /// Папка проекта в файловом менеджере: только существующий каталог (`media.rs`).
 #[tauri::command]
 pub async fn hermes_open_folder(app: AppHandle, path: String) -> Result<()> {

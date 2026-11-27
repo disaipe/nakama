@@ -118,6 +118,8 @@ export interface SidebarSectionSpec {
    * Без `pages` секция считается возможной на любой странице (панель не скрывается нигде).
    */
   pages?: readonly string[]
+  /** Заголовок сворачивает и разворачивает секцию; свёрнутое ядро запоминает между запусками. */
+  collapsible?: boolean
 }
 
 /** Страница в основной области окна. */
@@ -1296,6 +1298,8 @@ export type HermesMethod =
   | "session.resume"
   | "session.detach"
   | "session.info"
+  /** Счётчики сессии для `/status`: `{model, provider, context_tokens, context_length, total_tokens, api_calls, tokens_per_s…}` (только чтение). */
+  | "session.stats"
   | "session.transcript"
   | "session.events.since"
   | "session.interrupt"
@@ -1540,6 +1544,11 @@ export interface PluginHermes {
   readPreview(path: string, options?: HermesConnectionOptions): Promise<string>
   /** Папка (папка проекта Hermes) в файловом менеджере: только существующий каталог этого компьютера, иначе `denied`/`not_found`. */
   openFolder(path: string): Promise<void>
+  /**
+   * Файл агента (`MEDIA:`) программой по умолчанию: только существующий документ этого компьютера по
+   * абсолютному пути. Папки, исполняемые файлы и ярлыки — `denied` (открытие запустило бы их).
+   */
+  openFile(path: string): Promise<void>
 }
 
 export interface ConfirmOptions {
@@ -1590,6 +1599,11 @@ export interface PluginContext {
      * На узком окне правая панель скрыта всегда — тогда ничего не происходит.
      */
     reveal(sectionId: string): void
+    /**
+     * Перечитать `visible()` секций: ядро вызывает его само при смене страницы и вкладки, а
+     * состояние плагина (появились записи) меняется без них.
+     */
+    refresh(): void
   }
   spaces: {
     /** Своё пространство; выключили плагин — оно пропадает, открытым становится первое. */
