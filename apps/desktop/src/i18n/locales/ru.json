@@ -131,6 +131,23 @@
     "askpassYes": "Да, подключиться",
     "askpassNo": "Нет"
   },
+  "hermes": {
+    "approveTitle": "Подключиться к Hermes?",
+    "approveDescription": "Плагин «{{plugin}}» хочет общаться с вашим агентом Hermes. nakama запустит эту программу с вашими правами:\n\n{{path}} gateway attach\n\nАгент может выполнять команды и менять файлы — так же, как в самом Hermes. Если программа сменится, nakama спросит снова.",
+    "approveRun": "Подключить",
+    "sudoTitle": "Hermes просит пароль sudo",
+    "sudoDescription": "Агент (плагин «{{plugin}}») хочет выполнить через sudo:\n\n{{command}}",
+    "secretTitle": "Hermes просит секрет",
+    "secretDescription": "Агент (плагин «{{plugin}}») просит {{name}}:\n\n{{prompt}}",
+    "secretHint": "Значение уходит прямо в Hermes, плагин его не видит.",
+    "approveRemoteTitle": "Подключиться к удалённому Hermes?",
+    "approveSshDescription": "Плагин «{{plugin}}» хочет работать с агентом Hermes на {{where}} (подключение «{{name}}»). nakama подключится по SSH с вашими ключами и присоединится к уже работающему там gateway:\n\n{{program}} gateway attach\n\n(Старому Hermes без этой команды — свой {{program}} serve --isolated --host 127.0.0.1.) Gateway хоста nakama не запускает и не перезапускает. Агент может выполнять команды и менять файлы на этом хосте. Если хост или программа сменятся, nakama спросит снова.",
+    "approveUrlDescription": "Плагин «{{plugin}}» хочет работать с агентом Hermes по адресу {{where}} (подключение «{{name}}»). nakama войдёт в этот dashboard и будет общаться с агентом там.\n\nАгент может выполнять команды и менять файлы на этом сервере. Если адрес или пользователь сменятся, nakama спросит снова.",
+    "signInTitle": "Вход в Hermes",
+    "signInDescription": "Пароль пользователя {{user}}\n{{prompt}}",
+    "signInHint": "Пароль сохраняется в хранилище ключей системы, плагин его не видит.",
+    "signIn": "Войти"
+  },
   "notify": {
     "open": "Открыть"
   }

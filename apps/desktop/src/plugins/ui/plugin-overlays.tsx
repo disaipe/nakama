@@ -28,6 +28,7 @@ import { Shortcut } from "@/components/shortcut"
 import { useStore } from "@/lib/use-store"
 import { confirmDialog, contextMenu, resolveLabel } from "../host"
 import { AskpassDialog } from "./askpass-dialog"
+import { HermesSecretDialog } from "./hermes-secret-dialog"
 
 /** Пункты меню; пункт с `items` — подменю сбоку. */
 function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] }) {
@@ -173,6 +174,7 @@ export function PluginOverlays() {
       <PluginContextMenu />
       <PluginConfirm />
       <AskpassDialog />
+      <HermesSecretDialog />
     </>
   )
 }

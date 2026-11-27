@@ -43,6 +43,7 @@ import i18n from "@/i18n"
 import { contentFontSize } from "@/lib/app-settings"
 import { writeLog, type LogLevel } from "@/lib/log"
 
+import { createHermes } from "./hermes-host"
 import { scopePluginCss } from "./scope-css"
 import { sharedModules } from "./shared"
 import { persistedStore } from "@/lib/persisted"
@@ -1103,6 +1104,17 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         })
       },
     },
+    hermes: createHermes({
+      id,
+      name: manifest.name,
+      track,
+      guard: (fn) => guard(id, fn),
+      confirm: (pluginId, options) =>
+        new Promise<boolean>((resolve) => {
+          confirmDialog.get()?.resolve(false)
+          confirmDialog.set({ pluginId, options, resolve })
+        }),
+    }),
     app: {
       isFocused: () => windowFocused,
       fontSize: () => contentFontSize.get(),

@@ -1285,6 +1285,263 @@ export interface TerminalActivity {
   ended: { command: string; since: number } | null
 }
 
+// ---------- Hermes (чат с агентом) ----------
+
+/** Методы gateway Hermes, доступные плагинам (остальные ядро отклоняет с `denied`). */
+export type HermesMethod =
+  | "runtime.describe"
+  | "profiles.list"
+  | "session.list"
+  | "session.create"
+  | "session.resume"
+  | "session.detach"
+  | "session.info"
+  | "session.transcript"
+  | "session.events.since"
+  | "session.interrupt"
+  | "session.mutate"
+  | "prompt.submit"
+  | "prompt.cancel"
+  | "prompt.receipt"
+  | "approval.respond"
+  | "clarify.respond"
+  | "commands.catalog"
+  | "slash.exec"
+  | "config.set"
+  | "complete.slash"
+  | "complete.path"
+  | "model.options"
+  | "image.attach_bytes"
+  | "file.attach"
+  | "projects.list"
+  | "projects.tree"
+  | "projects.create"
+  | "projects.update"
+  | "projects.archive"
+  | "projects.delete"
+  | "projects.add_folder"
+  | "projects.remove_folder"
+  | "projects.set_primary"
+  /** `{sessions: [{session_id, subagents, background}]}` — где ещё работают субагенты и фоновые процессы. */
+  | "subagent.roster"
+  /** Поправка идущему ходу (`/steer`): `{session_id, text, execution_generation}` → `{status}`. */
+  | "session.steer"
+  /** Сообщение идущему ходу при `busy_input_mode: interrupt`: те же параметры и ответ, что у `session.steer`. */
+  | "session.redirect"
+  /** Чтение настройки Hermes для сессии: только `{session_id, key: "busy"}` → `{value: "interrupt" | "steer" | "queue"}`. */
+  | "config.get"
+  /** Вопрос «между делом» (`/btw`) и фоновая задача (`/bg`): `{task_id}`, ответ — событием `btw.complete` / `background.complete`. */
+  | "prompt.btw"
+  | "prompt.background"
+  /** Точки отката файлов (`/rollback`): список, разница, восстановление. */
+  | "rollback.list"
+  | "rollback.diff"
+  | "rollback.restore"
+  /** Субагенты и фоновые процессы сессии (`/agents`), остановка процессов (`/stop`). */
+  | "subagent.list"
+  | "process.list"
+  | "process.stop"
+
+/**
+ * `not_found` — нет программы `hermes`, соединения или вопроса агента; `not_approved` — программа
+ * или подключение не одобрены; `declined` — пользователь отказался их запускать или входить;
+ * `sign_in` — подключению «адрес» нужен вход (`signIn`); `denied` — метод или операция
+ * недоступны плагинам; `invalid` — неверные параметры; `gateway` — ответ gateway с ошибкой
+ * (`reason`, `gateway`); `timeout`, `disconnected` — ответа нет, исход неизвестен (повтор — с тем же
+ * `input_id`, gateway не выполнит его дважды); `io` — ошибка ядра.
+ */
+export type HermesErrorCode =
+  | "not_found"
+  | "not_approved"
+  | "declined"
+  | "sign_in"
+  | "denied"
+  | "invalid"
+  | "gateway"
+  | "timeout"
+  | "disconnected"
+  | "io"
+
+export class HermesError extends Error {
+  readonly code: HermesErrorCode
+  /** Ответ gateway: `{ code, message, data: { reason, … } }`. */
+  readonly gateway: { code: number; message: string; data?: Record<string, unknown> } | null
+  constructor(code: HermesErrorCode, message: string, gateway: HermesError["gateway"] = null) {
+    super(message)
+    this.name = "HermesError"
+    this.code = code
+    this.gateway = gateway
+  }
+  /** Причина отказа gateway (`not_found`, `permission_denied`, `revision_conflict`…). */
+  get reason(): string | null {
+    const r = this.gateway?.data?.reason
+    return typeof r === "string" ? r : null
+  }
+}
+
+export interface HermesStatus {
+  /** Подключение (`"local"` — этот компьютер). */
+  connection: string
+  /** Hermes на другой машине: пути этого компьютера ему не видны (вложения уходят байтами). */
+  remote: boolean
+  /** Профиль Hermes (`null` — по умолчанию). */
+  profile: string | null
+  state: "connecting" | "connected" | "reconnecting" | "failed" | "closed"
+  /** Почему не подключено (последняя ошибка). */
+  reason: string | null
+  /** Возможности gateway (`runtime.describe`). */
+  capabilities: string[]
+  /** Сессии, на которые соединение подписалось заново после переподключения: дочитать пропущенное. */
+  resumed: string[]
+  retryInMs: number | null
+  /** Версия Hermes, если он её сообщил. */
+  version: string | null
+  /** Hermes старше этого клиента (нет `runtime.describe`): часть функций недоступна, нужен `hermes update`. */
+  outdated: boolean
+}
+
+/**
+ * Подключение к Hermes. Список хранит ядро; новое удалённое подключение пользователь одобряет
+ * в диалоге ядра при первом `connect`. `local` — этот компьютер, есть всегда.
+ */
+export type HermesTarget =
+  | { kind: "local" }
+  /** Хост из `~/.ssh/config`: ядро запускает там свой `hermes serve` и пробрасывает порт (вход — ключом). */
+  | { kind: "ssh"; host: string; /** `hermes` на хосте; пусто — найти самому. */ program: string }
+  /** `hermes dashboard` с входом по логину и паролю (пароль спрашивает ядро). */
+  | { kind: "url"; url: string; username: string }
+
+export type HermesConnection = HermesTarget & {
+  /** Пустой при создании — id выдаёт ядро. */
+  id: string
+  name: string
+  /** Одобрено пользователем (у `local` — всегда; программу этого компьютера одобряют отдельно). */
+  approved: boolean
+  /** У `url` — сохранён пароль; у остальных — `true`. */
+  signedIn: boolean
+}
+
+/** Какое соединение: подключение (`null` — этот компьютер) и профиль (`null` — по умолчанию). */
+export interface HermesConnectionOptions {
+  connection?: string | null
+  profile?: string | null
+}
+
+/** Хост из `~/.ssh/config` для подключения по SSH. */
+export interface HermesSshHost {
+  alias: string
+  hostName: string | null
+  user: string | null
+  group: string | null
+  comment: string | null
+}
+
+/** Событие gateway как есть (поля Hermes, snake_case). */
+export interface HermesEvent {
+  type: string
+  session_id?: string
+  admission_id?: string
+  seq?: number
+  replay_epoch?: string
+  execution_generation?: number
+  payload: Record<string, unknown>
+}
+
+/**
+ * Вопрос агента, ждущий ответа плагина: `approval` (ответ `{ choice: "once" | "session" | "always" | "deny" }`)
+ * или `clarify` (`{ answers: { [qid]: string | null } }`, `{}` — отмена). Пароли sudo и секреты
+ * спрашивает диалог ядра — плагин их не получает.
+ */
+export interface HermesRequest {
+  id: string | number
+  method: "approval" | "clarify"
+  params: Record<string, unknown>
+}
+
+export interface HermesProgram {
+  /** Путь или имя, заданное пользователем (пусто — `hermes` из `PATH` или `~/.local/bin`). */
+  program: string
+  /** Найденная программа; `null` — Hermes не установлен. */
+  path: string | null
+  approved: boolean
+}
+
+/**
+ * Чат с Hermes (этот компьютер, SSH-хост или адрес dashboard): соединение держит ядро (тикет,
+ * ключ и пароль плагину не отдаются), плагин шлёт запросы из `HermesMethod` и получает события.
+ * Соединение — на подключение и профиль, переживает перезагрузку окна; выключение плагина его закрывает. Пропущенное без окна плагин дочитывает сам
+ * (`session.events.since`, после переподключения — сессии из `HermesStatus.resumed`).
+ */
+export interface PluginHermes {
+  /** Подключиться (или подключить окно к работающему соединению). Программа или подключение не одобрены — ядро спросит; нужен вход — спросит пароль. */
+  connect(options?: HermesConnectionOptions): Promise<HermesStatus>
+  status(options?: HermesConnectionOptions): Promise<HermesStatus | null>
+  onStatus(listener: (status: HermesStatus) => void, options?: HermesConnectionOptions): Dispose
+  /** Запрос gateway; без соединения ждёт его до `timeoutMs` (по умолчанию 30 с, не больше 600 с). */
+  request<T = unknown>(method: HermesMethod, params?: object, options?: HermesConnectionOptions & { timeoutMs?: number }): Promise<T>
+  onEvent(listener: (event: HermesEvent) => void, options?: HermesConnectionOptions): Dispose
+  onRequest(listener: (request: HermesRequest) => void, options?: HermesConnectionOptions): Dispose
+  /** Ответ на вопрос агента; на уже отвеченный или отменённый — `not_found`. */
+  respond(id: HermesRequest["id"], result: object, options?: HermesConnectionOptions): Promise<void>
+  disconnect(options?: HermesConnectionOptions): Promise<void>
+  /** Подключения: этот компьютер (первым) и сохранённые. */
+  connections(): Promise<HermesConnection[]>
+  /**
+   * Сохранить подключение (пустой `id` — новое). Изменилось, куда ходит ядро (хост, программа, адрес,
+   * пользователь), — открытые соединения закрываются, при следующем `connect` ядро спросит одобрение.
+   */
+  saveConnection(connection: HermesTarget & { id?: string; name: string }): Promise<HermesConnection>
+  /** Удалить подключение (не `local`): соединения закрываются, пароль удаляется. */
+  removeConnection(id: string): Promise<void>
+  /** Войти в подключение `url`: пароль спрашивает диалог ядра. `false` — отмена. */
+  signIn(id: string): Promise<boolean>
+  /** Забыть пароль подключения `url`. */
+  signOut(id: string): Promise<void>
+  /** Хосты `~/.ssh/config` для подключения по SSH. */
+  sshHosts(): Promise<HermesSshHost[]>
+  /** Каталоги папки на хосте удалённого подключения (выбор папки проекта). */
+  listDirs(path: string, options: HermesConnectionOptions): Promise<{ path: string; dirs: { name: string; path: string }[]; error: string | null }>
+  /** Рабочая папка по умолчанию на хосте удалённого подключения. */
+  defaultCwd(options: HermesConnectionOptions): Promise<string | null>
+  program(): Promise<HermesProgram>
+  /** Сменить программу (пусто — по умолчанию); новая потребует одобрения. */
+  setProgram(program: string): Promise<HermesProgram>
+  /**
+   * Файлы для вложения — в системном диалоге (несколько; пусто — отмена). Только выбранные так пути
+   * принимают `file.attach {path}` и `image.attach_bytes {path}` (картинку ядро читает само,
+   * до 20 МБ; у удалённого подключения и файл уходит байтами); байты из буфера обмена —
+   * `image.attach_bytes {content_base64}`.
+   */
+  pickFiles(options?: { title?: string }): Promise<string[]>
+  /**
+   * Файлы, скопированные в буфер обмена (Ctrl+C в файловом менеджере), — только обычные файлы;
+   * пусто — файлов в буфере нет. Вкладываются так же, как выбранные в `pickFiles`.
+   */
+  clipboardFiles(): Promise<string[]>
+  /**
+   * Картинка из буфера обмена (снимок экрана) — PNG в base64 для `image.attach_bytes`; нет — `null`.
+   * Звать при вставке, у которой нет ни файлов, ни текста: WebKitGTK картинку странице не отдаёт.
+   */
+  clipboardImage(): Promise<string | null>
+  /** Папка этого компьютера в системном диалоге (проект, папка сессии); `null` — отмена. */
+  pickFolder(options?: { title?: string }): Promise<string | null>
+  /**
+   * Картинка вложения как `data:`-адрес (показать в сообщении): `png`, `jpg`, `gif`, `webp` до 20 МБ
+   * из папки Hermes (`$HERMES_HOME`, `~/.hermes` — туда gateway кладёт вложения) или выбранная
+   * пользователем (`pickFiles`, `clipboardFiles`). У удалённого подключения — с хоста (по его
+   * правилам). Другое — `denied`, нет файла — `not_found`.
+   */
+  readImage(path: string, options?: HermesConnectionOptions): Promise<string>
+  /**
+   * HTML-превью из ответа агента (`::preview{file="…"}`) как текст: только `.html`/`.htm` до 5 МБ
+   * по абсолютному пути (у удалённого подключения — на хосте). Показывать — в `iframe` с
+   * `sandbox="allow-scripts"` (без `allow-same-origin`).
+   */
+  readPreview(path: string, options?: HermesConnectionOptions): Promise<string>
+  /** Папка (папка проекта Hermes) в файловом менеджере: только существующий каталог этого компьютера, иначе `denied`/`not_found`. */
+  openFolder(path: string): Promise<void>
+}
+
 export interface ConfirmOptions {
   title: string
   /** Переводы строк сохраняются (список файлов); длинное описание прокручивается. */
@@ -1385,6 +1642,7 @@ export interface PluginContext {
   git: PluginGit
   sync: PluginSync
   terminal: PluginTerminal
+  hermes: PluginHermes
   ui: PluginUI
   app: {
     /**

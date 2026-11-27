@@ -3,6 +3,7 @@ mod askpass;
 mod clipboard;
 mod files;
 mod git;
+mod hermes;
 mod notify;
 mod plugins;
 mod ssh;
@@ -87,6 +88,7 @@ pub fn run() {
                 log::warn!("git watcher disabled: {e}");
             }
             app.manage(terminal::TerminalState::load(app.handle())?);
+            app.manage(hermes::HermesState::load(app.handle())?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -219,6 +221,30 @@ pub fn run() {
             terminal::terminal_pick_identity,
             terminal::terminal_ssh_remember,
             terminal::terminal_askpass_reply,
+            hermes::hermes_program,
+            hermes::hermes_set_program,
+            hermes::hermes_approve,
+            hermes::hermes_connect,
+            hermes::hermes_status,
+            hermes::hermes_request,
+            hermes::hermes_respond,
+            hermes::hermes_disconnect,
+            hermes::hermes_pick_files,
+            hermes::hermes_clipboard_files,
+            hermes::hermes_clipboard_image,
+            hermes::hermes_pick_folder,
+            hermes::hermes_read_image,
+            hermes::hermes_read_preview,
+            hermes::hermes_open_folder,
+            hermes::hermes_connections,
+            hermes::hermes_save_connection,
+            hermes::hermes_remove_connection,
+            hermes::hermes_approve_connection,
+            hermes::hermes_sign_in,
+            hermes::hermes_sign_out,
+            hermes::hermes_ssh_hosts,
+            hermes::hermes_list_dirs,
+            hermes::hermes_default_cwd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

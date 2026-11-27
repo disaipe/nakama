@@ -42,6 +42,8 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 base64 = "0.22"
 # Встроенный терминал: псевдотерминал (PTY) для оболочки и tmux.
 portable-pty = "0.9"
+# Чат с Hermes: WebSocket к gateway (локальный, туннель SSH или адрес dashboard — wss через rustls).
+tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 notify-rust = "~4.12"
 
 [dev-dependencies]

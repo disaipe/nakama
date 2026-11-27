@@ -131,6 +131,23 @@
     "askpassYes": "Yes, connect",
     "askpassNo": "No"
   },
+  "hermes": {
+    "approveTitle": "Connect to Hermes?",
+    "approveDescription": "The plugin “{{plugin}}” wants to talk to your Hermes agent. nakama will run this program with your permissions:\n\n{{path}} gateway attach\n\nThe agent can run commands and change files the way it does in Hermes itself. If the program changes, you will be asked again.",
+    "approveRun": "Connect",
+    "sudoTitle": "Hermes needs the sudo password",
+    "sudoDescription": "The agent (plugin “{{plugin}}”) wants to run with sudo:\n\n{{command}}",
+    "secretTitle": "Hermes asks for a secret",
+    "secretDescription": "The agent (plugin “{{plugin}}”) asks for {{name}}:\n\n{{prompt}}",
+    "secretHint": "The value goes straight to Hermes; the plugin does not see it.",
+    "approveRemoteTitle": "Connect to a remote Hermes?",
+    "approveSshDescription": "Plugin “{{plugin}}” wants to use the Hermes agent on {{where}} (connection “{{name}}”). nakama will connect over SSH with your keys and attach to the gateway already running there:\n\n{{program}} gateway attach\n\n(An older Hermes without it gets its own {{program}} serve --isolated --host 127.0.0.1.) nakama never starts or restarts the host's gateway. The agent can run commands and change files on that host. If the host or program changes, nakama will ask again.",
+    "approveUrlDescription": "Plugin “{{plugin}}” wants to use the Hermes agent at {{where}} (connection “{{name}}”). nakama will sign in to this dashboard and talk to the agent there.\n\nThe agent can run commands and change files on that server. If the address or user changes, nakama will ask again.",
+    "signInTitle": "Sign in to Hermes",
+    "signInDescription": "Password for {{user}} at\n{{prompt}}",
+    "signInHint": "The password is stored in the system keyring; the plugin does not see it.",
+    "signIn": "Sign in"
+  },
   "notify": {
     "open": "Open"
   }
