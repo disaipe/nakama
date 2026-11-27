@@ -234,7 +234,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
       <article
         data-testid="ml-preview"
         // Шрифт и размер — из настроек (переменные задаёт страница редактора).
-        style={{ fontFamily: "var(--ml-font, inherit)", fontSize: "var(--ml-font-size, 15px)" }}
+        style={{ fontFamily: "var(--ml-font, inherit)", fontSize: "var(--ml-font-size, var(--content-font-size))" }}
         className="prose prose-neutral dark:prose-invert max-w-none py-2 [&_:is(h1,h2,h3,h4,h5,h6)]:scroll-mt-28"
       >
         <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>

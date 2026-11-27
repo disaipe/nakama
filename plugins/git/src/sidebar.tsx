@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
-import { useSetting, useT, type GitCommitFile, type GitRef, type GitStash, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { sidebarPx, useSetting, useT, type GitCommitFile, type GitRef, type GitStash, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   ArchiveIcon,
@@ -107,7 +107,7 @@ export function createSidebar(
     return (
       <p
         className={cn("py-1 pr-2 text-xs", error ? "text-destructive" : "text-sidebar-foreground/60")}
-        style={{ paddingLeft: indent }}
+        style={{ paddingLeft: sidebarPx(indent) }}
       >
         {children}
       </p>
@@ -176,7 +176,7 @@ export function createSidebar(
         <button
           type="button"
           className={cn(row, active && activeRow, !wt.exists && "opacity-60")}
-          style={{ paddingLeft: 30 }}
+          style={{ paddingLeft: sidebarPx(30) }}
           title={wt.prunable ?? wt.path}
           disabled={!wt.exists}
           data-git-row
@@ -288,7 +288,7 @@ export function createSidebar(
       }
     }
     return (
-      <div className="flex flex-col py-0.5 pr-2" style={{ paddingLeft: 44 }}>
+      <div className="flex flex-col py-0.5 pr-2" style={{ paddingLeft: sidebarPx(44) }}>
         <input
           ref={input}
           value={value}
@@ -338,7 +338,7 @@ export function createSidebar(
         <button
           type="button"
           className={cn(row, "pr-7", current && "font-medium", favorite && "git-favorite")}
-          style={{ paddingLeft: 44 }}
+          style={{ paddingLeft: sidebarPx(44) }}
           data-favorite={favorite || undefined}
           title={refItem.upstream ? tr("branchTracks", { name, upstream: refItem.upstream }) : name}
           data-git-branch={name}
@@ -405,7 +405,7 @@ export function createSidebar(
         <button
           type="button"
           className={cn(row, "text-xs text-sidebar-foreground/70")}
-          style={{ paddingLeft: 26 }}
+          style={{ paddingLeft: sidebarPx(26) }}
           aria-expanded={expanded}
           data-git-branches-toggle={kind}
           onClick={toggle}
@@ -494,7 +494,7 @@ export function createSidebar(
         <button
           type="button"
           className={cn(row, "text-xs text-sidebar-foreground/70")}
-          style={{ paddingLeft: 26 }}
+          style={{ paddingLeft: sidebarPx(26) }}
           aria-expanded={expanded}
           data-git-branches-toggle="stash"
           onClick={toggle}
@@ -532,7 +532,7 @@ export function createSidebar(
         <button
           type="button"
           className={row}
-          style={{ paddingLeft: 40 }}
+          style={{ paddingLeft: sidebarPx(40) }}
           title={`${entry.message}\n${when}`}
           aria-expanded={open}
           data-git-stash-row={entry.index}
@@ -564,7 +564,7 @@ export function createSidebar(
                 key={f.path}
                 type="button"
                 className={cn(row, "text-xs", selected && activeRow)}
-                style={{ paddingLeft: 62 }}
+                style={{ paddingLeft: sidebarPx(62) }}
                 title={f.origPath ? `${f.path} ← ${f.origPath}` : f.path}
                 data-git-stash-file={f.path}
                 data-active={selected || undefined}

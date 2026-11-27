@@ -158,6 +158,11 @@ interface SettingFieldBase {
   description?: Label
   /** Показывать ли поле; вызывается при каждой отрисовке и изменении настроек. */
   visible?: () => boolean
+  /**
+   * Группа раздела («Интерфейс», «Подключение»): поля с одной группой идут вместе под её
+   * заголовком, группы — в порядке первого поля. Без группы — без заголовка, первыми.
+   */
+  group?: Label
 }
 
 /**
@@ -166,7 +171,20 @@ interface SettingFieldBase {
  */
 export type SettingField =
   | (SettingFieldBase & { type: "select"; default: string; options: { value: string; label: Label }[] })
-  | (SettingFieldBase & { type: "number"; default: number; min?: number; max?: number; step?: number; unit?: string })
+  | (SettingFieldBase & {
+      type: "number"
+      /**
+       * `null` — поле может быть пустым: пусто — значение берётся из другого места (размер шрифта
+       * плагина — `ctx.app.fontSize()`), очистка поля возвращает `null`. Что подставляется вместо
+       * пустого, покажите в `placeholder` и `description`.
+       */
+      default: number | null
+      min?: number
+      max?: number
+      step?: number
+      unit?: string
+      placeholder?: Label
+    })
   | (SettingFieldBase & { type: "text"; default: string; placeholder?: Label })
   | (SettingFieldBase & { type: "toggle"; default: boolean })
 
@@ -183,9 +201,9 @@ export interface PluginSettings {
   define(fields: SettingField[]): Dispose
   /**
    * Свой компонент настроек — если полей `define` не хватает. Показывается в том же
-   * разделе диалога «Настройки», под полями. Один на плагин.
+   * разделе диалога «Настройки», под полями (с `group` — в конце этой группы полей). Один на плагин.
    */
-  registerPanel(component: ComponentType): Dispose
+  registerPanel(component: ComponentType, options?: { group?: Label }): Dispose
 }
 
 /** Переводы плагина: `{ en: { key: "Text" }, ru: { key: "Текст" } }`, интерполяция `{{name}}`. */
@@ -1352,6 +1370,13 @@ export interface PluginContext {
     onBeforeClose(handler: () => void | Promise<void>): Dispose
     /** Окно приложения активно (в фокусе): свёрнутое или за другим окном — `false`. */
     isFocused(): boolean
+    /**
+     * Основной размер шрифта контента (px) из настроек приложения — размер по умолчанию для
+     * документов, чатов и прочего содержимого плагина. В CSS — `var(--content-font-size)`.
+     */
+    fontSize(): number
+    /** Подписка на смену `fontSize()`. */
+    onFontSizeChange(listener: () => void): Dispose
   }
   log: PluginLogger
   /** Вызвать функцию при выключении плагина (таймеры, подписки и т. п.). */
@@ -1371,6 +1396,20 @@ export function definePlugin(plugin: PluginModule): PluginModule {
 /** React-хук: функция перевода; компонент перерисовывается при смене языка. */
 export function useT(ctx: PluginContext): PluginI18n["t"] {
   return useSyncExternalStore(ctx.i18n.subscribe, () => ctx.i18n.t)
+}
+
+/** React-хук: основной размер шрифта приложения (`ctx.app.fontSize()`), перерисовка при смене. */
+export function useAppFontSize(ctx: PluginContext): number {
+  return useSyncExternalStore(ctx.app.onFontSizeChange, () => ctx.app.fontSize())
+}
+
+/**
+ * Длина для `style` в левой панели: `px` — при размере шрифта меню по умолчанию (14 px). Значение
+ * считается от `--spacing`, поэтому отступы растут вместе с «Размером шрифта бокового меню», как
+ * утилиты Tailwind (`pl-2`, `size-4`). Голые px и rem в панели не масштабируются.
+ */
+export function sidebarPx(px: number): string {
+  return `calc(var(--spacing) * ${px / 4})`
 }
 
 /** React-хук: значение настройки, компонент перерисовывается при её изменении. */

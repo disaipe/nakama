@@ -1,4 +1,4 @@
-import { useSetting, type PluginContext } from "@nakama/plugin-api"
+import { useAppFontSize, useSetting, type PluginContext } from "@nakama/plugin-api"
 import type { CSSProperties } from "react"
 
 /** Шрифт текста документа (редактор и просмотр). Код в блоках остаётся моноширинным. */
@@ -9,7 +9,8 @@ const FONTS: Record<string, string> = {
   mono: "ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, monospace",
 }
 
-export const DEFAULTS = { font: "app", customFont: "", fontSize: 15, layout: "column" } as const
+/** `fontSize: null` — размер шрифта приложения (`ctx.app.fontSize()`). */
+export const DEFAULTS = { font: "app", customFont: "", fontSize: null, layout: "column" } as const
 export type Layout = "column" | "full"
 
 /** Режим документа: текст (исходный markdown), умный редактор (живой просмотр), просмотр. */
@@ -55,7 +56,17 @@ export function defineSettings(ctx: PluginContext) {
       default: DEFAULTS.customFont,
       visible: () => ctx.settings.get<string>("font", DEFAULTS.font) === "custom",
     },
-    { type: "number", key: "fontSize", label: t("settings.fontSize"), default: DEFAULTS.fontSize, min: 10, max: 32, unit: "px" },
+    {
+      type: "number",
+      key: "fontSize",
+      label: t("settings.fontSize"),
+      description: () => ctx.i18n.t("settings.fontSizeHint", { size: ctx.app.fontSize() }),
+      placeholder: () => String(ctx.app.fontSize()),
+      default: DEFAULTS.fontSize,
+      min: 10,
+      max: 32,
+      unit: "px",
+    },
     {
       type: "select",
       key: "layout",
@@ -89,10 +100,11 @@ export function fontFamily(font: string, custom: string): string {
 export function useDocumentLook(ctx: PluginContext) {
   const [font] = useSetting<string>(ctx, "font", DEFAULTS.font)
   const [custom] = useSetting<string>(ctx, "customFont", DEFAULTS.customFont)
-  const [size] = useSetting<number>(ctx, "fontSize", DEFAULTS.fontSize)
+  const [size] = useSetting<number | null>(ctx, "fontSize", DEFAULTS.fontSize)
+  const appSize = useAppFontSize(ctx)
   const [layout] = useSetting<Layout>(ctx, "layout", DEFAULTS.layout)
   const family = fontFamily(font, custom)
-  const px = Number.isFinite(size) ? Math.min(32, Math.max(10, size)) : DEFAULTS.fontSize
+  const px = typeof size === "number" && Number.isFinite(size) ? Math.min(32, Math.max(10, size)) : appSize
   const style = { "--ml-font": family, "--ml-font-size": `${px}px` } as CSSProperties
   return { style, layout: layout === "full" ? "full" : ("column" as Layout), key: `${family}|${px}` }
 }

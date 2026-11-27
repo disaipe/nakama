@@ -39,6 +39,7 @@ import type { ComponentType } from "react"
 import { toast } from "sonner"
 
 import i18n from "@/i18n"
+import { contentFontSize } from "@/lib/app-settings"
 import { writeLog, type LogLevel } from "@/lib/log"
 
 import { scopePluginCss } from "./scope-css"
@@ -130,6 +131,7 @@ export interface SettingsPanelEntry {
   key: string
   pluginId: string
   component: ComponentType
+  group?: Label
 }
 
 export interface SettingsFieldsEntry {
@@ -803,7 +805,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         definedFields?.()
         return (definedFields = track(settingsFields.add({ key: id, pluginId: id, fields: [...fields] })))
       },
-      registerPanel: (component) => track(settingsPanels.add({ key: id, pluginId: id, component })),
+      registerPanel: (component, options) => track(settingsPanels.add({ key: id, pluginId: id, component, group: options?.group })),
     },
     files: {
       roots: () => filesCall("files_roots", { plugin: id }),
@@ -1077,6 +1079,8 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
     },
     app: {
       isFocused: () => windowFocused,
+      fontSize: () => contentFontSize.get(),
+      onFontSizeChange: (fn) => track(contentFontSize.subscribe(fn)),
       onBeforeClose: (fn) => {
         const handler = { pluginId: id, fn }
         closeHandlers.add(handler)

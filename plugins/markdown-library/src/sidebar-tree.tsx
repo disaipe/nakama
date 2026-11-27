@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react"
-import { useSetting, useT, type FileNode, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { sidebarPx, useSetting, useT, type FileNode, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   ChevronRightIcon,
@@ -32,7 +32,7 @@ const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-left text-sm text-sidebar-foreground outline-none " +
   "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 
-const indent = (depth: number) => ({ paddingLeft: 8 + depth * 14 })
+const indent = (depth: number) => ({ paddingLeft: sidebarPx(8 + depth * 14) })
 
 /** Имя файла без расширения — как в Obsidian (у не-заметок расширение — отдельной меткой); полное имя в подсказке. */
 const displayName = (name: string) => {
@@ -204,7 +204,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
           />
         </div>
         {error && (
-          <p className="py-0.5 pr-2 text-xs text-destructive" style={{ paddingLeft: 8 + depth * 14 + 20 }}>
+          <p className="py-0.5 pr-2 text-xs text-destructive" style={{ paddingLeft: sidebarPx(8 + depth * 14 + 20) }}>
             {error}
           </p>
         )}
@@ -284,7 +284,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
             </TriangleAlertIcon>
           )}
           {ext && (
-            <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[10px] leading-4 font-medium text-sidebar-foreground/70 uppercase">
+            <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[calc(var(--spacing)*2.5)] leading-4 font-medium text-sidebar-foreground/70 uppercase">
               {ext}
             </span>
           )}
@@ -449,7 +449,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
                 <KindIcon className="size-4 shrink-0 opacity-60" />
                 <span className="truncate">{f.kind === "file" ? displayName(name) : name}</span>
                 {ext && (
-                  <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[10px] leading-4 font-medium text-sidebar-foreground/70 uppercase">
+                  <span className="ml-auto shrink-0 rounded-sm bg-sidebar-accent px-1 text-[calc(var(--spacing)*2.5)] leading-4 font-medium text-sidebar-foreground/70 uppercase">
                     {ext}
                   </span>
                 )}
@@ -464,7 +464,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
     return (
       <p
         className={cn("py-1 pr-2 text-xs", error ? "text-destructive" : "text-sidebar-foreground/60")}
-        style={{ paddingLeft: 8 + depth * 14 + 20 }}
+        style={{ paddingLeft: sidebarPx(8 + depth * 14 + 20) }}
       >
         {children}
       </p>

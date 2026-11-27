@@ -43,7 +43,7 @@ const highlight = HighlightStyle.define([
 const theme = EditorView.theme({
   // Шрифт и размер — из настроек плагина (CSS-переменные страницы, src/settings.ts).
   // marginLeft: см. .cm-line ниже.
-  "&": { color: "var(--foreground)", backgroundColor: "transparent", fontSize: "var(--ml-font-size, 15px)", marginLeft: "-2px" },
+  "&": { color: "var(--foreground)", backgroundColor: "transparent", fontSize: "var(--ml-font-size, var(--content-font-size))", marginLeft: "-2px" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--ml-font, inherit)", lineHeight: "1.65" },
   ".cm-content": { padding: "8px 0 40vh", caretColor: "var(--foreground)" },

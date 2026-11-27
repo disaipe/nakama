@@ -63,14 +63,14 @@
     "app": "Application",
     "plugins": "Plugins",
     "description": "Application and plugin settings.",
-    "tabOpenStyle": "Opening documents",
+    "tabOpenStyle": "Opening tabs",
     "tabOpenStyleOption": {
-      "preview": "Like VS Code",
-      "explicit": "Like Obsidian"
+      "preview": "Temporary tab",
+      "explicit": "In the current tab"
     },
     "tabOpenStyleHint": {
-      "preview": "A click opens a temporary tab (italic) that the next click replaces until you edit it; a double click keeps it open.",
-      "explicit": "A click opens the document in the current tab; a new tab only from the menu «Open in new tab» or with the middle mouse button."
+      "preview": "A click in a tree or list opens a temporary tab (italic): the next click replaces it until you change something in it; a double click keeps the tab.",
+      "explicit": "A click in a tree or list opens the item in the current tab; a new tab only from the menu «Open in new tab» or with the middle mouse button."
     },
     "pinnedTabsScope": "Pinned tabs",
     "pinnedTabsScopeOption": {
@@ -81,8 +81,15 @@
       "space": "A pinned tab is shown only in the space where it was pinned.",
       "all": "Pinned tabs are shown in every space; switching to one opens its space."
     },
+    "groupTabs": "Tabs",
+    "groupWindow": "Window",
     "systemFrame": "System window frame",
-    "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header."
+    "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header.",
+    "groupFont": "Font",
+    "contentFontSize": "Font size",
+    "contentFontSizeHint": "Main text size of documents, chats and other content. Plugins use it unless a size is set in their settings.",
+    "sidebarFontSize": "Sidebar font size",
+    "sidebarFontSizeHint": "Text of the left panel; icons, padding and row height scale along with it."
   },
   "panels": {
     "resizeLeft": "Resize the left panel",

@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore, type ReactNode } from "react"
 import type { SettingField } from "@nakama/plugin-api"
 import { PuzzleIcon, SlidersHorizontalIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -26,7 +26,18 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { Switch } from "@/components/ui/switch"
-import { PINNED_TABS_SCOPES, pinnedTabsScope, TAB_OPEN_STYLES, tabOpenStyle, type PinnedTabsScope, type TabOpenStyle } from "@/lib/app-settings"
+import {
+  contentFontSize,
+  FONT_SIZE,
+  PINNED_TABS_SCOPES,
+  pinnedTabsScope,
+  SIDEBAR_FONT_SIZE,
+  sidebarFontSize,
+  TAB_OPEN_STYLES,
+  tabOpenStyle,
+  type PinnedTabsScope,
+  type TabOpenStyle,
+} from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
 import { windowFrame } from "@/lib/window-frame"
 import { isTauri } from "@tauri-apps/api/core"
@@ -39,6 +50,7 @@ import {
   settingsFields,
   settingsOf,
   settingsPanels,
+  spaces,
 } from "../host"
 import { PluginBoundary } from "./plugin-boundary"
 
@@ -54,35 +66,72 @@ function isVisible(pluginId: string, field: SettingField) {
   }
 }
 
-/** Число вводится свободно; в настройки попадает только допустимое, при уходе с поля — приводится к нему. */
-function NumberControl({ id, field, store }: { id: string; field: Extract<SettingField, { type: "number" }>; store: Store }) {
-  const value = useSyncExternalStore(store.subscribe, () => store.get(field.key, field.default))
+interface NumberProps {
+  id: string
+  settingKey: string
+  value: number | null
+  set: (value: number | null) => void
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+  placeholder?: string
+  /** Поле может быть пустым (`null`). */
+  nullable: boolean
+}
+
+/**
+ * Число вводится свободно; в настройки попадает только допустимое, при уходе с поля — приводится к нему.
+ * Пустое поле у `nullable` — `null` (значение берётся из другого места), иначе возвращается прежнее.
+ */
+function NumberInput({ id, settingKey, value, set, min, max, step, unit, placeholder, nullable }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null)
-  const clamp = (n: number) => Math.min(field.max ?? Infinity, Math.max(field.min ?? -Infinity, n))
+  const clamp = (n: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n))
   return (
     <div className="flex items-center gap-2">
       <Input
         id={id}
         type="number"
         className="w-24"
-        min={field.min}
-        max={field.max}
-        step={field.step ?? 1}
-        value={draft ?? String(value)}
-        data-setting={field.key}
+        min={min}
+        max={max}
+        step={step ?? 1}
+        value={draft ?? (value === null ? "" : String(value))}
+        placeholder={placeholder}
+        data-setting={settingKey}
         onChange={(e) => {
           setDraft(e.target.value)
           const n = e.target.valueAsNumber
-          if (Number.isFinite(n) && clamp(n) === n) store.set(field.key, n)
+          if (Number.isFinite(n) && clamp(n) === n) set(n)
+          else if (nullable && e.target.value === "") set(null)
         }}
         onBlur={() => {
           const n = Number(draft)
-          if (draft !== null && draft !== "" && Number.isFinite(n)) store.set(field.key, clamp(n))
+          if (draft === "" && nullable) set(null)
+          else if (draft !== null && draft !== "" && Number.isFinite(n)) set(clamp(n))
           setDraft(null)
         }}
       />
-      {field.unit && <span className="text-sm text-muted-foreground">{field.unit}</span>}
+      {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
     </div>
+  )
+}
+
+function NumberControl({ id, pluginId, field, store }: { id: string; pluginId: string; field: Extract<SettingField, { type: "number" }>; store: Store }) {
+  const value = useSyncExternalStore(store.subscribe, () => store.get<number | null>(field.key, field.default))
+  return (
+    <NumberInput
+      id={id}
+      settingKey={field.key}
+      value={typeof value === "number" && Number.isFinite(value) ? value : field.default}
+      set={(v) => store.set(field.key, v)}
+      min={field.min}
+      max={field.max}
+      step={field.step}
+      unit={field.unit}
+      placeholder={field.placeholder && resolveLabel(pluginId, field.placeholder)}
+      nullable={field.default === null}
+    />
   )
 }
 
@@ -105,7 +154,7 @@ function FieldControl({ id, pluginId, field, store }: { id: string; pluginId: st
         </Select>
       )
     case "number":
-      return <NumberControl id={id} field={field} store={store} />
+      return <NumberControl id={id} pluginId={pluginId} field={field} store={store} />
     case "text":
       return (
         <Input
@@ -122,31 +171,51 @@ function FieldControl({ id, pluginId, field, store }: { id: string; pluginId: st
   }
 }
 
+/** Заголовок группы настроек раздела. */
+function GroupTitle({ children }: { children: ReactNode }) {
+  return <h3 className="-mb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{children}</h3>
+}
+
 /** Поля и свой компонент плагина. */
 function PluginSection({ pluginId }: { pluginId: string }) {
   const store = settingsOf(pluginId)
   useSyncExternalStore(store.subscribe, store.snapshot) // поля с visible() зависят от других значений
   const fields = useStore(settingsFields).find((f) => f.pluginId === pluginId)?.fields ?? []
-  const Panel = useStore(settingsPanels).find((p) => p.pluginId === pluginId)?.component
+  const panel = useStore(settingsPanels).find((p) => p.pluginId === pluginId)
+  // Группы — по подписи, в порядке первого поля; без группы — первыми; свой компонент — в своей группе.
+  const groups = new Map<string, { fields: SettingField[]; panel: boolean }>([["", { fields: [], panel: false }]])
+  const groupOf = (label: SettingField["group"]) => {
+    const name = label ? resolveLabel(pluginId, label) : ""
+    if (!groups.has(name)) groups.set(name, { fields: [], panel: false })
+    return groups.get(name)!
+  }
+  for (const f of fields) if (isVisible(pluginId, f)) groupOf(f.group).fields.push(f)
+  if (panel) groupOf(panel.group).panel = true
+  const Panel = panel?.component
   return (
-    <div className="flex flex-col gap-5" data-settings-section={pluginId}>
+    <div className="flex flex-col gap-7" data-settings-section={pluginId}>
       <PluginBoundary pluginId={pluginId}>
-        {fields
-          .filter((f) => isVisible(pluginId, f))
-          .map((field) => {
-            const id = `setting-${pluginId}-${field.key}`
-            const description = field.description && resolveLabel(pluginId, field.description)
-            return (
-              <div key={field.key} className="flex items-center justify-between gap-6" data-setting-row={field.key}>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <Label htmlFor={id}>{resolveLabel(pluginId, field.label)}</Label>
-                  {description && <p className="text-sm text-muted-foreground">{description}</p>}
-                </div>
-                <FieldControl id={id} pluginId={pluginId} field={field} store={store} />
-              </div>
-            )
-          })}
-        {Panel && <Panel />}
+        {[...groups].map(([name, g]) =>
+          !g.fields.length && !g.panel ? null : (
+            <section key={name} className="flex flex-col gap-5" data-settings-group={name || undefined}>
+              {name && <GroupTitle>{name}</GroupTitle>}
+              {g.fields.map((field) => {
+                const id = `setting-${pluginId}-${field.key}`
+                const description = field.description && resolveLabel(pluginId, field.description)
+                return (
+                  <div key={field.key} className="flex items-center justify-between gap-6" data-setting-row={field.key}>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <Label htmlFor={id}>{resolveLabel(pluginId, field.label)}</Label>
+                      {description && <p className="text-sm text-muted-foreground">{description}</p>}
+                    </div>
+                    <FieldControl id={id} pluginId={pluginId} field={field} store={store} />
+                  </div>
+                )
+              })}
+              {g.panel && Panel && <Panel />}
+            </section>
+          ),
+        )}
       </PluginBoundary>
     </div>
   )
@@ -158,64 +227,113 @@ function AppSection() {
   const style = useStore(tabOpenStyle)
   const frame = useStore(windowFrame)
   const scope = useStore(pinnedTabsScope)
+  const fontSize = useStore(contentFontSize)
+  const sidebarSize = useStore(sidebarFontSize)
   const id = "setting-app-tabOpenStyle"
   const scopeId = "setting-app-pinnedTabsScope"
   const frameId = "setting-app-systemFrame"
+  const fontSizeId = "setting-app-contentFontSize"
+  const sidebarSizeId = "setting-app-sidebarFontSize"
   return (
-    <div className="flex flex-col gap-5" data-settings-section={SETTINGS_APP}>
-      <div className="flex items-center justify-between gap-6" data-setting-row="tabOpenStyle">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor={id}>{t("settings.tabOpenStyle")}</Label>
-          <p className="text-sm text-muted-foreground">{t(`settings.tabOpenStyleHint.${style}`)}</p>
-        </div>
-        <Select value={style} onValueChange={(v) => tabOpenStyle.set(v as TabOpenStyle)}>
-          <SelectTrigger id={id} className="w-56" data-setting="tabOpenStyle">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {TAB_OPEN_STYLES.map((s) => (
-              <SelectItem key={s} value={s} data-setting-option={s}>
-                {t(`settings.tabOpenStyleOption.${s}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex items-center justify-between gap-6" data-setting-row="pinnedTabsScope">
-        <div className="flex min-w-0 flex-col gap-1">
-          <Label htmlFor={scopeId}>{t("settings.pinnedTabsScope")}</Label>
-          <p className="text-sm text-muted-foreground">{t(`settings.pinnedTabsScopeHint.${scope}`)}</p>
-        </div>
-        <Select value={scope} onValueChange={(v) => pinnedTabsScope.set(v as PinnedTabsScope)}>
-          <SelectTrigger id={scopeId} className="w-56" data-setting="pinnedTabsScope">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {PINNED_TABS_SCOPES.map((s) => (
-              <SelectItem key={s} value={s} data-setting-option={s}>
-                {t(`settings.pinnedTabsScopeOption.${s}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {isTauri() && (
-        <div className="flex items-center justify-between gap-6" data-setting-row="systemFrame">
+    <div className="flex flex-col gap-7" data-settings-section={SETTINGS_APP}>
+      <section className="flex flex-col gap-5" data-settings-group={t("settings.groupFont")}>
+        <GroupTitle>{t("settings.groupFont")}</GroupTitle>
+        <div className="flex items-center justify-between gap-6" data-setting-row="contentFontSize">
           <div className="flex min-w-0 flex-col gap-1">
-            <Label htmlFor={frameId}>{t("settings.systemFrame")}</Label>
-            <p className="text-sm text-muted-foreground">{t("settings.systemFrameHint")}</p>
+            <Label htmlFor={fontSizeId}>{t("settings.contentFontSize")}</Label>
+            <p className="text-sm text-muted-foreground">{t("settings.contentFontSizeHint")}</p>
           </div>
-          <Switch
-            id={frameId}
-            checked={frame === "system"}
-            onCheckedChange={(on) => windowFrame.set(on ? "system" : "custom")}
-            data-setting="systemFrame"
+          <NumberInput
+            id={fontSizeId}
+            settingKey="contentFontSize"
+            value={fontSize}
+            set={(v) => contentFontSize.set(Math.round(v ?? FONT_SIZE.default))}
+            min={FONT_SIZE.min}
+            max={FONT_SIZE.max}
+            unit="px"
+            nullable={false}
           />
         </div>
+        <div className="flex items-center justify-between gap-6" data-setting-row="sidebarFontSize">
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor={sidebarSizeId}>{t("settings.sidebarFontSize")}</Label>
+            <p className="text-sm text-muted-foreground">{t("settings.sidebarFontSizeHint")}</p>
+          </div>
+          <NumberInput
+            id={sidebarSizeId}
+            settingKey="sidebarFontSize"
+            value={sidebarSize}
+            set={(v) => sidebarFontSize.set(Math.round(v ?? SIDEBAR_FONT_SIZE.default))}
+            min={SIDEBAR_FONT_SIZE.min}
+            max={SIDEBAR_FONT_SIZE.max}
+            unit="px"
+            nullable={false}
+          />
+        </div>
+      </section>
+      <section className="flex flex-col gap-5" data-settings-group={t("settings.groupTabs")}>
+        <GroupTitle>{t("settings.groupTabs")}</GroupTitle>
+        <div className="flex items-center justify-between gap-6" data-setting-row="tabOpenStyle">
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor={id}>{t("settings.tabOpenStyle")}</Label>
+            <p className="text-sm text-muted-foreground">{t(`settings.tabOpenStyleHint.${style}`)}</p>
+          </div>
+          <Select value={style} onValueChange={(v) => tabOpenStyle.set(v as TabOpenStyle)}>
+            <SelectTrigger id={id} className="w-56" data-setting="tabOpenStyle">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TAB_OPEN_STYLES.map((s) => (
+                <SelectItem key={s} value={s} data-setting-option={s}>
+                  {t(`settings.tabOpenStyleOption.${s}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex items-center justify-between gap-6" data-setting-row="pinnedTabsScope">
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor={scopeId}>{t("settings.pinnedTabsScope")}</Label>
+            <p className="text-sm text-muted-foreground">{t(`settings.pinnedTabsScopeHint.${scope}`)}</p>
+          </div>
+          <Select value={scope} onValueChange={(v) => pinnedTabsScope.set(v as PinnedTabsScope)}>
+            <SelectTrigger id={scopeId} className="w-56" data-setting="pinnedTabsScope">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PINNED_TABS_SCOPES.map((s) => (
+                <SelectItem key={s} value={s} data-setting-option={s}>
+                  {t(`settings.pinnedTabsScopeOption.${s}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </section>
+      {isTauri() && (
+        <section className="flex flex-col gap-5" data-settings-group={t("settings.groupWindow")}>
+          <GroupTitle>{t("settings.groupWindow")}</GroupTitle>
+          <div className="flex items-center justify-between gap-6" data-setting-row="systemFrame">
+            <div className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor={frameId}>{t("settings.systemFrame")}</Label>
+              <p className="text-sm text-muted-foreground">{t("settings.systemFrameHint")}</p>
+            </div>
+            <Switch
+              id={frameId}
+              checked={frame === "system"}
+              onCheckedChange={(on) => windowFrame.set(on ? "system" : "custom")}
+              data-setting="systemFrame"
+            />
+          </div>
+        </section>
       )}
     </div>
   )
 }
+
+/** Слои ядра поверх окна настроек: меню и списки (popper), диалоги, их затемнение, уведомления. */
+const OVERLAY_SELECTOR =
+  "[data-radix-popper-content-wrapper], [role=menu], [role=alertdialog], [data-slot=alert-dialog-overlay], [data-sonner-toaster]"
 
 /**
  * Диалог «Настройки» (shadcn sidebar-13): слева разделы — «Приложение» и включённые
@@ -227,9 +345,12 @@ export function SettingsDialog() {
   const list = useStore(plugins)
   const fields = useStore(settingsFields)
   const panels = useStore(settingsPanels)
+  const spaceList = useStore(spaces)
+  // Значок раздела — значок пространства плагина (первого по порядку); без пространства — общий.
+  const iconOf = (pluginId: string) => spaceList.filter((s) => s.pluginId === pluginId).sort((a, b) => a.order - b.order)[0]?.icon ?? PuzzleIcon
   const sections = list
     .filter((p) => p.status === "active" && (fields.some((f) => f.pluginId === p.id) || panels.some((s) => s.pluginId === p.id)))
-    .map((p) => ({ id: p.id, name: p.manifest?.name ?? p.id }))
+    .map((p) => ({ id: p.id, name: p.manifest?.name ?? p.id, icon: iconOf(p.id) }))
     .sort((a, b) => a.name.localeCompare(b.name))
   // Плагин выключили, пока его раздел открыт, — показываем раздел приложения.
   const current = sections.find((s) => s.id === section) ?? null
@@ -241,6 +362,11 @@ export function SettingsDialog() {
       <DialogContent
         className="overflow-hidden p-0 md:max-h-[560px] md:max-w-[760px] lg:max-w-[860px]"
         data-testid="settings-dialog"
+        onInteractOutside={(e) => {
+          // Меню, подтверждения и уведомления, открытые из панели настроек, рисуются ядром вне
+          // окна (портал): щелчок по ним — не щелчок мимо окна, закрывать его нельзя.
+          if (e.target instanceof Element && e.target.closest(OVERLAY_SELECTOR)) e.preventDefault()
+        }}
       >
         <DialogTitle className="sr-only">{t("settings.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("settings.description")}</DialogDescription>
@@ -271,7 +397,7 @@ export function SettingsDialog() {
                       {sections.map((s) => (
                         <SidebarMenuItem key={s.id}>
                           <SidebarMenuButton isActive={current?.id === s.id} data-settings-nav={s.id} onClick={() => select(s.id)}>
-                            <PuzzleIcon />
+                            <s.icon />
                             <span>{s.name}</span>
                           </SidebarMenuButton>
                         </SidebarMenuItem>

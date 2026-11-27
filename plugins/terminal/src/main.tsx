@@ -67,10 +67,11 @@ export default definePlugin({
     })
 
     ctx.settings.define([
-      { key: "fontSize", type: "number", label: t("settings.fontSize"), default: 13, min: 8, max: 32, unit: "px" },
-      { key: "fontFamily", type: "text", label: t("settings.fontFamily"), default: "", placeholder: t("settings.fontFamilyHint") },
+      { key: "fontSize", group: t("settings.group.look"), type: "number", label: t("settings.fontSize"), default: 13, min: 8, max: 32, unit: "px" },
+      { key: "fontFamily", group: t("settings.group.look"), type: "text", label: t("settings.fontFamily"), default: "", placeholder: t("settings.fontFamilyHint") },
       {
         key: "cursorStyle",
+        group: t("settings.group.look"),
         type: "select",
         label: t("settings.cursorStyle"),
         default: "block",
@@ -80,11 +81,12 @@ export default definePlugin({
           { value: "underline", label: t("settings.cursorUnderline") },
         ],
       },
-      { key: "cursorBlink", type: "toggle", label: t("settings.cursorBlink"), default: true },
-      { key: "scrollback", type: "number", label: t("settings.scrollback"), default: 10000, min: 100, max: 100000, step: 1000, unit: t("settings.scrollbackUnit")() },
-      { key: "closeOnExit", type: "toggle", label: t("settings.closeOnExit"), default: true },
+      { key: "cursorBlink", group: t("settings.group.look"), type: "toggle", label: t("settings.cursorBlink"), default: true },
+      { key: "scrollback", group: t("settings.group.sessions"), type: "number", label: t("settings.scrollback"), default: 10000, min: 100, max: 100000, step: 1000, unit: t("settings.scrollbackUnit")() },
+      { key: "closeOnExit", group: t("settings.group.sessions"), type: "toggle", label: t("settings.closeOnExit"), default: true },
       {
         key: "notifyDone",
+        group: t("settings.group.sessions"),
         type: "toggle",
         label: t("settings.notifyDone"),
         description: t("settings.notifyDoneHint"),
@@ -92,6 +94,7 @@ export default definePlugin({
       },
       {
         key: "sshTmux",
+        group: t("settings.group.ssh"),
         type: "toggle",
         label: t("settings.sshTmux"),
         description: t("settings.sshTmuxHint"),

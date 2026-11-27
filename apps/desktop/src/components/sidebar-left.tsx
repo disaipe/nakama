@@ -43,7 +43,7 @@ export function SidebarLeft({
 
   return (
     // Панель под верхней полосой (переключатель пространств — в ней, ячейкой шириной с панель).
-    <Sidebar className="top-(--app-header) h-auto border-r-0" {...props}>
+    <Sidebar className="top-(--app-header) h-auto border-r-0" data-app-sidebar="left" {...props}>
       <SidebarContent>
         <PluginSidebarSections />
         <PluginSidebarGroup />

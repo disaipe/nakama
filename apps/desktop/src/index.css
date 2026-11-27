@@ -121,6 +121,20 @@
     }
 }
 
+/*
+ * «Размер шрифта бокового меню»: внутри левой панели шаг отступов и размеры текста Tailwind
+ * умножаются на --sidebar-scale — текст, высота строк, отступы и значки (size-4) меняются вместе,
+ * в ядре и в секциях плагинов (их утилиты читают те же переменные). Ширину панели задаёт
+ * --sidebar-width, она не меняется.
+ */
+[data-app-sidebar="left"] {
+  --spacing: calc(0.25rem * var(--sidebar-scale));
+  --text-xs: calc(0.75rem * var(--sidebar-scale));
+  --text-sm: calc(0.875rem * var(--sidebar-scale));
+  --text-base: calc(1rem * var(--sidebar-scale));
+  --text-lg: calc(1.125rem * var(--sidebar-scale));
+}
+
 /* Пока тянут ручку панели (ResizeHandle): ширина без анимации, курсор не мигает, текст не выделяется. */
 html[data-resizing] * {
   transition: none !important;
