@@ -210,9 +210,12 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
     }
     const fresh: Tab = { id: newId(), page: spec.page, resource, title: spec.title, tooltip: spec.tooltip, pinned: false, preview: false }
     const active = set.tabs.find((t) => t.id === set.active && pageExists(t.page))
-    // Заменить на месте: временную вкладку (VS Code) или текущую вкладку того же вида (Obsidian).
+    // Заменить на месте: временную вкладку, текущую вкладку той же страницы или (`replace`) вкладку этой страницы.
     let replace: Tab | undefined
-    if (resource !== null && how !== "new") {
+    if (resource !== null && how === "replace") {
+      const own = (t: Tab) => t.page === spec.page && !t.pinned
+      replace = active && own(active) ? active : [...set.tabs].reverse().find(own)
+    } else if (resource !== null && how !== "new") {
       if (style === "preview" && how === "browse") {
         replace = set.tabs.find((t) => t.preview && !t.pinned)
         fresh.preview = true
