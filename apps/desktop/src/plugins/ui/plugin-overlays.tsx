@@ -37,6 +37,15 @@ function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] })
     if ("type" in item) return <DropdownMenuSeparator key={i} />
     if ("items" in item) {
       const disabled = item.disabled ?? item.items.every((x) => "type" in x || x.disabled)
+      // Подменю, в котором нечего выбрать, — недоступный пункт без «>»: стрелка обещает варианты.
+      if (disabled) {
+        return (
+          <DropdownMenuItem key={i} disabled className="data-disabled:pointer-events-auto" data-testid="plugin-context-submenu" data-empty="">
+            {item.icon && <item.icon />}
+            <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
+          </DropdownMenuItem>
+        )
+      }
       return (
         <DropdownMenuSub key={i}>
           <DropdownMenuSubTrigger
@@ -47,7 +56,10 @@ function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] })
             {item.icon && <item.icon />}
             <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="w-max max-w-[calc(100vw-1rem)] min-w-48" data-testid="plugin-context-submenu-content">
+          <DropdownMenuSubContent
+            className="max-h-(--radix-dropdown-menu-content-available-height) w-max max-w-[calc(100vw-1rem)] min-w-48 overflow-y-auto"
+            data-testid="plugin-context-submenu-content"
+          >
             <MenuItems pluginId={pluginId} items={item.items} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
