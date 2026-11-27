@@ -8,5 +8,6 @@
 | [plugins/testing.md](plugins/testing.md) | Модульные тесты и e2e в окне приложения |
 | [plugins/checklist.md](plugins/checklist.md) | Чек-лист готовности плагина |
 | [sync-server.md](sync-server.md) | Сервер синхронизации `nakama-server`: настройки, сборка образа, развёртывание на myhost (`sync.example.com`), обслуживание |
+| [known-bugs.md](known-bugs.md) | Известные, ещё не исправленные ошибки: симптом, воспроизведение, причина, варианты исправления |
 
 Общие правила для агентов — в [`AGENTS.md`](../AGENTS.md). Полные типы API с комментариями — `packages/plugin-api/src/index.ts`; это главный источник истины, документы его поясняют.
