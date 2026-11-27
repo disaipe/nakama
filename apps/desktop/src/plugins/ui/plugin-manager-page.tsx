@@ -15,7 +15,9 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { persistedStore } from "@/lib/persisted"
 import {
   disable,
   enable,
@@ -34,6 +36,11 @@ import {
 } from "../host"
 import { useStore } from "@/lib/use-store"
 
+/** Фильтр «Только включённые» запоминается между запусками. */
+const enabledOnly = persistedStore<boolean>("nakama.plugins-enabled-only", false, (v): v is boolean => typeof v === "boolean")
+
+const isOn = (p: PluginEntry) => p.enabled && p.status !== "invalid"
+
 const statusVariant: Record<PluginStatus, "default" | "secondary" | "destructive" | "outline"> = {
   active: "default",
   loading: "secondary",
@@ -51,6 +58,8 @@ export function PluginManagerPage() {
   const fields = useStore(settingsFields)
   const [pendingTrust, setPendingTrust] = useState<PluginEntry | null>(null)
   const [scanning, setScanning] = useState(false)
+  const onlyEnabled = useStore(enabledOnly)
+  const shown = onlyEnabled ? list.filter(isOn) : list
 
   const toggle = (p: PluginEntry, on: boolean) => {
     if (!on) return void disable(p.id)
@@ -69,22 +78,30 @@ export function PluginManagerPage() {
             </p>
           )}
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={scanning || host.kind !== "ready"}
-          onClick={async () => {
-            setScanning(true)
-            try {
-              await refresh()
-            } finally {
-              setScanning(false)
-            }
-          }}
-        >
-          <RefreshCwIcon />
-          {t("plugins.rescan")}
-        </Button>
+        <div className="flex shrink-0 items-center gap-4">
+          <div className="flex items-center gap-2">
+            <Switch id="plugins-enabled-only" checked={onlyEnabled} onCheckedChange={(on) => enabledOnly.set(on)} data-testid="plugins-enabled-only" />
+            <Label htmlFor="plugins-enabled-only" className="text-sm font-normal">
+              {t("plugins.enabledOnly")}
+            </Label>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={scanning || host.kind !== "ready"}
+            onClick={async () => {
+              setScanning(true)
+              try {
+                await refresh()
+              } finally {
+                setScanning(false)
+              }
+            }}
+          >
+            <RefreshCwIcon />
+            {t("plugins.rescan")}
+          </Button>
+        </div>
       </div>
 
       {(host.kind === "not-in-app" || host.kind === "failed") && (
@@ -101,8 +118,13 @@ export function PluginManagerPage() {
       {host.kind === "ready" && list.length === 0 && (
         <p className="text-sm text-muted-foreground">{t("plugins.empty")}</p>
       )}
+      {host.kind === "ready" && list.length > 0 && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="plugins-none-enabled">
+          {t("plugins.noneEnabled")}
+        </p>
+      )}
 
-      {list.map((p) => {
+      {shown.map((p) => {
         const hasSettings =
           p.status === "active" && (panels.some((s) => s.pluginId === p.id) || fields.some((f) => f.pluginId === p.id))
         return (

@@ -28,6 +28,8 @@
     "title": "Plugins",
     "folder": "Folder:",
     "rescan": "Rescan",
+    "enabledOnly": "Enabled only",
+    "noneEnabled": "No plugins are enabled.",
     "empty": "No plugins found. Put a plugin folder with manifest.json and main.js into the folder above.",
     "notInApp": "Plugins work only inside the app window. This page is open in a regular browser, where the app core (Rust) is not available. Run: npm run tauri dev",
     "hostFailed": "Plugin system failed to start: {{error}}",
