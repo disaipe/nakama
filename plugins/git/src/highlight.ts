@@ -55,7 +55,7 @@ export function languageFor(path: string): LanguageSupport | null {
   return LanguageDescription.matchFilename(languages, name)?.support ?? null
 }
 
-/** Классы токенов; цвета — в style.css (`--git-tok-*`). */
+/** Классы токенов; цвета — токены темы `--syntax-*` (style.css). */
 export const highlighter = tagHighlighter([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], class: "git-tok-keyword" },
   { tag: [t.string, t.special(t.string), t.regexp], class: "git-tok-string" },

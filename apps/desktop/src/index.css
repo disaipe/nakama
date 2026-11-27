@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+/* Значения токенов (цвета, шрифт, скругление) — тема оформления, см. комментарий в файле. */
+@import "./themes/default.css";
 /* Классы prose: описание плагина (README.md). */
 @plugin "@tailwindcss/typography";
 /* Компоненты @nakama/plugin-api/ui (ResizeHandle, FindBar) рисует и само приложение: Tailwind
@@ -11,8 +13,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-heading: var(--font-ui);
+    --font-sans: var(--font-ui);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -44,6 +46,43 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
+    /* Токены тем (src/themes/default.css): состояния, слои, подсветка кода, diff, палитра. */
+    --color-warning: var(--warning);
+    --color-success: var(--success);
+    --color-info: var(--info);
+    --color-favorite: var(--favorite);
+    --color-overlay: var(--overlay);
+    --color-selection: var(--selection);
+    --color-highlight: var(--highlight);
+    --color-highlight-current: var(--highlight-current);
+    --color-syntax-keyword: var(--syntax-keyword);
+    --color-syntax-string: var(--syntax-string);
+    --color-syntax-number: var(--syntax-number);
+    --color-syntax-type: var(--syntax-type);
+    --color-syntax-function: var(--syntax-function);
+    --color-syntax-link: var(--syntax-link);
+    --color-syntax-comment: var(--syntax-comment);
+    --color-syntax-inserted: var(--syntax-inserted);
+    --color-syntax-deleted: var(--syntax-deleted);
+    --color-diff-added: var(--diff-added);
+    --color-diff-modified: var(--diff-modified);
+    --color-diff-deleted: var(--diff-deleted);
+    --color-diff-renamed: var(--diff-renamed);
+    --color-diff-conflict: var(--diff-conflict);
+    --color-diff-added-bg: var(--diff-added-bg);
+    --color-diff-added-mark: var(--diff-added-mark);
+    --color-diff-deleted-bg: var(--diff-deleted-bg);
+    --color-diff-deleted-mark: var(--diff-deleted-mark);
+    --color-diff-incoming-bg: var(--diff-incoming-bg);
+    --color-diff-incoming-mark: var(--diff-incoming-mark);
+    --color-palette-1: var(--palette-1);
+    --color-palette-2: var(--palette-2);
+    --color-palette-3: var(--palette-3);
+    --color-palette-4: var(--palette-4);
+    --color-palette-5: var(--palette-5);
+    --color-palette-6: var(--palette-6);
+    --color-palette-7: var(--palette-7);
+    --color-palette-8: var(--palette-8);
     --radius-sm: calc(var(--radius) * 0.6);
     --radius-md: calc(var(--radius) * 0.8);
     --radius-lg: var(--radius);
@@ -56,73 +95,10 @@
 :root {
     /* Высота шапки приложения (вкладки, кнопки панелей): страницы плагинов считают от неё высоту колонок. */
     --app-header: 2.5rem;
-    --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0 0);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    /* Нейтральный, как --primary: синий из шаблона shadcn выбивается из монохромной темы. */
-    --sidebar-primary: oklch(0.922 0 0);
-    --sidebar-primary-foreground: oklch(0.205 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    /* Размеры шрифта из настроек приложения (src/lib/app-settings.ts ставит их на <html>);
+       здесь — значения по умолчанию. */
+    --content-font-size: 14px;
+    --sidebar-scale: 1;
 }
 
 @layer base {

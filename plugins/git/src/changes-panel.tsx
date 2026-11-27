@@ -339,7 +339,7 @@ export function createChangesPanel(
           {stashing && <StashForm root={root} onDone={() => setStashing(false)} />}
           {tree.status && <CommitBox tree={tree} staged={groups.staged.length} />}
           {tree.status?.truncated && (
-            <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">{tr("changes.truncated")}</div>
+            <div className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">{tr("changes.truncated")}</div>
           )}
           {!tree.status && !tree.error && <p className="text-sm text-muted-foreground">{tr("loading")}</p>}
           {tree.status && files.length === 0 && (

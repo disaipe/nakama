@@ -71,7 +71,7 @@ export function createMergeDialog(ctx: PluginContext, seq: Sequence) {
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-overlay/40 p-4"
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) seq.closeMerge()
         }}

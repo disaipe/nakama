@@ -22,22 +22,22 @@ const highlight = HighlightStyle.define([
   { tag: t.strong, fontWeight: "700" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through" },
-  { tag: t.link, color: "var(--ml-link)", textDecoration: "underline" },
+  { tag: t.link, color: "var(--syntax-link)", textDecoration: "underline" },
   { tag: t.url, color: "var(--muted-foreground)" },
   { tag: t.monospace, fontFamily: mono, fontSize: "0.92em" },
   { tag: t.quote, color: "var(--muted-foreground)" },
   // Служебные символы разметки: #, *, >, ```, [ ]( )
   { tag: [t.processingInstruction, t.contentSeparator, t.labelName], color: "var(--muted-foreground)" },
   // Код внутри блоков
-  { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "var(--ml-keyword)" },
-  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--ml-string)" },
-  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--ml-number)" },
-  { tag: [t.comment, t.meta], color: "var(--muted-foreground)", fontStyle: "italic" },
-  { tag: [t.typeName, t.className, t.tagName], color: "var(--ml-type)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.attributeName], color: "var(--ml-function)" },
-  { tag: [t.special(t.variableName), t.standard(t.variableName)], color: "var(--ml-function)" },
-  { tag: t.inserted, color: "var(--ml-string)" },
-  { tag: t.deleted, color: "var(--ml-deleted)" },
+  { tag: [t.keyword, t.modifier, t.operatorKeyword], color: "var(--syntax-keyword)" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--syntax-string)" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--syntax-number)" },
+  { tag: [t.comment, t.meta], color: "var(--syntax-comment)", fontStyle: "italic" },
+  { tag: [t.typeName, t.className, t.tagName], color: "var(--syntax-type)" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.attributeName], color: "var(--syntax-function)" },
+  { tag: [t.special(t.variableName), t.standard(t.variableName)], color: "var(--syntax-function)" },
+  { tag: t.inserted, color: "var(--syntax-inserted)" },
+  { tag: t.deleted, color: "var(--syntax-deleted)" },
 ])
 
 const theme = EditorView.theme({
@@ -53,14 +53,14 @@ const theme = EditorView.theme({
   ".cm-line": { padding: "0 0 0 2px" },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-    backgroundColor: "var(--ml-selection) !important",
+    backgroundColor: "var(--selection) !important",
   },
   // Слой выделения CodeMirror лежит под текстом, и непрозрачный фон строк (блок кода, inline-код,
   // выноски в живом режиме) его закрывает — выделение там не видно. Цвет выделения полупрозрачный,
   // поэтому слой можно класть поверх текста; щелчки проходят сквозь него.
   // z-index слоя CodeMirror ставит в style самого элемента (−1 − номер слоя) — нужен !important.
   ".cm-selectionLayer": { zIndex: "1 !important", pointerEvents: "none" },
-  ".cm-selectionMatch": { backgroundColor: "var(--ml-match)" },
+  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklch, var(--highlight) 35%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--background)", color: "var(--foreground)", borderColor: "var(--border)" },
   ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
   ".cm-search": { fontSize: "13px", padding: "6px 4px" },
@@ -71,13 +71,13 @@ const theme = EditorView.theme({
     color: "inherit",
     padding: "2px 8px",
   },
-  ".cm-searchMatch": { backgroundColor: "var(--ml-match)" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklch, var(--highlight) 35%, transparent)" },
   // Меню «/» и подсказки ссылок (editing.ts) — как меню приложения (popover, accent).
   ".cm-tooltip": { border: "1px solid var(--border)", backgroundColor: "var(--popover)", color: "var(--popover-foreground)" },
   ".cm-tooltip.cm-tooltip-autocomplete": {
     borderRadius: "8px",
     padding: "4px",
-    boxShadow: "0 8px 24px -8px rgb(0 0 0 / 0.25)",
+    boxShadow: "0 8px 24px -8px color-mix(in oklch, var(--overlay) 25%, transparent)",
     fontFamily: "var(--font-sans, inherit)",
     fontSize: "13px",
   },
@@ -108,7 +108,7 @@ const theme = EditorView.theme({
     fontSize: "11px",
     fontWeight: "600",
   },
-  ".cm-searchMatch-selected": { backgroundColor: "var(--ml-selection)" },
+  ".cm-searchMatch-selected": { backgroundColor: "var(--selection)" },
 })
 
 /** Латинская буква или цифра физической клавиши: `KeyZ` → `z`. */

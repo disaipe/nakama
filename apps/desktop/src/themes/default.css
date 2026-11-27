@@ -1,0 +1,206 @@
+/*
+ * Тема оформления по умолчанию: значения всех цветовых токенов приложения и плагинов.
+ *
+ * Как устроены темы (docs/plugins/design.md, «Цвета и темы»):
+ * - светлая/тёмная — класс `dark` на <html> (src/lib/theme.ts); на нём держатся варианты `dark:`
+ *   компонентов shadcn и `color-scheme`;
+ * - тема — набор значений этих же токенов. Тема по умолчанию — `:root` и `.dark` ниже; другая тема
+ *   переопределяет токены под атрибутом `data-theme` на <html>, отдельно для светлого и тёмного вида:
+ *   `:root[data-theme="<id>"] { … }` и `:root[data-theme="<id>"].dark { … }` (специфичность выше `.dark`);
+ * - компоненты ядра и плагинов цвета не задают — только токены (утилиты `bg-warning`,
+ *   `text-syntax-keyword`, `bg-overlay/40` или `var(--diff-added)` в CSS). Прямые цвета ловит
+ *   `npm run lint` (scripts/check-theme-colors.js).
+ */
+
+:root {
+  /* Шрифт интерфейса (утилита font-sans). */
+  --font-ui: 'Geist Variable', sans-serif;
+  --radius: 0.625rem;
+
+  /* Основа shadcn. */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+
+  /* Состояния: предупреждение (плашки, «ждёт ответа»), успех («в сети», новое), сведения. */
+  --warning: oklch(0.666 0.179 58.318);
+  --success: oklch(0.62 0.15 155);
+  --info: oklch(0.55 0.15 255);
+  /* Избранное (звёздочка, отмеченная ветка). */
+  --favorite: oklch(0.62 0.16 65);
+
+  /* Слои: затемнение под окнами (`bg-overlay/40`) и цвет теней; выделение текста; совпадения поиска. */
+  --overlay: oklch(0 0 0);
+  --selection: oklch(0.6 0.12 255 / 0.25);
+  --highlight: oklch(0.83 0.16 85);
+  --highlight-current: oklch(0.75 0.18 55);
+
+  /* Подсветка кода. */
+  --syntax-keyword: oklch(0.5 0.2 300);
+  --syntax-string: oklch(0.5 0.13 150);
+  --syntax-number: oklch(0.55 0.15 50);
+  --syntax-type: oklch(0.5 0.12 200);
+  --syntax-function: oklch(0.5 0.15 260);
+  --syntax-link: oklch(0.5 0.17 255);
+  --syntax-comment: var(--muted-foreground);
+  --syntax-inserted: var(--syntax-string);
+  --syntax-deleted: oklch(0.55 0.19 25);
+
+  /* Изменения: состояние файла, полосы и фон строк diff, слияние (incoming — версия «оттуда»). */
+  --diff-added: oklch(0.52 0.14 150);
+  --diff-modified: oklch(0.58 0.14 70);
+  --diff-deleted: oklch(0.55 0.2 25);
+  --diff-renamed: oklch(0.52 0.15 255);
+  --diff-conflict: oklch(0.55 0.22 15);
+  --diff-added-bg: oklch(0.6 0.15 150 / 0.14);
+  --diff-added-mark: oklch(0.6 0.15 150 / 0.32);
+  --diff-deleted-bg: oklch(0.6 0.19 25 / 0.13);
+  --diff-deleted-mark: oklch(0.6 0.19 25 / 0.3);
+  --diff-incoming-bg: oklch(0.6 0.15 255 / 0.12);
+  --diff-incoming-mark: oklch(0.6 0.15 255 / 0.3);
+
+  /* Категории без смысла цвета (дорожки графа, метки): различимые оттенки по кругу. */
+  --palette-1: oklch(0.55 0.17 255);
+  --palette-2: oklch(0.58 0.17 30);
+  --palette-3: oklch(0.55 0.15 150);
+  --palette-4: oklch(0.55 0.2 310);
+  --palette-5: oklch(0.62 0.15 70);
+  --palette-6: oklch(0.55 0.12 200);
+  --palette-7: oklch(0.55 0.2 0);
+  --palette-8: oklch(0.5 0.1 100);
+
+  /* Палитра ANSI терминала (фон и текст терминала — --background и --foreground). */
+  --ansi-black: #1f2328;
+  --ansi-red: #c4321f;
+  --ansi-green: #2a7a2f;
+  --ansi-yellow: #8a6200;
+  --ansi-blue: #1f5fbf;
+  --ansi-magenta: #8a3fa8;
+  --ansi-cyan: #157a86;
+  --ansi-white: #6e7781;
+  --ansi-bright-black: #57606a;
+  --ansi-bright-red: #e0402b;
+  --ansi-bright-green: #389c3e;
+  --ansi-bright-yellow: #a87800;
+  --ansi-bright-blue: #3a78d8;
+  --ansi-bright-magenta: #a653c6;
+  --ansi-bright-cyan: #1d96a3;
+  --ansi-bright-white: #8c959f;
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  /* Нейтральный, как --primary: синий из шаблона shadcn выбивается из монохромной темы. */
+  --sidebar-primary: oklch(0.922 0 0);
+  --sidebar-primary-foreground: oklch(0.205 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+
+  --warning: oklch(0.828 0.189 84.429);
+  --success: oklch(0.72 0.15 155);
+  --info: oklch(0.72 0.13 255);
+  --favorite: oklch(0.82 0.15 80);
+
+  --selection: oklch(0.65 0.12 255 / 0.35);
+  --highlight: oklch(0.75 0.15 85);
+
+  --syntax-keyword: oklch(0.75 0.15 300);
+  --syntax-string: oklch(0.78 0.13 150);
+  --syntax-number: oklch(0.8 0.13 60);
+  --syntax-type: oklch(0.78 0.1 200);
+  --syntax-function: oklch(0.78 0.12 260);
+  --syntax-link: oklch(0.75 0.13 255);
+  --syntax-deleted: oklch(0.72 0.16 25);
+
+  --diff-added: oklch(0.75 0.15 150);
+  --diff-modified: oklch(0.8 0.14 80);
+  --diff-deleted: oklch(0.72 0.17 25);
+  --diff-renamed: oklch(0.74 0.12 255);
+  --diff-conflict: oklch(0.72 0.19 15);
+  --diff-added-bg: oklch(0.65 0.15 150 / 0.16);
+  --diff-added-mark: oklch(0.65 0.15 150 / 0.36);
+  --diff-deleted-bg: oklch(0.65 0.17 25 / 0.16);
+  --diff-deleted-mark: oklch(0.65 0.17 25 / 0.36);
+  --diff-incoming-bg: oklch(0.7 0.14 255 / 0.16);
+  --diff-incoming-mark: oklch(0.7 0.14 255 / 0.36);
+
+  --palette-1: oklch(0.72 0.14 255);
+  --palette-2: oklch(0.74 0.15 30);
+  --palette-3: oklch(0.74 0.15 150);
+  --palette-4: oklch(0.72 0.16 310);
+  --palette-5: oklch(0.8 0.14 80);
+  --palette-6: oklch(0.75 0.11 200);
+  --palette-7: oklch(0.72 0.17 0);
+  --palette-8: oklch(0.75 0.1 100);
+
+  --ansi-black: #3b3b3b;
+  --ansi-red: #e5534b;
+  --ansi-green: #57ab5a;
+  --ansi-yellow: #c69026;
+  --ansi-blue: #539bf5;
+  --ansi-magenta: #b083f0;
+  --ansi-cyan: #39c5cf;
+  --ansi-white: #c5c5c5;
+  --ansi-bright-black: #767676;
+  --ansi-bright-red: #ff7b72;
+  --ansi-bright-green: #7ee787;
+  --ansi-bright-yellow: #e3b341;
+  --ansi-bright-blue: #79c0ff;
+  --ansi-bright-magenta: #d2a8ff;
+  --ansi-bright-cyan: #56d4dd;
+  --ansi-bright-white: #ffffff;
+}

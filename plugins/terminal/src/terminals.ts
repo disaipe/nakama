@@ -103,7 +103,7 @@ const ANSI = [
 ] as const
 
 let probe: CanvasRenderingContext2D | null = null
-/** Любой цвет CSS (oklch токенов приложения) → `rgb()`, который понимает xterm. */
+/** Любой цвет CSS (oklch токенов темы) → запись rgb/rgba, которую понимает xterm. */
 function toRgb(color: string, fallback: string): string {
   probe ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true })
   if (!probe || !color) return fallback
@@ -111,24 +111,25 @@ function toRgb(color: string, fallback: string): string {
   probe.fillStyle = fallback
   probe.fillStyle = color
   probe.fillRect(0, 0, 1, 1)
-  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data
-  return `rgb(${r}, ${g}, ${b})`
+  const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
+  // theme-colors: data — не цвет, а перевод значения токена в формат xterm.
+  return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`
 }
 
-/** Цвета из темы приложения и палитры плагина (`--term-*` в style.css, светлая и тёмная). */
+/** Цвета из токенов темы приложения: фон, текст, выделение и палитра ANSI (`--ansi-*`). */
 export function themeOf(): ITheme {
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim()
   const theme: ITheme = {
-    background: toRgb(v("--background"), "#ffffff"),
-    foreground: toRgb(v("--foreground"), "#000000"),
-    cursor: toRgb(v("--foreground"), "#000000"),
-    cursorAccent: toRgb(v("--background"), "#ffffff"),
-    selectionBackground: v("--term-selection") || "rgba(128,128,128,0.35)",
+    background: toRgb(v("--background"), "white"),
+    foreground: toRgb(v("--foreground"), "black"),
+    cursor: toRgb(v("--foreground"), "black"),
+    cursorAccent: toRgb(v("--background"), "white"),
+    selectionBackground: toRgb(v("--selection"), "gray"),
   }
   for (const name of ANSI) {
-    const c = v(`--term-${name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}`)
-    if (c) theme[name] = c
+    const c = v(`--ansi-${name.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())}`)
+    if (c) theme[name] = toRgb(c, "gray")
   }
   return theme
 }
@@ -205,7 +206,7 @@ export class Terminals {
       const theme = themeOf()
       for (const e of this.entries.values()) e.term.options.theme = theme
     })
-    this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+    this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] })
   }
 
   subscribe = (fn: () => void) => {

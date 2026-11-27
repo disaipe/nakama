@@ -74,7 +74,7 @@ export function createCommitBox(ctx: PluginContext, ops: Ops) {
         />
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className={cn("text-xs tabular-nums", subject.length > SUBJECT_LIMIT ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")}
+            className={cn("text-xs tabular-nums", subject.length > SUBJECT_LIMIT ? "text-warning" : "text-muted-foreground")}
             title={t("commitBox.subjectHint", { n: SUBJECT_LIMIT })}
             data-git-subject-length={subject.length}
           >

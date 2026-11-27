@@ -59,7 +59,7 @@ const theme = EditorView.theme({
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection": {
     backgroundColor: "color-mix(in oklch, var(--primary) 25%, transparent) !important",
   },
-  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklch, oklch(0.83 0.16 85) 35%, transparent)" },
+  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklch, var(--highlight) 35%, transparent)" },
   ".cm-panels": { backgroundColor: "var(--background)", color: "var(--foreground)", borderColor: "var(--border)" },
   ".cm-panels-top": { borderBottom: "1px solid var(--border)" },
   ".cm-search": { fontSize: "13px", padding: "6px 4px", fontFamily: "var(--font-sans, inherit)" },
@@ -70,8 +70,8 @@ const theme = EditorView.theme({
     color: "inherit",
     padding: "2px 8px",
   },
-  ".cm-searchMatch": { backgroundColor: "color-mix(in oklch, oklch(0.83 0.16 85) 45%, transparent)" },
-  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklch, oklch(0.75 0.18 55) 75%, transparent)" },
+  ".cm-searchMatch": { backgroundColor: "color-mix(in oklch, var(--highlight) 45%, transparent)" },
+  ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklch, var(--highlight-current) 75%, transparent)" },
 })
 
 /** Латинская буква или цифра физической клавиши: `KeyZ` → `z`. */

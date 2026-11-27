@@ -4,7 +4,7 @@ import type { GraphRow } from "./graph.ts"
 const LANE = 14
 
 const laneX = (k: number) => k * LANE + LANE / 2 + 2
-const laneColor = (c: number) => `var(--git-lane-${c % 8})`
+const laneColor = (c: number) => `var(--palette-${(c % 8) + 1})`
 /** Отрезок между дорожками: прямой или плавный изгиб с вертикальными концами. */
 const segment = (x1: number, y1: number, x2: number, y2: number) =>
   x1 === x2 ? `M${x1} ${y1}V${y2}` : `M${x1} ${y1}C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`

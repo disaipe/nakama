@@ -227,7 +227,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
           "ml-auto size-3.5 shrink-0",
           s.state === "syncing" && "animate-spin opacity-60",
           (s.state === "idle" || s.state === "offline" || s.state === "paused") && !conflict && "opacity-60",
-          conflict && "text-amber-500 dark:text-amber-400",
+          conflict && "text-warning",
           (s.state === "error" || s.state === "locked") && "text-destructive",
         )}
         aria-label={label}
@@ -276,7 +276,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
           <span className="truncate">{displayName(node.name)}</span>
           {library.sync.conflictOf({ root, path: node.path }) && (
             <TriangleAlertIcon
-              className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400"
+              className="size-3.5 shrink-0 text-warning"
               aria-label={ctx.i18n.t("sync.conflict.short")}
               data-ml-sync-conflict={node.path}
             >
@@ -398,7 +398,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
           onClick={() => setOpen(!open)}
         >
           <ChevronRightIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", open && "rotate-90")} />
-          <StarIcon className="size-4 shrink-0 fill-current text-amber-500 dark:text-amber-400" />
+          <StarIcon className="size-4 shrink-0 fill-current text-favorite" />
           <span className="min-w-0 flex-1 truncate">{tr("favorites")}</span>
           <span className="text-xs text-sidebar-foreground/60 tabular-nums">{list.length}</span>
         </button>

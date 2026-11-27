@@ -9,7 +9,7 @@
 | Путь | Что там |
 |---|---|
 | `apps/desktop/` | приложение: фронтенд (`src/`, `index.html`, `vite.config.ts`, `components.json`) и Rust (`src-tauri/`) |
-| `apps/desktop/src/` | ядро интерфейса: `App.tsx`, левая/правая панели, i18n (`src/i18n/locales/{en,ru}.json`), тема (`src/lib/theme.ts`) |
+| `apps/desktop/src/` | ядро интерфейса: `App.tsx`, левая/правая панели, i18n (`src/i18n/locales/{en,ru}.json`), тема (`src/lib/theme.ts`, значения токенов — `src/themes/default.css`) |
 | `apps/desktop/src/plugins/host.ts` | ядро плагинов: поиск, включение, `ctx`, отмена регистраций, изоляция ошибок |
 | `apps/desktop/src/plugins/ui/` | менеджер плагинов, описание плагина (README), диалог «Настройки», меню и подтверждения |
 | `apps/desktop/src/components/ui/` | компоненты shadcn приложения (добавлять из `apps/desktop`: `npx shadcn@latest add <name>`) |

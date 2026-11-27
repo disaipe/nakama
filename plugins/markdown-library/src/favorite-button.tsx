@@ -22,7 +22,7 @@ export function createFavoriteButton(ctx: PluginContext, library: Library) {
         aria-label={label}
         aria-pressed={on}
         data-ml-favorite-button
-        className={cn(on && "text-amber-500 dark:text-amber-400")}
+        className={cn(on && "text-favorite")}
         onClick={() => library.toggleFavorite(node)}
       >
         <StarIcon className={cn(on && "fill-current")} />

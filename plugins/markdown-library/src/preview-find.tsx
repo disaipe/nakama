@@ -83,7 +83,7 @@ export function createPreviewFind(ctx: PluginContext) {
               {marks.map((m, i) => (
                 <div
                   key={i}
-                  className={cn("absolute rounded-sm", m.current ? "bg-[oklch(0.75_0.17_60/0.55)] outline-2 outline-[oklch(0.75_0.17_60)]" : "bg-(--ml-match)")}
+                  className={cn("absolute rounded-sm", m.current ? "bg-highlight-current/55 outline-2 outline-highlight-current" : "bg-highlight/35")}
                   style={{ left: m.left, top: m.top, width: m.width, height: m.height }}
                 />
               ))}

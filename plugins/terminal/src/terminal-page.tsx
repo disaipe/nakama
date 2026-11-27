@@ -60,7 +60,7 @@ export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
     return (
       <div data-testid="term-page" data-state={state} data-session={id} className="flex h-[calc(100svh-var(--app-header)-2rem)] min-h-0 flex-col gap-2">
         {(state === "exited" || state === "lost") && (
-          <div data-testid="term-banner" className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+          <div data-testid="term-banner" className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
             <span className="min-w-0 flex-1">
               {state === "lost"
                 ? t("banner.lost")

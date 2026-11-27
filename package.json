@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "tauri": "npm run tauri -w apps/desktop --",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "eslint . --max-warnings=0 && node scripts/check-theme-colors.js",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "prepare": "husky",
     "build:app": "node scripts/build-app.js --no-bundle --cargo-profile release-local",

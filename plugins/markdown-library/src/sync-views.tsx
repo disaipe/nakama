@@ -29,7 +29,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
     const note = fileKind(file.path) === "note"
     return (
       <div
-        className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+        className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm"
         data-testid="ml-sync-conflict"
       >
         <div className="min-w-0 flex-1">
@@ -143,7 +143,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
                       <span className="min-w-0 flex-1 truncate">{formatTime(lang, v.time)}</span>
                       {v.head && <span className="rounded-sm bg-primary/10 px-1 text-[10px] font-medium text-primary uppercase">{t("sync.history.current")}</span>}
                       {v.conflict && (
-                        <span className="rounded-sm bg-amber-500/15 px-1 text-[10px] font-medium text-amber-700 uppercase dark:text-amber-400">
+                        <span className="rounded-sm bg-warning/15 px-1 text-[10px] font-medium text-warning uppercase">
                           {t("sync.history.conflict")}
                         </span>
                       )}

@@ -106,7 +106,7 @@ export function createRepoPage(
     const can = controlsFor(operation, conflicts)
     return (
       <div
-        className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm"
         role="status"
         data-testid="git-operation"
         data-operation={operation}
@@ -229,7 +229,7 @@ export function createRepoPage(
         {!exists && <div className={cn(banner, "border-destructive/40 text-destructive")}>{t("page.missing")}</div>}
         {error && <div className={cn(banner, "border-destructive/40 text-destructive")}>{error}</div>}
         {exists && info && !info.head.branch && info.head.oid && (
-          <div className={cn(banner, "flex flex-wrap items-center gap-2 border-amber-500/50 bg-amber-500/10")} data-testid="git-detached">
+          <div className={cn(banner, "flex flex-wrap items-center gap-2 border-warning/50 bg-warning/10")} data-testid="git-detached">
             <span className="min-w-0 flex-1">{t("detachedBanner", { oid: shortOid(info.head.oid) })}</span>
             <Button size="sm" variant="outline" data-git-detached-branch onClick={() => branches.openForm("branch", tree.wt.path, info.head.oid!)}>
               <GitBranchPlusIcon />

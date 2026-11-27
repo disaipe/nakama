@@ -21,8 +21,7 @@
   @source "./";
   ```
 
-- **Цвета — только токены**: `bg-background`, `bg-card`, `bg-muted`, `text-foreground`, `text-muted-foreground`, `border`, `text-destructive`, `bg-primary`… Тёмная тема — класс `dark` на `<html>`, токены переключаются сами; вариант `dark:` — только для исключений (`dark:prose-invert`).
-- Свои цвета (подсветка синтаксиса и т. п.) — CSS-переменные с префиксом плагина в `:root` и `.dark` (`--ml-keyword`), обе темы обязательно.
+- **Цвета — только токены темы**, значения задаёт только тема (`apps/desktop/src/themes/default.css`). Ни палитры Tailwind (`bg-amber-500`), ни `black`/`white`, ни `#fff`/`oklch(…)` в коде и `style.css` плагина: это ловит `npm run lint` (`scripts/check-theme-colors.js`). Подробности — раздел «Цвета и темы» ниже.
 - Свои классы и переменные — с префиксом плагина (`ml-tok-keyword`, `--ml-font`), чтобы не пересечься с приложением и другими плагинами.
 - Без платформенных подстроек (пиксельные поправки под WebKitGTK, user-agent-хаки). Если что-то выглядит иначе — ищем причину, а не подгоняем.
 - **Стили плагина изолированы ядром.** Правила `main.css` действуют только внутри того, что рисует плагин (страница, секции панелей, панель настроек — ядро оборачивает их в `[data-plugin-scope="<id>"]`). Общими остаются правила только с CSS-переменными (`:root`, `.dark`) и `@keyframes`/`@property`/`@font-face`. Поэтому утилита плагина (`hidden`, `flex`) не ломает вёрстку приложения и других плагинов.
@@ -39,12 +38,39 @@
 - Пустое состояние — одна строка `text-sm text-muted-foreground` с подсказкой, что сделать.
 - Плавающие элементы страницы (например, плашка сведений о документе) — справа снизу; справа сверху живут уведомления.
 
+
+## Цвета и темы
+
+Тема оформления — это набор значений токенов. Компоненты ядра и плагинов цвет не выбирают, а называют его смысл. Новая тема меняет только значения, код не меняется.
+
+- **Светлая/тёмная** — класс `dark` на `<html>` (`src/lib/theme.ts`). На нём держатся варианты `dark:` компонентов shadcn и `color-scheme`. В своём коде `dark:` не нужен: токен уже имеет оба значения. Исключение — `dark:prose-invert`.
+- **Тема** — атрибут `data-theme="<id>"` на `<html>`. Значения по умолчанию лежат в `:root` и `.dark` файла `apps/desktop/src/themes/default.css`. Другая тема переопределяет те же токены в `:root[data-theme="<id>"]` (светлый вид) и `:root[data-theme="<id>"].dark` (тёмный); задавать нужно оба вида. Переключателя тем пока нет.
+- Утилиты всех токенов есть и у плагинов (`@nakama/plugin-api/theme.css` генерируется из `@theme inline` в `index.css`). В CSS используется `var(--токен)`. Прозрачность — модификатор (`bg-warning/10`) или `color-mix(in oklch, var(--токен) 35%, transparent)`.
+- Код, который сам рисует цветом (xterm, canvas), читает токены через `getComputedStyle(document.documentElement)` и перечитывает их при смене `class`/`data-theme` на `<html>` (`MutationObserver`). Образец — `themeOf()` в `plugins/terminal/src/terminals.ts`.
+- Цвет, который является данными, а не оформлением (например, цвет проекта, сохранённый в Hermes), помечается комментарием `theme-colors: data`.
+
+| Токены | Для чего |
+|---|---|
+| `background`, `foreground`, `card`, `popover`, `primary`, `secondary`, `muted`, `accent`, `destructive`, `border`, `input`, `ring`, `sidebar-*`, `chart-1…5` | основа shadcn |
+| `warning`, `success`, `info`, `destructive` | состояния: плашка «нужно решение», «ждёт ответа», «в сети», сведения, ошибка |
+| `favorite` | избранное (звёздочка, отмеченная ветка) |
+| `overlay` | затемнение под окнами (`bg-overlay/40`), цвет теней |
+| `selection`, `highlight`, `highlight-current` | выделение текста; совпадения поиска и текущее совпадение |
+| `syntax-keyword/string/number/type/function/link/comment/inserted/deleted` | подсветка кода (редакторы, просмотр, diff) |
+| `diff-added/modified/deleted/renamed/conflict` | состояние файла, полосы изменений |
+| `diff-added-bg/-mark`, `diff-deleted-bg/-mark`, `diff-incoming-bg/-mark` | фон строк и изменённой части в diff и слиянии (incoming — версия «оттуда») |
+| `palette-1…8` | категории без смысла цвета: дорожки графа, метки |
+| `ansi-black…ansi-bright-white` | 16 цветов терминала (только `var()`, без утилит) |
+| `font-ui`, `radius` | шрифт интерфейса (`font-sans`), базовое скругление |
+
+Нужен цвет со смыслом, которого нет в таблице? Добавьте токен в тему (оба вида), в `@theme inline` `index.css` и в эту таблицу, а не переменную со значением в плагине. Свои переменные плагина допустимы только как синоним токена (`--ml-x: var(--syntax-link)`) или для не-цветов (`--ml-font`).
+
 ## Уведомления и состояния
 
 | Что | Чем |
 |---|---|
 | Итог действия, ошибка операции, «скопировано» | `ctx.ui.toast(text, { kind, description, action })` — справа сверху; `success` для итогов, `error` (8 с) для сбоев |
-| Ситуация, требующая решения пользователя (конфликт версий, файл удалён, ошибка сохранения с «Повторить») | плашка внутри страницы: `rounded-lg border px-3 py-2 text-sm`, `border-destructive/40 text-destructive` или `border-amber-500/50 bg-amber-500/10`, кнопки `size="sm"` |
+| Ситуация, требующая решения пользователя (конфликт версий, файл удалён, ошибка сохранения с «Повторить») | плашка внутри страницы: `rounded-lg border px-3 py-2 text-sm`, `border-destructive/40 text-destructive` или `border-warning/50 bg-warning/10` (значок — `text-warning`), кнопки `size="sm"` |
 | Удаление и необратимое | `await ctx.ui.confirm({ title, description, danger: true })` |
 | Ход сохранения | короткий статус в панели инструментов (`text-xs text-muted-foreground`) |
 

@@ -85,7 +85,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     }
     if (p.kind === "conflict") {
       return (
-        <div className={cn(box, "border-amber-500/50 bg-amber-500/10")} data-testid="ml-conflict">
+        <div className={cn(box, "border-warning/50 bg-warning/10")} data-testid="ml-conflict">
           <div className="flex-1">
             <strong>{t("conflict.title")}</strong> {t("conflict.body")}
           </div>

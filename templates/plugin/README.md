@@ -113,7 +113,7 @@ React-хук `useSetting(ctx, key, fallback)` из `@nakama/plugin-api` возв
 
 **Git.** Плагин работает только с репозиториями, которые пользователь выбрал в диалоге `ctx.git.addRepo()`, и с их worktree. Команды git собирает приложение — плагин передаёт только данные (пути, имена). Ошибки — `GitError` с кодами `denied`, `not_repo`, `not_installed`, `invalid`, `timeout`, `failed` (вывод git — в `stderr`), `io`, `cancelled`, `busy`, `auth`, `no_upstream`, `rejected`, `diverged`, `conflict`, `dirty`, `not_merged`, `exists`.
 
-**Тема.** Светлая/тёмная тема переключается классом `dark` на `<html>`; цвета через токены (`bg-card`, `text-muted-foreground`, ...) подстраиваются сами, для особых случаев есть вариант `dark:`.
+**Тема.** Цвета — только токены темы (`bg-card`, `text-muted-foreground`, `bg-warning/10`, `var(--syntax-keyword)`…): они подстраиваются под светлую/тёмную тему (класс `dark` на `<html>`) и под тему оформления (`data-theme`). Своих значений цветов в плагине нет; список токенов — `docs/plugins/design.md`, «Цвета и темы».
 
 Полные типы с комментариями: `packages/plugin-api/src/index.ts`.
 

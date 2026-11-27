@@ -60,7 +60,7 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
                     >
                       <span className="min-w-0 break-words">
                         {s.before}
-                        <mark className="rounded-sm bg-amber-300/60 px-px text-inherit dark:bg-amber-500/40">{s.hit}</mark>
+                        <mark className="rounded-sm bg-highlight/50 px-px text-inherit">{s.hit}</mark>
                         {s.after}
                       </span>
                     </button>

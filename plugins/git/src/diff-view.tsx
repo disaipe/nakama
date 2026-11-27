@@ -730,7 +730,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
         )}
         {store.error && <div className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">{store.error}</div>}
         {!editing && store.truncated && (
-          <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm" data-testid="git-diff-truncated">
+          <div className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm" data-testid="git-diff-truncated">
             {t("diff.truncated")}
           </div>
         )}

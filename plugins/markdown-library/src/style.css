@@ -8,41 +8,20 @@
 
 @source "./";
 
-/* Цвета подсветки редактора (src/editor.ts) для светлой и тёмной темы. */
-:root {
-  --ml-link: oklch(0.5 0.17 255);
-  --ml-keyword: oklch(0.5 0.2 300);
-  --ml-string: oklch(0.5 0.13 150);
-  --ml-number: oklch(0.55 0.15 50);
-  --ml-type: oklch(0.5 0.12 200);
-  --ml-function: oklch(0.5 0.15 260);
-  --ml-selection: oklch(0.6 0.12 255 / 0.25);
-  --ml-match: oklch(0.8 0.15 90 / 0.35);
-  --ml-deleted: oklch(0.55 0.19 25);
-}
-.dark {
-  --ml-link: oklch(0.75 0.13 255);
-  --ml-keyword: oklch(0.75 0.15 300);
-  --ml-string: oklch(0.78 0.13 150);
-  --ml-number: oklch(0.8 0.13 60);
-  --ml-type: oklch(0.78 0.1 200);
-  --ml-function: oklch(0.78 0.12 260);
-  --ml-selection: oklch(0.65 0.12 255 / 0.35);
-  --ml-match: oklch(0.7 0.14 90 / 0.3);
-  --ml-deleted: oklch(0.72 0.15 25);
-}
+/* Цвета — токены темы приложения (apps/desktop/src/themes/default.css): --syntax-*, --diff-*,
+   состояния. Свои значения цветов плагин не задаёт. */
 
-/* Подсветка кода в просмотре (src/highlight.tsx) — те же цвета, что в редакторе. */
-.ml-tok-keyword { color: var(--ml-keyword); }
-.ml-tok-string { color: var(--ml-string); }
-.ml-tok-number { color: var(--ml-number); }
-.ml-tok-comment { color: var(--muted-foreground); font-style: italic; }
-.ml-tok-type { color: var(--ml-type); }
-.ml-tok-function { color: var(--ml-function); }
-.ml-tok-deleted { color: var(--ml-deleted); }
+/* Подсветка кода в просмотре (src/highlight.tsx) — те же токены, что в редакторе (src/editor.ts). */
+.ml-tok-keyword { color: var(--syntax-keyword); }
+.ml-tok-string { color: var(--syntax-string); }
+.ml-tok-number { color: var(--syntax-number); }
+.ml-tok-comment { color: var(--syntax-comment); font-style: italic; }
+.ml-tok-type { color: var(--syntax-type); }
+.ml-tok-function { color: var(--syntax-function); }
+.ml-tok-deleted { color: var(--syntax-deleted); }
 .ml-tok-strong { font-weight: 700; }
 .ml-tok-em { font-style: italic; }
-.ml-tok-link { color: var(--ml-link); }
+.ml-tok-link { color: var(--syntax-link); }
 
 /* Картинки под строками в редакторе (src/editor-images.ts). */
 /* Слева 2px — как у строк редактора (src/editor.ts): картинка по краю текста. */
@@ -51,32 +30,19 @@
 .ml-cm-image-missing { color: var(--muted-foreground); font-size: 0.875em; }
 
 /* Живой просмотр в редакторе (src/live-preview.ts): разметка вне строки с курсором спрятана. */
-:root {
-  --ml-callout-note: oklch(0.55 0.15 255);
-  --ml-callout-tip: oklch(0.55 0.13 165);
-  --ml-callout-important: oklch(0.55 0.18 300);
-  --ml-callout-warning: oklch(0.65 0.15 70);
-  --ml-callout-caution: oklch(0.55 0.2 25);
-}
-.dark {
-  --ml-callout-note: oklch(0.72 0.13 255);
-  --ml-callout-tip: oklch(0.74 0.12 165);
-  --ml-callout-important: oklch(0.72 0.15 300);
-  --ml-callout-warning: oklch(0.78 0.14 75);
-  --ml-callout-caution: oklch(0.7 0.17 25);
-}
-.ml-live .ml-lp-link { color: var(--ml-link); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+/* Выноски: note — сведения, tip — успех, important — палитра, warning — предупреждение, caution — опасность. */
+.ml-live .ml-lp-link { color: var(--syntax-link); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ml-live .ml-lp-inline-code { font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.9em; background: var(--muted); border-radius: 4px; padding: 0.1em 0.3em; }
 .ml-live .ml-lp-bullet { display: inline-block; width: 1ch; color: var(--muted-foreground); font-weight: 700; text-align: center; }
 .ml-live .ml-lp-checkbox { width: 0.95em; height: 0.95em; margin: 0 0.35em 0 0; vertical-align: -0.1em; accent-color: var(--primary); cursor: pointer; }
 .ml-live .ml-lp-done { color: var(--muted-foreground); text-decoration: line-through; }
 /* Цитата и выноска — полоса слева; строки без `>` выровнены по тексту. */
 .ml-live .cm-line.ml-lp-quote { border-left: 3px solid var(--border); padding-left: 0.9em; color: var(--muted-foreground); }
-.ml-live .cm-line.ml-lp-callout { --c: var(--ml-callout-note); border-left: 3px solid var(--c); padding-left: 0.9em; background: color-mix(in oklch, var(--c), transparent 90%); }
-.ml-live .cm-line.ml-lp-callout-tip { --c: var(--ml-callout-tip); }
-.ml-live .cm-line.ml-lp-callout-important { --c: var(--ml-callout-important); }
-.ml-live .cm-line.ml-lp-callout-warning { --c: var(--ml-callout-warning); }
-.ml-live .cm-line.ml-lp-callout-caution { --c: var(--ml-callout-caution); }
+.ml-live .cm-line.ml-lp-callout { --c: var(--info); border-left: 3px solid var(--c); padding-left: 0.9em; background: color-mix(in oklch, var(--c), transparent 90%); }
+.ml-live .cm-line.ml-lp-callout-tip { --c: var(--success); }
+.ml-live .cm-line.ml-lp-callout-important { --c: var(--palette-4); }
+.ml-live .cm-line.ml-lp-callout-warning { --c: var(--warning); }
+.ml-live .cm-line.ml-lp-callout-caution { --c: var(--destructive); }
 .ml-live .cm-line.ml-lp-callout-title { font-weight: 600; color: var(--c); padding-top: 0.25em; }
 .ml-live .ml-lp-callout-label::before { content: "ℹ"; display: inline-block; width: 1.2em; }
 .ml-live .ml-lp-callout-label-tip::before { content: "✦"; }
@@ -99,27 +65,15 @@
 .ml-live .ml-lp-table [data-ml-cell] { white-space: pre-wrap; outline: none; caret-color: var(--foreground); }
 .ml-live .ml-lp-table [data-ml-cell]:focus { background: var(--background); box-shadow: inset 0 0 0 2px var(--ring); }
 
-/* Слияние конфликта синхронизации (src/sync-views.tsx): слева сервер, справа итог. */
-:root {
-  --ml-merge-remote-bg: oklch(0.6 0.15 255 / 0.12);
-  --ml-merge-remote-mark: oklch(0.6 0.15 255 / 0.3);
-  --ml-merge-local-bg: oklch(0.6 0.15 150 / 0.14);
-  --ml-merge-local-mark: oklch(0.6 0.15 150 / 0.32);
-}
-.dark {
-  --ml-merge-remote-bg: oklch(0.7 0.14 255 / 0.16);
-  --ml-merge-remote-mark: oklch(0.7 0.14 255 / 0.36);
-  --ml-merge-local-bg: oklch(0.65 0.15 150 / 0.16);
-  --ml-merge-local-mark: oklch(0.65 0.15 150 / 0.36);
-}
+/* Слияние конфликта синхронизации (src/sync-views.tsx): слева сервер (--diff-incoming-*), справа итог (--diff-added-*). */
 /* Высота — до низа окна, одна вертикальная прокрутка у обеих колонок (строки переносятся). */
 .ml-merge { height: calc(100svh - var(--app-header) - 14rem); min-height: 12rem; overflow: hidden; }
 .ml-merge .cm-gutters { background: transparent; border-right: 1px solid var(--border); color: var(--muted-foreground); }
 .ml-merge > .cm-mergeView { height: 100%; overflow-y: auto; }
-.ml-merge .cm-merge-a .cm-changedLine { background: var(--ml-merge-remote-bg); }
-.ml-merge .cm-merge-b .cm-changedLine { background: var(--ml-merge-local-bg); }
-.ml-merge .cm-merge-a .cm-changedText { background: var(--ml-merge-remote-mark); border-radius: 2px; }
-.ml-merge .cm-merge-b .cm-changedText { background: var(--ml-merge-local-mark); border-radius: 2px; }
+.ml-merge .cm-merge-a .cm-changedLine { background: var(--diff-incoming-bg); }
+.ml-merge .cm-merge-b .cm-changedLine { background: var(--diff-added-bg); }
+.ml-merge .cm-merge-a .cm-changedText { background: var(--diff-incoming-mark); border-radius: 2px; }
+.ml-merge .cm-merge-b .cm-changedText { background: var(--diff-added-mark); border-radius: 2px; }
 .ml-merge .cm-mergeSpacer { background: color-mix(in oklch, var(--muted), transparent 40%); }
 .ml-merge-revert {
   display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem;

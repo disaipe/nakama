@@ -45,7 +45,7 @@ export function createFileEditor(ctx: PluginContext) {
         )
       case "conflict":
         return (
-          <div className={cn(box, "border-amber-500/50 bg-amber-500/10")} data-testid="git-edit-problem" data-kind={p.kind}>
+          <div className={cn(box, "border-warning/50 bg-warning/10")} data-testid="git-edit-problem" data-kind={p.kind}>
             <span>{t("edit.conflict")}</span>
             <Button size="sm" variant="outline" data-git-edit-take-disk onClick={() => session.takeDisk()}>
               {t("edit.takeDisk")}

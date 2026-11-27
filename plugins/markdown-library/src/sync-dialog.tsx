@@ -31,7 +31,7 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
           )}
         </div>
         {status.error && <p className="text-xs text-destructive">{status.error}</p>}
-        {status.conflicts > 0 && <p className="text-xs text-amber-600 dark:text-amber-400">{t("sync.conflicts", { count: status.conflicts })}</p>}
+        {status.conflicts > 0 && <p className="text-xs text-warning">{t("sync.conflicts", { count: status.conflicts })}</p>}
         {status.skipped.length > 0 && (
           <div className="text-xs text-muted-foreground">
             <p>{t("sync.skipped", { count: status.skipped.length })}</p>

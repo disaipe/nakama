@@ -122,7 +122,7 @@ export function createSidebar(
     return (
       <>
         {info?.operation && (
-          <span className="size-2 shrink-0 rounded-full bg-amber-500" title={tr(`operation.${info.operation}`)} />
+          <span className="size-2 shrink-0 rounded-full bg-warning" title={tr(`operation.${info.operation}`)} />
         )}
         {changes > 0 && (
           <span
