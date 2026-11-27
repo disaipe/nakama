@@ -140,7 +140,7 @@ export function createBranchFilter(ctx: PluginContext, history: History) {
                     return (
                       <label
                         key={r.name}
-                        className="flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-sm hover:bg-muted has-focus-visible:bg-muted"
+                        className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted has-focus-visible:bg-muted"
                         title={r.short}
                       >
                         <input

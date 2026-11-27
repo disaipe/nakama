@@ -173,7 +173,7 @@ export function createChangesPanel(
         role="option"
         aria-selected={selected}
         className={cn(
-          "group/row flex h-7 min-w-0 cursor-default items-center gap-2 rounded-md pr-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "group/row flex h-7 min-w-0 cursor-pointer items-center gap-2 rounded-md pr-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
           selected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
         )}
         style={{ paddingLeft: 8 + depth * 16 }}
@@ -232,7 +232,7 @@ export function createChangesPanel(
                 tabIndex={0}
                 aria-expanded={open}
                 aria-label={tr(open ? "collapse" : "expand")}
-                className="flex h-7 min-w-0 cursor-default items-center gap-1 rounded-md pr-2 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md pr-2 text-sm text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 style={{ paddingLeft: 8 + depth * 16 - 4 }}
                 title={node.path}
                 data-git-dir-toggle

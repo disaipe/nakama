@@ -267,7 +267,7 @@ export function createHistoryPanel(
                   role="option"
                   aria-selected={selected}
                   className={cn(
-                    "absolute right-0 left-0 flex cursor-default items-center gap-3 rounded-md pr-2 text-sm",
+                    "absolute right-0 left-0 flex cursor-pointer items-center gap-3 rounded-md pr-2 text-sm",
                     selected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
                     !layout && "pl-2",
                   )}

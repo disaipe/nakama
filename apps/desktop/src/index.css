@@ -111,6 +111,14 @@
   html {
     @apply font-sans;
     }
+  /*
+   * Курсор-рука у всего, что нажимается (Tailwind 4 оставляет кнопкам обычную стрелку):
+   * кнопки, ссылки, вкладки, пункты меню и списков, переключатели — в ядре и в плагинах.
+   * Слой base: утилиты (`cursor-text`, `cursor-grab`, `cursor-not-allowed`) его перекрывают.
+   */
+  :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], summary, select, a[href], label:has(> input[type="checkbox"], > input[type="radio"])):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+    }
 }
 
 /* Пока тянут ручку панели (ResizeHandle): ширина без анимации, курсор не мигает, текст не выделяется. */
