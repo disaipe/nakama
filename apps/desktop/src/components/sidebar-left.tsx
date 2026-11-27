@@ -6,6 +6,8 @@ import { NavSecondary } from "@/components/nav-secondary"
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar"
 import { ResizeHandle } from "@/components/resize-handle"
 import { leftWidth, PANEL_DEFAULT, PANEL_MIN } from "@/lib/panel-sizes"
@@ -22,6 +24,8 @@ export function SidebarLeft({
   const { t } = useTranslation()
   const page = useStore(currentPage)
   const settingsOpen = useStore(settingsDialog).open
+  // Свёрнутая панель уехала за край, а ручка осталась бы у края окна и меняла ширину вслепую.
+  const collapsed = useSidebar().state === "collapsed"
 
   const navSecondary = [
     {
@@ -44,23 +48,28 @@ export function SidebarLeft({
   return (
     // Панель под верхней полосой (переключатель пространств — в ней, ячейкой шириной с панель).
     <Sidebar className="top-(--app-header) h-auto border-r-0" data-app-sidebar="left" {...props}>
+      {/* Прокручиваются только секции и пункты; «Плагины» и «Настройки» всегда внизу. */}
       <SidebarContent>
         <PluginSidebarSections />
         <PluginSidebarGroup />
-        <NavSecondary items={navSecondary} className="mt-auto" data-testid="nav-secondary" />
       </SidebarContent>
+      <SidebarFooter className="p-0">
+        <NavSecondary items={navSecondary} data-testid="nav-secondary" />
+      </SidebarFooter>
       {/* Вместо SidebarRail («клик по краю — свернуть»): край тянут; свернуть — кнопкой в шапке или Ctrl+B. */}
-      <ResizeHandle
-        edge="right"
-        value={width}
-        min={PANEL_MIN}
-        max={maxWidth}
-        defaultValue={PANEL_DEFAULT}
-        onChange={(v) => leftWidth.set(v)}
-        label={t("panels.resizeLeft")}
-        className="max-md:hidden"
-        data-testid="resize-left"
-      />
+      {!collapsed && (
+        <ResizeHandle
+          edge="right"
+          value={width}
+          min={PANEL_MIN}
+          max={maxWidth}
+          defaultValue={PANEL_DEFAULT}
+          onChange={(v) => leftWidth.set(v)}
+          label={t("panels.resizeLeft")}
+          className="max-md:hidden"
+          data-testid="resize-left"
+        />
+      )}
     </Sidebar>
   )
 }
