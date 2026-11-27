@@ -1,0 +1,103 @@
+import { memo, useMemo, useState, type ReactNode } from "react"
+import { useT, type PluginContext } from "@nakama/plugin-api"
+import { CheckIcon, CopyIcon } from "lucide-react"
+import ReactMarkdown, { type Components } from "react-markdown"
+import remarkGfm from "remark-gfm"
+
+import { copyText } from "./clipboard.ts"
+import { highlight } from "./highlight.ts"
+import { mediaFromHref, renderMediaTags } from "./media.ts"
+import { MediaFile, type MediaHost } from "./media-card.tsx"
+
+function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info: string }) {
+  const t = useT(ctx)
+  const [copied, setCopied] = useState(false)
+  const tokens = useMemo(() => highlight(code, info), [code, info])
+  return (
+    <div className="group/code relative my-2 min-w-0">
+      {info && <div className="absolute top-1 left-2 text-[10px] text-muted-foreground uppercase select-none">{info}</div>}
+      <button
+        type="button"
+        title={t("copyCode")}
+        aria-label={t("copyCode")}
+        className="absolute top-1 right-1 rounded-md p-1 text-muted-foreground opacity-0 group-hover/code:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+        onClick={() => {
+          void navigator.clipboard.writeText(code).then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          })
+        }}
+      >
+        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+      </button>
+      <pre className="max-w-full overflow-x-auto rounded-md border bg-muted/40 px-3 pt-5 pb-2 font-mono text-xs leading-relaxed">
+        <code>{tokens ? tokens.map((tok, i) => (tok.cls ? <span key={i} className={tok.cls}>{tok.text}</span> : tok.text)) : code}</code>
+      </pre>
+    </div>
+  )
+}
+
+/**
+ * Ответ агента в Markdown (GFM: таблицы, списки задач). Ссылки не открываются в окне
+ * приложения (у плагинов нет `openUrl`) — щелчок копирует адрес; картинки показываются ссылкой.
+ */
+export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: PluginContext; text: string; /** Ответ агента: `MEDIA:` в тексте — ссылкой на файл. */ media?: MediaHost }) {
+  const components = useMemo<Components>(
+    () => ({
+      pre: ({ children }) => <>{children}</>,
+      code: ({ className, children }) => {
+        const info = /language-([\w+#.-]+)/.exec(className ?? "")?.[1] ?? ""
+        const code = String(children ?? "")
+        // Блок — с языком или многострочный; иначе — код внутри строки.
+        if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} />
+        return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>
+      },
+      a: ({ href, children }) => {
+        const file = media && mediaFromHref(href)
+        if (file) return <MediaFile ctx={ctx} host={media} path={file} inline />
+        return (
+        <a
+          href={href}
+          title={ctx.i18n.t("copyLink", { url: href ?? "" })}
+          className="text-primary underline underline-offset-2"
+          onClick={(e) => {
+            e.preventDefault()
+            if (href) void copyText(ctx, href, "linkCopied")
+          }}
+        >
+          {children}
+        </a>
+        )
+      },
+      img: ({ src, alt }) => (
+        <a
+          href={typeof src === "string" ? src : undefined}
+          className="text-primary underline underline-offset-2"
+          onClick={(e) => {
+            e.preventDefault()
+            if (typeof src === "string") void copyText(ctx, src, "linkCopied")
+          }}
+        >
+          {alt || (typeof src === "string" ? src : "")}
+        </a>
+      ),
+      table: ({ children }) => (
+        <div className="max-w-full overflow-x-auto">
+          <table>{children}</table>
+        </div>
+      ),
+    }),
+    [ctx, media],
+  )
+  return (
+    <div className="prose prose-sm max-w-none min-w-0 break-words dark:prose-invert prose-pre:my-0 prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-headings:mt-3 prose-headings:mb-1.5 prose-code:before:content-none prose-code:after:content-none">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {media ? renderMediaTags(text) : text}
+      </ReactMarkdown>
+    </div>
+  )
+})
+
+export function Plain({ children }: { children: ReactNode }) {
+  return <div className="text-sm break-words whitespace-pre-wrap">{children}</div>
+}

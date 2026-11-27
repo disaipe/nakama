@@ -1,0 +1,150 @@
+import { useEffect, useState } from "react"
+import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { cn } from "cn"
+import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+
+import type { Agent } from "./agent.ts"
+import { formatUptime, runningCount, stateCounts, WorkMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
+
+/** Что уже видели «в работе» и что скрыли — общее для всех вкладок, на время работы плагина. */
+const memory = new WorkMemory()
+
+/** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
+const WORK_POLL_MS = 5000
+
+function StateMark({ state }: { state: WorkState }) {
+  if (state === "running") return <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+  if (state === "failed") return <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" />
+  return <CheckIcon className="size-3.5 shrink-0 text-muted-foreground" />
+}
+
+/**
+ * Над полем ввода: субагенты и фоновые процессы сессии — сводка и раскрываемый список
+ * (команда процесса, хвост его вывода; цель субагента, последний инструмент).
+ */
+export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; agent: Agent; id: string; running: boolean }) {
+  const t = useT(ctx)
+  const [open, setOpen] = useSetting(ctx, "workOpen", false)
+  const [shown, setShown] = useState<string | null>(null)
+  const [, setHiddenRev] = useState(0)
+  const work = agent.workOf(id)
+  const busy = agent.roster.has(id)
+
+  useEffect(() => {
+    const tick = () => {
+      const now = runningCount(agent.workOf(id))
+      if (running || agent.roster.has(id) || now.subagents || now.processes) void agent.refreshWork(id)
+    }
+    void agent.refreshWork(id)
+    const timer = setInterval(tick, WORK_POLL_MS)
+    return () => clearInterval(timer)
+  }, [agent, id, running, busy])
+
+  const key = (kind: string, x: { id: string }) => `${kind}:${x.id}`
+  const { subagents, processes } = memory.visible(id, work)
+  if (!subagents.length && !processes.length) return null
+  const now = runningCount({ subagents, processes })
+  const active = now.subagents + now.processes > 0
+  const hasFinished = subagents.some((a) => a.state !== "running") || processes.some((p) => p.state !== "running")
+
+  /** «процессы: в работе 1, готово 2» — только ненулевые состояния. */
+  const summary = (label: string, items: readonly { state: WorkState }[]) => {
+    const c = stateCounts(items)
+    const counts = (["running", "done", "failed"] as const).filter((s) => c[s] > 0).map((s) => t(`work.count.${s}`, { count: c[s] }))
+    return `${label}: ${counts.join(", ")}`
+  }
+  const parts: string[] = []
+  if (subagents.length) parts.push(summary(t("work.subagents"), subagents))
+  if (processes.length) parts.push(summary(t("work.processes"), processes))
+
+  const stateText = (state: WorkState, extra?: string) =>
+    state === "running" ? [t("work.running"), extra].filter(Boolean).join(" · ") : state === "failed" ? t("work.failed") : t("work.done")
+
+  const subRow = (a: SubagentWork) => (
+    <li key={key("s", a)} className="flex items-center gap-2 px-2 py-1" data-hermes-work-subagent={a.id} data-state={a.state} style={{ paddingLeft: 8 + (a.depth - 1) * 12 }}>
+      <span className="w-3.5 shrink-0" />
+      <BotIcon className="size-3.5 shrink-0 opacity-60" />
+      <span className="min-w-0 flex-1 truncate" title={a.goal}>
+        {a.goal}
+      </span>
+      {a.tool && <span className="shrink-0 font-mono text-muted-foreground">{a.tool}</span>}
+      {a.tools > 0 && <span className="shrink-0 text-muted-foreground">{t("work.tools", { count: a.tools })}</span>}
+      <span className={cn("shrink-0", a.state === "failed" ? "text-destructive" : "text-muted-foreground")}>{stateText(a.state)}</span>
+      <StateMark state={a.state} />
+    </li>
+  )
+
+  const procRow = (p: ProcessWork) => {
+    const k = key("p", p)
+    const expanded = shown === k
+    return (
+      <li key={k} data-hermes-work-process={p.id} data-state={p.state}>
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
+          aria-expanded={expanded}
+          title={t(expanded ? "work.hideOutput" : "work.showOutput")}
+          onClick={() => setShown(expanded ? null : k)}
+        >
+          {expanded ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
+          <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
+          <span className="min-w-0 flex-1 truncate font-mono" title={p.command}>
+            {p.command || p.id}
+          </span>
+          <span className={cn("shrink-0", p.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
+            {p.state === "failed" && p.exitCode !== null ? t("work.exitCode", { code: p.exitCode }) : stateText(p.state, formatUptime(p.uptime))}
+          </span>
+          <StateMark state={p.state} />
+        </button>
+        {expanded && (
+          <pre className="mx-2 mb-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap" data-hermes-work-output>
+            {p.output || t("work.noOutput")}
+          </pre>
+        )}
+      </li>
+    )
+  }
+
+  return (
+    <div className="mb-1.5 rounded-lg border bg-muted/30 text-xs" data-testid="hermes-work" data-active={active || undefined}>
+      <div className="flex items-center gap-1 pr-1">
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
+          aria-expanded={open}
+          data-hermes-work-toggle
+          onClick={() => setOpen(!open)}
+        >
+          {active ? <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" /> : <CheckIcon className="size-3.5 shrink-0 opacity-60" />}
+          <span className="shrink-0 font-medium">{active ? t("work.active") : t("work.finished")}</span>
+          <span className="min-w-0 truncate text-muted-foreground" data-hermes-work-summary>
+            {parts.join(" · ")}
+          </span>
+          <span className="flex-1" />
+          {open ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
+        </button>
+        {hasFinished && (
+          <button
+            type="button"
+            className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            title={t("work.clear")}
+            aria-label={t("work.clear")}
+            data-hermes-work-clear
+            onClick={() => {
+              memory.hideFinished(id, work)
+              setHiddenRev((n) => n + 1)
+            }}
+          >
+            <XIcon className="size-3.5" />
+          </button>
+        )}
+      </div>
+      {open && (
+        <ul className="flex max-h-60 flex-col overflow-y-auto border-t py-1" data-hermes-work-list>
+          {subagents.map(subRow)}
+          {processes.map(procRow)}
+        </ul>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,158 @@
+import { definePlugin } from "@nakama/plugin-api"
+import { BotIcon, PlusIcon } from "lucide-react"
+
+import "./style.css"
+import { CHAT_PAGE, SPACE } from "./agent.ts"
+import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "./chat-font.ts"
+import { createChatPage } from "./chat-page.tsx"
+import { createConnectionsPanel } from "./connections-panel.tsx"
+import { FolderAsk } from "./folder-ask.ts"
+import { translations } from "./i18n.ts"
+import { Profiles } from "./profiles.ts"
+import { createSessionsSection } from "./sessions-section.tsx"
+
+let profiles: Profiles | null = null
+
+export default definePlugin({
+  activate(ctx) {
+    ctx.i18n.addTranslations(translations)
+    const t = (key: string) => () => ctx.i18n.t(key)
+    const store = new Profiles(ctx)
+    profiles = store
+    const folders = new FolderAsk()
+    store.remoteFolderPicker = (agent, title) => folders.ask(ctx, agent, title, store.connectionTitle(agent.connection))
+
+    ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotIcon, page: CHAT_PAGE })
+    ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, store, folders), space: SPACE })
+    ctx.sidebar.addSection({
+      id: "sessions",
+      title: t("sessions"),
+      component: createSessionsSection(ctx, store),
+      action: { title: t("new.title"), icon: PlusIcon, onSelect: () => store.current.newDraft() },
+      space: SPACE,
+      order: 10,
+    })
+
+    // Другие плагины: ctx.commands.execute("hermes.new", { cwd: "/путь", text?: "…" }).
+    ctx.commands.register("new", (options) => {
+      const o = (options ?? {}) as { cwd?: unknown; text?: unknown }
+      const cwd = typeof o.cwd === "string" ? o.cwd : undefined
+      if (typeof o.text === "string" && o.text.trim()) return store.current.create({ cwd, text: o.text })
+      store.current.newDraft(cwd)
+      return null
+    })
+
+    ctx.settings.define([
+      {
+        key: "defaultCwd",
+        group: t("settings.group.sessions"),
+        type: "text",
+        label: t("settings.defaultCwd"),
+        description: t("settings.defaultCwdHint"),
+        default: "",
+        placeholder: t("new.cwdHint"),
+      },
+      {
+        key: "sessionTabs",
+        group: t("settings.group.sessions"),
+        type: "toggle",
+        label: t("settings.sessionTabs"),
+        description: t("settings.sessionTabsHint"),
+        default: true,
+      },
+      {
+        key: "wide",
+        group: t("settings.group.interface"),
+        type: "toggle",
+        label: t("settings.wide"),
+        description: t("settings.wideHint"),
+        default: false,
+      },
+      {
+        key: "chatFontSize",
+        group: t("settings.group.interface"),
+        type: "number",
+        label: t("settings.chatFontSize"),
+        description: () => ctx.i18n.t("settings.chatFontSizeHint", { size: ctx.app.fontSize() }),
+        placeholder: () => String(ctx.app.fontSize()),
+        default: CHAT_FONT_SIZE_DEFAULT,
+        min: CHAT_FONT_SIZE_MIN,
+        max: CHAT_FONT_SIZE_MAX,
+        step: 1,
+        unit: "px",
+      },
+      {
+        key: "chatFont",
+        group: t("settings.group.interface"),
+        type: "select",
+        label: t("settings.chatFont"),
+        description: t("settings.chatFontHint"),
+        default: "app",
+        options: CHAT_FONTS.map((value) => ({ value, label: t(`settings.chatFont.${value}`) })),
+      },
+      {
+        key: "showTools",
+        group: t("settings.group.interface"),
+        type: "toggle",
+        label: t("settings.showTools"),
+        description: t("settings.showToolsHint"),
+        default: true,
+      },
+      {
+        key: "showReasoning",
+        group: t("settings.group.interface"),
+        type: "toggle",
+        label: t("settings.showReasoning"),
+        description: t("settings.showReasoningHint"),
+        default: false,
+      },
+      {
+        key: "notify",
+        group: t("settings.group.sessions"),
+        type: "toggle",
+        label: t("settings.notify"),
+        description: t("settings.notifyHint"),
+        default: true,
+      },
+      {
+        key: "program",
+        group: t("settings.group.connection"),
+        type: "text",
+        label: t("settings.program"),
+        description: t("settings.programHint"),
+        default: "",
+        placeholder: "hermes",
+      },
+    ])
+
+    // Подключения к Hermes хранит ядро; панель в «Настройках» их показывает и меняет.
+    ctx.onDispose(ctx.settings.registerPanel(createConnectionsPanel(ctx, store), { group: t("settings.group.connection") }))
+
+    // Программа хранится в ядре (одобрение — по пути): поле настроек только передаёт её туда.
+    let program = ctx.settings.get("program", "")
+    let reasoning = ctx.settings.get("showReasoning", false)
+    ctx.onDispose(
+      ctx.settings.subscribe(() => {
+        const nextReasoning = ctx.settings.get("showReasoning", false)
+        if (nextReasoning !== reasoning) {
+          reasoning = nextReasoning
+          for (const a of store.all()) a.syncReasoning(nextReasoning)
+        }
+        const next = ctx.settings.get("program", "")
+        if (next === program) return
+        program = next
+        void ctx.hermes
+          .setProgram(next)
+          .then(() => store.reconnect("local"))
+          .catch((e) => ctx.ui.toast(ctx.i18n.t("errors.program"), { kind: "error", description: e instanceof Error ? e.message : String(e) }))
+      }),
+    )
+
+    store.init()
+  },
+  deactivate() {
+    // Сессии живут в Hermes; соединение ядро закрывает само при выключении плагина.
+    profiles?.dispose()
+    profiles = null
+  },
+})

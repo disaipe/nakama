@@ -1,0 +1,301 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react"
+import { useT, type PluginContext } from "@nakama/plugin-api"
+import { cn } from "cn"
+import { FileIcon, ImageIcon, PaperclipIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react"
+
+import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
+import type { Agent, Attachment, CompletionItem } from "./agent.ts"
+import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "./model.ts"
+
+/** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */
+const COMPLETE_DELAY_MS = 120
+
+interface Completion {
+  token: CompletionToken
+  items: CompletionItem[]
+  replaceFrom: number | null
+  index: number
+}
+
+const baseName = (path: string) => path.split(/[\\/]/).pop() || path
+
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Поле сообщения: Enter — отправить, Shift+Enter — перенос, Esc — остановить ход.
+ * `/…` и пути (`@file:`, `./`) дополняются вариантами gateway; скрепка и вставка картинки — вложения.
+ */
+export function Composer({
+  ctx,
+  agent,
+  sessionId,
+  value,
+  onChange,
+  attachments,
+  onAttachments,
+  onSend,
+  disabled,
+  running,
+  onStop,
+  autoFocus,
+  testId,
+}: {
+  ctx: PluginContext
+  agent: Agent
+  /** Сессия для путей и команд; `null` — новая сессия (пути не дополняются). */
+  sessionId: string | null
+  value: string
+  onChange: (v: string) => void
+  attachments: Attachment[]
+  onAttachments: (list: Attachment[]) => void
+  /** `how: "queue"` — кнопка во время хода: в очередь явно. */
+  onSend: (how?: "queue") => void
+  disabled?: boolean
+  running?: boolean
+  onStop?: () => void
+  autoFocus?: boolean
+  testId: string
+}) {
+  const t = useT(ctx)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const [completion, setCompletion] = useState<Completion | null>(null)
+  const request = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const caretAfter = useRef<number | null>(null)
+
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
+
+  // Курсор — после подставленного варианта (когда новый текст уже в поле).
+  useLayoutEffect(() => {
+    const el = area.current
+    if (el && caretAfter.current != null) {
+      el.setSelectionRange(caretAfter.current, caretAfter.current)
+      caretAfter.current = null
+    }
+  })
+
+  const lookup = (text: string, caret: number) => {
+    if (timer.current) clearTimeout(timer.current)
+    const token = completionToken(text, caret)
+    const seq = ++request.current
+    if (!token) {
+      setCompletion(null)
+      return
+    }
+    // Другое слово или другой вид (команда ↔ путь) — старые варианты сразу прочь, не дожидаясь новых.
+    setCompletion((c) => (c && (c.token.kind !== token.kind || c.token.start !== token.start) ? null : c))
+    timer.current = setTimeout(() => {
+      void agent.complete(sessionId, token).then((r) => {
+        if (seq !== request.current) return // пока ждали, текст изменился
+        setCompletion(r.items.length ? { token, items: r.items, replaceFrom: r.replaceFrom, index: 0 } : null)
+      })
+    }, COMPLETE_DELAY_MS)
+  }
+
+  const accept = (c: Completion, i: number) => {
+    const next = applyCompletion(value, c.token, c.items[i].text, c.replaceFrom)
+    request.current++
+    setCompletion(null)
+    caretAfter.current = next.caret
+    onChange(next.text)
+    // Папка или `@file:` — сразу следующий уровень.
+    if (/[/:]$/.test(c.items[i].text)) lookup(next.text, next.caret)
+  }
+
+  const send = (how?: "queue") => {
+    request.current++
+    setCompletion(null)
+    onSend(how)
+  }
+  // Во время хода Enter идёт по настройке Hermes, кнопка — всегда в очередь.
+  const busy = sessionId ? agent.busyModeOf(sessionId) : "queue"
+  const hint = !running ? t("composer.hint") : busy === "interrupt" ? t("composer.redirectHint") : busy === "steer" ? t("composer.steerHint") : t("composer.queueHint")
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return
+    const c = completion
+    if (c) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault()
+        const step = e.key === "ArrowDown" ? 1 : -1
+        setCompletion({ ...c, index: (c.index + step + c.items.length) % c.items.length })
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        request.current++
+        setCompletion(null)
+        return
+      }
+      if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+        // Слово уже набрано целиком — Enter отправляет, а не подставляет то же самое. Hermes отдаёт
+        // точное совпадение с пробелом на конце (`snapshot `); без выбора стрелками — любой вариант.
+        const typed = value.slice(c.token.kind === "slash" ? (c.replaceFrom ?? 1) : c.token.start, c.token.end)
+        const exact = c.items[c.index].text.trimEnd() === typed || (c.index === 0 && c.items.some((item) => item.text.trimEnd() === typed))
+        if (!(e.key === "Enter" && exact)) {
+          e.preventDefault()
+          accept(c, c.index)
+          return
+        }
+      }
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault()
+      if (!disabled) send()
+    } else if (e.key === "Escape" && running && onStop) {
+      e.preventDefault()
+      onStop()
+    }
+  }
+
+  const pick = async () => {
+    const paths = await ctx.hermes.pickFiles({ title: t("attach.pick") })
+    if (!paths.length) return
+    onAttachments([...attachments, ...fromPaths(paths)])
+    area.current?.focus()
+  }
+
+  /** Пути файлов → вложения: картинки и прочие файлы. */
+  const fromPaths = (paths: string[]): Attachment[] =>
+    paths.map((path) => ({ id: crypto.randomUUID(), kind: isImageName(path) ? "image" : "file", name: baseName(path), path }))
+
+  /**
+   * Вставка: картинка (снимок экрана) — байтами; файлы, скопированные в файловом менеджере
+   * (`text/uri-list`), — путями, которые ядро прочитает из буфера само. Вставка без данных —
+   * картинка, которую WebKitGTK странице не отдал: её читает ядро. Иначе — обычный текст.
+   */
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const data = e.clipboardData
+    const images = [...data.files].filter((f) => f.type.startsWith("image/"))
+    const copiedFiles = data.types.includes("text/uri-list") || [...data.files].some((f) => !f.type.startsWith("image/"))
+    if (!copiedFiles && images.length === 0 && !data.getData("text/plain") && !data.types.includes("text/html")) {
+      e.preventDefault()
+      ctx.log.info("paste without data, types:", [...data.types])
+      void ctx.hermes.clipboardImage().then((base64) => {
+        if (!base64) return
+        const name = pastedImageName(new Date())
+        onAttachments([...attachments, { id: crypto.randomUUID(), kind: "image", name, base64 }])
+      })
+      return
+    }
+    if (copiedFiles) {
+      e.preventDefault()
+      const text = data.getData("text/plain")
+      const el = e.currentTarget
+      const [from, to] = [el.selectionStart, el.selectionEnd]
+      void ctx.hermes.clipboardFiles().then((paths) => {
+        if (paths.length) onAttachments([...attachments, ...fromPaths(paths)])
+        else if (text) onChange(value.slice(0, from) + text + value.slice(to)) // не файлы — вставить текст, как обычно
+      })
+      return
+    }
+    if (!images.length) return
+    e.preventDefault()
+    const now = new Date()
+    void Promise.all(
+      images.map(async (f, i): Promise<Attachment> => {
+        const ext = f.type.split("/")[1]?.replace("jpeg", "jpg") || "png"
+        const name = f.name && f.name !== "image.png" ? f.name : pastedImageName(now, ext, i)
+        return { id: crypto.randomUUID(), kind: "image", name, base64: await readBase64(f) }
+      }),
+    ).then((added) => onAttachments([...attachments, ...added]))
+  }
+
+  const canSend = !disabled && (!!value.trim() || attachments.length > 0)
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5">
+      {attachments.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" data-testid="hermes-attachments">
+          {attachments.map((a) => (
+            <span key={a.id} data-attachment={a.kind} className="flex max-w-64 items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-1.5 text-xs">
+              {a.kind === "image" ? <ImageIcon className="size-3.5 shrink-0" /> : <FileIcon className="size-3.5 shrink-0" />}
+              <span className="min-w-0 truncate" title={a.path ?? a.name}>
+                {a.name}
+              </span>
+              <button
+                type="button"
+                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                title={t("attach.remove")}
+                aria-label={t("attach.remove")}
+                onClick={() => onAttachments(attachments.filter((x) => x.id !== a.id))}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="relative flex items-end gap-2">
+        {completion && (
+          <ul
+            role="listbox"
+            data-testid="hermes-completions"
+            className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-full max-w-xl overflow-y-auto rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+          >
+            {completion.items.map((item, i) => (
+              <li
+                key={`${item.text}-${i}`}
+                role="option"
+                aria-selected={i === completion.index}
+                data-completion={item.text}
+                ref={(el) => {
+                  if (el && i === completion.index) el.scrollIntoView({ block: "nearest" })
+                }}
+                className={cn("flex min-w-0 cursor-pointer items-baseline gap-2 rounded-sm px-2 py-1", i === completion.index && "bg-accent text-accent-foreground")}
+                onMouseDown={(e) => {
+                  e.preventDefault() // фокус остаётся в поле
+                  accept(completion, i)
+                }}
+              >
+                <span className="shrink-0 font-mono text-xs">{item.display}</span>
+                {item.meta && <span className="min-w-0 truncate text-xs text-muted-foreground">{item.meta}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Textarea
+          ref={area}
+          data-testid={testId}
+          value={value}
+          autoFocus={autoFocus}
+          rows={2}
+          placeholder={hint}
+          onChange={(e) => {
+            onChange(e.target.value)
+            lookup(e.target.value, e.target.selectionStart)
+          }}
+          onKeyDown={onKey}
+          onPaste={onPaste}
+          onBlur={() => {
+            request.current++
+            setCompletion(null)
+          }}
+          className="max-h-60 min-h-16 resize-none"
+        />
+        <div className="flex shrink-0 flex-col gap-1.5">
+          <Button size="icon" variant="ghost" title={t("attach.add")} aria-label={t("attach.add")} data-testid="hermes-attach" disabled={disabled} onClick={() => void pick()}>
+            <PaperclipIcon />
+          </Button>
+          {/* Ход идёт и поле пустое — на месте «Отправить» стоит «Остановить»; набран текст — он встанет в очередь. */}
+          {running && onStop && !canSend ? (
+            <Button size="icon" variant="secondary" title={t("composer.stop")} aria-label={t("composer.stop")} data-testid="hermes-stop" onClick={onStop}>
+              <SquareIcon className="fill-current" />
+            </Button>
+          ) : (
+            <Button size="icon" title={running ? t("composer.queue") : t("composer.send")} aria-label={running ? t("composer.queue") : t("composer.send")} data-testid="hermes-send" disabled={!canSend} onClick={() => send(running ? "queue" : undefined)}>
+              <SendHorizontalIcon />
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}

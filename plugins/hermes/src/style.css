@@ -1,0 +1,33 @@
+/* Только утилиты Tailwind, без preflight: базовые стили задаёт приложение. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
+@import "@nakama/plugin-api/theme.css";
+/* prose — ответы агента в Markdown. */
+@plugin "@tailwindcss/typography";
+
+@source "./";
+
+/* Цвета — токены темы приложения (apps/desktop/src/themes/default.css); свои значения плагин не задаёт. */
+
+/* Точки состояния сессий: ждёт ответа — предупреждение, новый ответ — успех (как в Hermes desktop). */
+.hm-dot-waiting { background-color: var(--warning); }
+.hm-dot-unread { background-color: var(--success); }
+
+/* Подсветка кода в ответах. */
+.hm-tok-keyword { color: var(--syntax-keyword); }
+.hm-tok-string { color: var(--syntax-string); }
+.hm-tok-number { color: var(--syntax-number); }
+.hm-tok-comment { color: var(--syntax-comment); font-style: italic; }
+.hm-tok-type { color: var(--syntax-type); }
+.hm-tok-function { color: var(--syntax-function); }
+.hm-tok-inserted { color: var(--syntax-inserted); }
+.hm-tok-deleted { color: var(--syntax-deleted); }
+
+/* Шрифт чата (настройки «Размер шрифта в чате» и «Шрифт чата»): сообщения и поле ввода. */
+.hm-chat {
+  font-family: var(--hm-chat-font, inherit);
+}
+.hm-chat :is(.prose, .text-sm, textarea) {
+  font-size: var(--hm-chat-size, var(--content-font-size));
+}
