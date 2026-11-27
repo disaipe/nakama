@@ -1,5 +1,6 @@
 mod activity;
 mod askpass;
+mod clipboard;
 mod files;
 mod git;
 mod notify;

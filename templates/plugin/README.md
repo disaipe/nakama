@@ -67,7 +67,7 @@ ctx.files.tree(root, { extensions? }) / readText / readBytes / writeText(..., { 
 ctx.files.createFile / createDir / rename / trash / reveal   // без перезаписи; удаление — в системную корзину
 ctx.files.openExternal(root, path)              // программой по умолчанию; исполняемые — denied
 ctx.files.createBinary(root, dir, name, bytes)  // двоичный файл (картинка из буфера)
-ctx.files.pasteFiles(root, dir)                 // скопированные в файловом менеджере файлы — копиями в папку
+ctx.files.pasteFiles(root, dir, { imageName })  // скопированные файлы (или картинка из буфера) — копиями в папку
 ctx.files.move / copy(root, path, destRoot, destDir) // перенести / скопировать файл или папку
 ctx.files.onChange(fn)                          // изменения в этих папках (в том числе снаружи)
 ctx.sync.connect(url, code, device) / accounts() / disconnect(account)  // сервер синхронизации nakama-server

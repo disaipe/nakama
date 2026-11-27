@@ -7,7 +7,11 @@ import { EditorView } from "@codemirror/view"
 
 import { attachmentLink, hasFileUris, hasOnlyFileUris } from "./attachments"
 
-export type PasteHandler = (clip: { files: File[]; fileUris: boolean }) => Promise<string[]>
+/**
+ * `image` — вставка без данных (ни файлов, ни текста, ни HTML): так WebKitGTK вставляет картинку
+ * из буфера (снимок экрана), не отдавая её странице, — её прочитает ядро.
+ */
+export type PasteHandler = (clip: { files: File[]; fileUris: boolean; image: boolean }) => Promise<string[]>
 
 export function attachmentPaste(save: PasteHandler, docPath: () => string): Extension {
   return Prec.high(
@@ -25,9 +29,10 @@ export function attachmentPaste(save: PasteHandler, docPath: () => string): Exte
         // Ссылка из браузера тоже text/uri-list, но с адресом и HTML — её вставляем как раньше.
         const hiddenUris = types.includes("text/uri-list") && !uriList.trim() && !types.includes("text/html")
         const fileUris = hasFileUris(uriList) || hasOnlyFileUris(plainNow) || hiddenUris
-        if (files.length === 0 && !fileUris) return false
+        const image = files.length === 0 && !fileUris && !plainNow && !types.includes("text/html")
+        if (files.length === 0 && !fileUris && !image) return false
         event.preventDefault()
-        void save({ files, fileUris }).then((paths) => {
+        void save({ files, fileUris, image }).then((paths) => {
           const { state } = view
           // Ничего не сохранили (в буфере не было файла) — вставить текст, как обычная вставка.
           const insert = paths.length ? paths.map((p) => attachmentLink(docPath(), p)).join(state.lineBreak) : plainNow

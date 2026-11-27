@@ -29,7 +29,9 @@ tauri-plugin-dialog = { version = "2", default-features = false, features = ["xd
 trash = "5"
 tauri-plugin-log = "2.10.2"
 log = "0.4.35"
-arboard = { version = "3.7.0", default-features = false }
+# image-data — картинка из буфера (WebKitGTK её странице не отдаёт); png — снова в PNG.
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
+png = "0.18"
 # Синхронизация библиотек (docs/plans/sync.md): протокол, HTTP-клиент, локальное
 # состояние, правила .nakamaignore, токены и ключи — в системном хранилище секретов.
 sync-proto.workspace = true

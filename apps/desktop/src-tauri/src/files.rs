@@ -742,6 +742,35 @@ pub struct ImportedFile {
     name: String,
 }
 
+/// Записать новый файл `name` в папку `parent` корня; занятое имя — `имя 1.ext`.
+fn import_bytes(root: &Path, parent: &Path, name: &str, bytes: &[u8]) -> Result<ImportedFile> {
+    for n in 0..1000 {
+        let candidate = parent.join(numbered(name, n));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(mut dest) => {
+                if let Err(e) = dest.write_all(bytes).and_then(|_| dest.sync_all()) {
+                    let _ = fs::remove_file(&candidate);
+                    return Err(FileError::io(&candidate, e));
+                }
+                return Ok(ImportedFile {
+                    path: rel_of(root, &candidate),
+                    name: name.to_string(),
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(FileError::io(&candidate, e)),
+        }
+    }
+    Err(FileError::new(
+        ErrorCode::Exists,
+        format!("no free name for {name}"),
+    ))
+}
+
 /// Скопировать файлы в папку `parent` корня; занятое имя — `имя 1.ext`. Папки пропускаются.
 fn import_files(root: &Path, parent: &Path, sources: &[PathBuf]) -> Result<Vec<ImportedFile>> {
     let mut out = Vec::new();
@@ -799,13 +828,15 @@ fn import_files(root: &Path, parent: &Path, sources: &[PathBuf]) -> Result<Vec<I
 
 /// Файлы, скопированные в файловом менеджере (список путей в системном буфере), — копиями
 /// в папку `dir` корня. Буфер читает приложение само: плагин не может подсунуть чужой путь.
-/// Нет файлов в буфере (текст, картинка) — пустой список.
+/// Файлов нет, а есть картинка и задано `image_name` — она записывается PNG под этим именем
+/// (занятое — `имя 1.png`). Нет ни того, ни другого (текст) — пустой список.
 #[tauri::command]
 pub async fn files_paste_files(
     app: AppHandle,
     plugin: String,
     root: String,
     dir: String,
+    image_name: Option<String>,
 ) -> Result<Vec<ImportedFile>> {
     let (root, parent) = {
         let state = app.state::<FilesState>();
@@ -814,14 +845,18 @@ pub async fn files_paste_files(
         (root, parent)
     };
     tauri::async_runtime::spawn_blocking(move || {
-        let sources = match arboard::Clipboard::new().and_then(|mut c| c.get().file_list()) {
-            Ok(list) => list,
-            Err(e) => {
-                log::debug!("clipboard has no files: {e}");
-                return Ok(Vec::new());
-            }
+        let sources = crate::clipboard::file_list();
+        if !sources.is_empty() {
+            return import_files(&root, &parent, &sources);
+        }
+        let Some(name) = image_name else {
+            return Ok(Vec::new());
         };
-        import_files(&root, &parent, &sources)
+        check_name(&name)?;
+        match crate::clipboard::image_png() {
+            Some(png) => Ok(vec![import_bytes(&root, &parent, &name, &png)?]),
+            None => Ok(Vec::new()),
+        }
     })
     .await
     .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
@@ -1312,6 +1347,17 @@ mod tests {
             "new"
         );
         assert!(import_files(&root, &root, &[s.join("missing.png")]).is_err());
+    }
+
+    #[test]
+    fn import_bytes_takes_a_free_name() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::write(root.join("Pasted image.png"), "old").unwrap();
+        let got = import_bytes(&root, &root, "Pasted image.png", b"png").unwrap();
+        assert_eq!(got.path, "Pasted image 1.png");
+        assert_eq!(fs::read(root.join("Pasted image 1.png")).unwrap(), b"png");
+        assert_eq!(fs::read(root.join("Pasted image.png")).unwrap(), b"old");
     }
 
     #[test]

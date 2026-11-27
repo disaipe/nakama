@@ -19,11 +19,11 @@ test("encodeLinkPath и attachmentLink", () => {
   assert.equal(attachmentLink("n.md", "docs/Счёт [2].pdf"), "[Счёт \\[2\\].pdf](docs/Счёт%20[2].pdf)")
 })
 
-test("pastedName: своё имя или «Pasted image …»", () => {
+test("pastedName: своё имя или «pasted-…»", () => {
   const now = new Date(2026, 10, 20, 15, 3, 9)
-  assert.equal(pastedName("", "image/png", now), "Pasted image 20261120150309.png")
-  assert.equal(pastedName("image.png", "image/png", now), "Pasted image 20261120150309.png")
-  assert.equal(pastedName("", "image/jpeg", now), "Pasted image 20261120150309.jpg")
+  assert.equal(pastedName("", "image/png", now), "pasted-20261120150309.png")
+  assert.equal(pastedName("image.png", "image/png", now), "pasted-20261120150309.png")
+  assert.equal(pastedName("", "image/jpeg", now), "pasted-20261120150309.jpg")
   assert.equal(pastedName("отчёт.pdf", "application/pdf", now), "отчёт.pdf")
   assert.equal(pastedName("a/b.png", "image/png", now), "a_b.png")
 })

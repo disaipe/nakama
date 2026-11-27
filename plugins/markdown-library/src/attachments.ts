@@ -37,7 +37,7 @@ const EXT_BY_TYPE: Record<string, string> = {
 
 /**
  * Имя для данных из буфера. Своё имя у файла есть — оно (`File.name`); у скриншота нет —
- * «Pasted image 20261120153012.png», как в Obsidian. Недопустимые символы заменяются.
+ * «pasted-20261120153012.png» (как в плагине hermes). Недопустимые символы заменяются.
  */
 export function pastedName(name: string, type: string, now: Date): string {
   const clean = name.replace(/[/\\\0]/g, "_").trim()
@@ -46,7 +46,7 @@ export function pastedName(name: string, type: string, now: Date): string {
   const p = (n: number) => String(n).padStart(2, "0")
   const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
   const ext = EXT_BY_TYPE[type] ?? (clean.split(".").pop() || "bin")
-  return `Pasted image ${stamp}.${ext}`
+  return `pasted-${stamp}.${ext}`
 }
 
 /** Свободное имя: `имя.ext`, `имя 1.ext`, … */

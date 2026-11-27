@@ -855,7 +855,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         filesCall("files_create_binary", bytes, {
           headers: { "x-nakama-args": encodeURIComponent(JSON.stringify({ plugin: id, root, dir, name })) },
         }),
-      pasteFiles: (root, dir) => filesCall("files_paste_files", { plugin: id, root, dir }),
+      pasteFiles: (root, dir, options) => filesCall("files_paste_files", { plugin: id, root, dir, imageName: options?.imageName ?? null }),
       move: (root, path, destRoot, destDir) => filesCall("files_move", { plugin: id, root, path, destRoot, destDir }),
       copy: (root, path, destRoot, destDir) => filesCall("files_copy", { plugin: id, root, path, destRoot, destDir }),
       readText: (root, path) => filesCall("files_read_text", { plugin: id, root, path }),

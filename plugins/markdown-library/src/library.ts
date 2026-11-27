@@ -459,16 +459,21 @@ export class Library extends Observable {
    * (`pasteFiles`), данные картинки (`files`) записываются в папку вложений. Ссылки — для
    * вставки в текст; пустой список — вставлять нечего (обычная вставка).
    */
-  async pasteAttachments(file: FileRef, clip: { files: File[]; fileUris: boolean }): Promise<string[]> {
+  async pasteAttachments(file: FileRef, clip: { files: File[]; fileUris: boolean; image: boolean }): Promise<string[]> {
     const dir = this.attachmentDir(file.root)
+    const now = new Date()
     try {
       const saved: string[] = []
       // Адреса из буфера плагину не видны (WebKit их прячет) — список файлов берёт ядро.
       if (clip.fileUris || clip.files.length > 0) {
         saved.push(...(await this.ctx.files.pasteFiles(file.root, dir)).map((f) => f.path))
+      } else if (clip.image) {
+        // Картинку WebKitGTK тоже не отдал — ядро запишет её PNG в папку вложений.
+        this.ctx.log.info("paste without data: reading the image from the clipboard")
+        const imageName = pastedName("", "image/png", now)
+        saved.push(...(await this.ctx.files.pasteFiles(file.root, dir, { imageName })).map((f) => f.path))
       }
       if (saved.length === 0) {
-        const now = new Date()
         for (const f of clip.files) {
           const bytes = new Uint8Array(await f.arrayBuffer())
           const name = pastedName(f.name, f.type, now)
