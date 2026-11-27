@@ -38,6 +38,7 @@ npm run dev     # пересборка при изменениях прямо в
 
 ```ts
 ctx.spaces.register({ id, title, icon, order?, page? })  // своё пространство (переключатель в шапке, Ctrl+1…9)
+ctx.spaces.setBadge(id, { count, attention?, tooltip? } | null)  // число в переключателе (видно из любого пространства)
 ctx.sidebar.addItem({ id, title, icon?, page?, onSelect?, order?, space? })   // title: строка или () => строка
 ctx.sidebar.addSection({ id, title, component, action?, order?, side?, visible?, space?, pages? })
 ctx.sidebar.reveal(id)                         // развернуть панель и показать секцию

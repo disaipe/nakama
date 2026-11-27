@@ -1,4 +1,3 @@
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage } from "@/components/ui/breadcrumb"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import { cn } from "cn"
@@ -40,18 +39,8 @@ export function TopBar({ tabs, title }: { tabs: boolean; title: string }) {
         {!leftOpen && <Separator orientation="vertical" className="mx-1 data-vertical:h-4 data-vertical:self-auto" />}
       </div>
       <div className="flex h-full min-w-0 flex-1 items-center gap-2 px-2">
-        {/* Вкладок нет — заголовок открытой страницы. */}
-        {tabs ? (
-          <TabStrip />
-        ) : (
-          <Breadcrumb className="min-w-0">
-            <BreadcrumbList>
-              <BreadcrumbItem>
-                <BreadcrumbPage className="line-clamp-1">{title}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
-        )}
+        {/* Вкладок нет — заголовок открытой страницы (и ярлыки пространств, если закреплены). */}
+        <TabStrip title={tabs ? undefined : title} />
       </div>
       {/* pl-2: перед кнопками всегда остаётся место, за которое тянут окно, даже при множестве вкладок. */}
       <div className="flex h-full shrink-0 items-center pl-2">

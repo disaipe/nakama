@@ -12,7 +12,8 @@ import {
 import { Shortcut } from "@/components/shortcut"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { useStore } from "@/lib/use-store"
-import { activeSpace, openSpace, selectedSpace } from "@/plugins/host"
+import { activeSpace, openSpace, selectedSpace, spaceBadges } from "@/plugins/host"
+import { BadgePill } from "./space-badge"
 import { useSpaces } from "./use-spaces"
 
 /** Переключатель пространств в шапке левой панели; Ctrl+1…9 — пространство по номеру. */
@@ -20,6 +21,7 @@ export function SpaceSwitcher() {
   const { t } = useTranslation()
   const list = useSpaces()
   useStore(selectedSpace)
+  const badges = useStore(spaceBadges)
   const current = list.find((s) => s.key === activeSpace()) ?? list[0]
 
   useEffect(() => {
@@ -63,6 +65,7 @@ export function SpaceSwitcher() {
                   <space.icon />
                 </div>
                 <span className="flex-1 truncate">{space.label}</span>
+                {badges.has(space.key) && <BadgePill badge={badges.get(space.key)!} space={space.key} />}
                 {index < 9 && <Shortcut keys={`Ctrl+${index + 1}`} />}
               </DropdownMenuItem>
             ))}

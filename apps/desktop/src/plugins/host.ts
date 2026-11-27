@@ -26,6 +26,7 @@ import {
   type PluginManifest,
   type PluginModule,
   type SettingField,
+  type SpaceBadge,
   type SyncErrorCode,
   type SyncStatus,
   type SyncVault,
@@ -186,6 +187,20 @@ export const sidebarSections = new Registry<SidebarSectionEntry>()
 /** Пространства плагинов; «Главная» (`HOME_SPACE`) — ядра, в реестре её нет. */
 export const spaces = new Registry<SpaceEntry>()
 export const HOME_SPACE = "core.home"
+/** Отметки пространств в переключателе (`ctx.spaces.setBadge`): ключ пространства → отметка. */
+export const spaceBadges = new Store<ReadonlyMap<string, SpaceBadge>>(new Map())
+
+function setSpaceBadge(key: string, badge: SpaceBadge | null) {
+  const cur = spaceBadges.get()
+  const old = cur.get(key)
+  const count = badge ? Math.max(0, Math.floor(Number(badge.count) || 0)) : 0
+  const next = count ? { count, attention: !!badge?.attention, busy: !!badge?.busy, tooltip: typeof badge?.tooltip === "string" ? badge.tooltip : undefined } : null
+  if (!next ? !old : old && old.count === next.count && old.attention === next.attention && old.busy === next.busy && old.tooltip === next.tooltip) return
+  const map = new Map(cur)
+  if (next) map.set(key, next)
+  else map.delete(key)
+  spaceBadges.set(map)
+}
 
 /**
  * Открытая страница: `null` — главная, `PLUGINS_PAGE` — менеджер, `pluginInfoPage(id)` —
@@ -579,6 +594,7 @@ export function answerAskpass(answer: string | null, remember: boolean) {
 const sshChangeListeners = new Set<() => void>()
 const activityListeners = new Map<string, Set<(a: TerminalActivity) => void>>()
 const busyTracked = new Set<string>()
+const badgeTracked = new Set<string>()
 /** Окно в фокусе: события окна Tauri (у WebKitGTK `document.hasFocus()` не всегда точен). */
 let windowFocused = document.hasFocus()
 const terminalExitListeners = new Map<string, Set<(id: string, exit: TerminalExit) => void>>()
@@ -745,6 +761,16 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             page: space.page ? `${id}.${space.page}` : undefined,
           }),
         )
+      },
+      setBadge: (spaceId, badge) => {
+        if (!badgeTracked.has(id)) {
+          badgeTracked.add(id)
+          track(() => {
+            badgeTracked.delete(id)
+            for (const key of spaceBadges.get().keys()) if (key.startsWith(`${id}.`)) setSpaceBadge(key, null)
+          })
+        }
+        setSpaceBadge(`${id}.${spaceId}`, badge)
       },
     },
     tabs: {

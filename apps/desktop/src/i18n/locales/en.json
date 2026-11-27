@@ -112,7 +112,10 @@
     "closeRight": "Close to the right",
     "closeAll": "Close all",
     "busy": "Working…",
-    "space": "Space: {{name}}"
+    "space": "Space: {{name}}",
+    "pinSpace": "Pin space tab",
+    "unpinSpace": "Unpin space tab",
+    "openSpace": "Open “{{name}}”"
   },
   "terminal": {
     "approveTitle": "Run a terminal command?",

@@ -56,6 +56,19 @@ export const tabState = persistedStore<Record<string, SpaceTabs>>("nakama.tabs",
 export const pinOrder = persistedStore<string[]>("nakama.pinned-order", [], (v): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string"),
 )
+/**
+ * Ярлыки пространств на полосе вкладок (ключи, в порядке закрепления): щелчок открывает пространство.
+ * Ярлык пространства выключенного плагина не виден, но помнится — вернётся вместе с плагином.
+ */
+export const pinnedSpaces = persistedStore<string[]>("nakama.pinned-spaces", [], (v): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string"),
+)
+
+export function setSpacePinned(key: string, pinned: boolean) {
+  const list = pinnedSpaces.get().filter((k) => k !== key)
+  pinnedSpaces.set(pinned ? [...list, key] : list)
+}
+
 /** Закрытые вкладки пространств — для Ctrl+Shift+T (только в этом запуске). */
 const closedTabs = new Map<string, Closed[]>()
 /** Меняется при любом изменении вкладок — для `ctx.tabs.subscribe`. */
