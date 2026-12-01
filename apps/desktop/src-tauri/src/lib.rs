@@ -244,6 +244,8 @@ pub fn run() {
             hermes::hermes_pick_folder,
             hermes::hermes_read_image,
             hermes::hermes_read_preview,
+            hermes::hermes_resolve_path,
+            hermes::hermes_read_text,
             hermes::hermes_open_folder,
             hermes::hermes_open_file,
             hermes::hermes_connections,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { addWork, countWork, isUnread, MARKS_LIMIT, nextMarks, parseRoster, sameRoster, sessionStatus } from "../src/status.ts"
+import { addWork, countWork, isUnread, keepSubscribed, MARKS_LIMIT, nextMarks, parseRoster, sameRoster, sessionStatus } from "../src/status.ts"
 
 test("состояние: вопрос громче работы, работа громче нового ответа", () => {
   assert.equal(sessionStatus({ waiting: true, running: true, unread: true }), "waiting")
@@ -10,6 +10,15 @@ test("состояние: вопрос громче работы, работа �
   assert.equal(sessionStatus({ waiting: false, running: false, background: true, unread: true }), "background")
   assert.equal(sessionStatus({ waiting: false, running: false, unread: true }), "unread")
   assert.equal(sessionStatus({ waiting: false, running: false, unread: false }), "idle")
+})
+
+test("подписка без вкладки: держится, пока в сессии работа или вопрос", () => {
+  const idle = { loading: false, running: false, waiting: false, background: false }
+  assert.equal(keepSubscribed(idle), false)
+  assert.equal(keepSubscribed({ ...idle, running: true }), true, "ход идёт: вопрос ещё может прийти")
+  assert.equal(keepSubscribed({ ...idle, waiting: true }), true, "вопрос ждёт ответа")
+  assert.equal(keepSubscribed({ ...idle, background: true }), true, "субагенты после хода")
+  assert.equal(keepSubscribed({ ...idle, loading: true }), true, "снимок ещё грузится")
 })
 
 test("отметки: новая сессия прочитана, видимая прочитывается, остальные копят новое", () => {

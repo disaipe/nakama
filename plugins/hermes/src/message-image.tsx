@@ -1,22 +1,38 @@
 import { useEffect, useState } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
 import { ImageOffIcon, LoaderCircleIcon } from "lucide-react"
+import { Tip } from "./tip.tsx"
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path
+
+/**
+ * Прочитанные картинки (`data:`-адреса) по подключению, профилю и пути. Лента чата виртуальная:
+ * сообщение, ушедшее за край, размонтируется, и без кэша картинка при возврате читалась бы заново
+ * (и прыгала по высоте, пока грузится).
+ */
+const IMAGE_CACHE_MAX = 64
+const imageCache = new Map<string, string>()
+const cacheKey = (scope: HermesConnectionOptions, src: string) => `${scope.connection ?? ""}\0${scope.profile ?? ""}\0${src}`
+function remember(key: string, url: string) {
+  imageCache.delete(key)
+  imageCache.set(key, url)
+  if (imageCache.size > IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value!)
+}
 
 /** Картинка вложения: путь читает ядро (`ctx.hermes.readImage`), `data:` как есть. Щелчок: во весь экран. */
 export function MessageImage({ ctx, src, scope, onError }: { ctx: PluginContext; src: string; scope: HermesConnectionOptions; onError?: (e: unknown) => void }) {
   const t = useT(ctx)
   const inline = src.startsWith("data:") || /^https?:\/\//.test(src)
-  const [url, setUrl] = useState<string | null>(inline ? src : null)
+  const [url, setUrl] = useState<string | null>(() => (inline ? src : (imageCache.get(cacheKey(scope, src)) ?? null)))
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (inline) return
+    if (inline || imageCache.has(cacheKey(scope, src))) return
     let alive = true
     ctx.hermes.readImage(src, scope).then(
       (u) => {
+        remember(cacheKey(scope, src), u)
         if (alive) setUrl(u)
       },
       (e) => {
@@ -46,15 +62,16 @@ export function MessageImage({ ctx, src, scope, onError }: { ctx: PluginContext;
   const name = baseName(src.startsWith("data:") ? t("image.pasted") : src)
   if (!url) {
     return (
-      <span
-        data-testid="hermes-image"
-        data-state={error ? "missing" : "loading"}
-        title={error ? `${src}\n${error}` : src}
-        className="flex h-16 w-24 flex-col items-center justify-center gap-1 rounded-md border bg-background/40 px-1 text-[10px] text-muted-foreground"
-      >
-        {error ? <ImageOffIcon className="size-4" /> : <LoaderCircleIcon className="size-4 animate-spin" />}
-        <span className="max-w-full truncate">{name}</span>
-      </span>
+      <Tip content={error ? `${src}\n${error}` : src}>
+        <span
+          data-testid="hermes-image"
+          data-state={error ? "missing" : "loading"}
+          className="flex h-16 w-24 flex-col items-center justify-center gap-1 rounded-md border bg-background/40 px-1 text-[10px] text-muted-foreground"
+        >
+          {error ? <ImageOffIcon className="size-4" /> : <LoaderCircleIcon className="size-4 animate-spin" />}
+          <span className="max-w-full truncate">{name}</span>
+        </span>
+      </Tip>
     )
   }
   return (

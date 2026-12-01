@@ -45,6 +45,8 @@ const ATTACH_TIMEOUT: Duration = Duration::from_secs(75);
 /// на минуты; дольше: плагин повторяет запрос с тем же `request_id`, gateway вернёт итог).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT_MAX: Duration = Duration::from_secs(600);
+/// Папки сессии и проектов для просмотра файла агента (`session.info`, `projects.list`).
+const FOLDERS_TIMEOUT: Duration = Duration::from_secs(15);
 
 // ---------- ошибки ----------
 
@@ -814,6 +816,75 @@ impl HermesState {
         });
     }
 
+    /// Папки, где лежат файлы агента, берутся со слов gateway, а не плагина: `cwd` сессии
+    /// (`session.info`, нужна живая сессия) и папки проектов (`projects.list`).
+    fn session_folders(
+        &self,
+        conn: &Conn,
+        session: Option<&str>,
+    ) -> Result<(Option<String>, Vec<String>)> {
+        let cwd = match session {
+            Some(id) => conn
+                .request(
+                    "session.info",
+                    serde_json::json!({ "session_id": id }),
+                    FOLDERS_TIMEOUT,
+                )?
+                .get("cwd")
+                .and_then(Value::as_str)
+                .filter(|c| c.starts_with('/'))
+                .map(String::from),
+            None => None,
+        };
+        let mut roots: Vec<String> = cwd.iter().cloned().collect();
+        // Без проектов (старый Hermes): только папка сессии.
+        if let Ok(v) = conn.request("projects.list", serde_json::json!({}), FOLDERS_TIMEOUT) {
+            for p in v["projects"].as_array().into_iter().flatten() {
+                if p["archived"] == true {
+                    continue;
+                }
+                let folders = p["folders"].as_array().into_iter().flatten();
+                roots.extend(
+                    folders
+                        .filter_map(|f| f["path"].as_str())
+                        .chain(p["primary_path"].as_str())
+                        .filter(|x| x.starts_with('/'))
+                        .map(String::from),
+                );
+            }
+        }
+        Ok((cwd, roots))
+    }
+
+    /// Файл из ответа агента: абсолютный путь (`media::resolve_path`: от папки сессии и дома),
+    /// папки, где его можно показать, и подключение хоста (`None`: этот компьютер).
+    #[allow(clippy::type_complexity)]
+    fn agent_file(
+        &self,
+        plugin: &str,
+        connection: &str,
+        profile: Option<String>,
+        session: Option<&str>,
+        path: &str,
+    ) -> Result<(String, Vec<String>, Option<Arc<dyn Backend>>)> {
+        let conn = self.get(plugin, connection, profile.clone())?;
+        let (cwd, roots) = self.session_folders(&conn, session)?;
+        let remote = connection != LOCAL && self.program.connection(connection)?.remote();
+        let backend = if remote {
+            Some(self.remote_backend(connection)?)
+        } else {
+            None
+        };
+        let tilde = path.trim() == "~" || path.trim().starts_with("~/");
+        let home = match &backend {
+            _ if !tilde => None,
+            Some(b) => b.default_cwd(profile.as_deref())?,
+            None => std::env::var("HOME").ok(),
+        };
+        let full = media::resolve_path(path, cwd.as_deref(), home.as_deref())?;
+        Ok((full, roots, backend))
+    }
+
     /// Удалённое подключение для работы с файлами хоста (через его HTTP-сервер).
     fn remote_backend(&self, connection: &str) -> Result<Arc<dyn Backend>> {
         let (spec, backend) = self.backend(connection)?;
@@ -1119,6 +1190,64 @@ pub async fn hermes_read_preview(
                 .read_html(&path, profile.as_deref());
         }
         media::read_html(&path)
+    })
+    .await
+    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
+}
+
+/// Путь из ответа агента (`` `docs/a.md` ``, `~/x`, `/etc/y`) как абсолютный: относительный
+/// от папки сессии `session` (её называет gateway), `~` от дома (у удалённого на хосте).
+/// Файл не читается и может не существовать.
+#[tauri::command]
+pub async fn hermes_resolve_path(
+    app: AppHandle,
+    plugin: String,
+    connection: Option<String>,
+    profile: Option<String>,
+    session: Option<String>,
+    path: String,
+) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<HermesState>();
+        let connection = connection.as_deref().unwrap_or(LOCAL);
+        let (full, _, _) =
+            state.agent_file(&plugin, connection, profile, session.as_deref(), &path)?;
+        Ok(full)
+    })
+    .await
+    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
+}
+
+/// Текстовый файл из ответа агента для просмотра (`media::read_text`, до 2 МБ, не двоичный):
+/// только внутри папки сессии, папок проектов и (у этого компьютера) папки Hermes. Путь как в
+/// `hermes_resolve_path`; ответ: настоящий путь и текст.
+#[tauri::command]
+pub async fn hermes_read_text(
+    app: AppHandle,
+    plugin: String,
+    connection: Option<String>,
+    profile: Option<String>,
+    session: Option<String>,
+    path: String,
+) -> Result<media::TextFile> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<HermesState>();
+        let connection = connection.as_deref().unwrap_or(LOCAL);
+        let (full, roots, backend) = state.agent_file(
+            &plugin,
+            connection,
+            profile.clone(),
+            session.as_deref(),
+            &path,
+        )?;
+        match backend {
+            Some(b) => b.read_text(&full, profile.as_deref(), &roots),
+            None => {
+                let mut roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
+                roots.extend(media::hermes_roots());
+                media::read_text(&full, &roots)
+            }
+        }
     })
     .await
     .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?

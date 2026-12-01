@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Item } from "../src/model.ts"
-import { agentFiles, openWay, parseStats, sameFiles, sessionFacts } from "../src/session-stats.ts"
+import { agentFiles, contextMeter, parseStats, sameFiles, sessionFacts } from "../src/session-stats.ts"
 
 // Живой ответ session.stats (Hermes, 27.11.2026).
 const LIVE = {
@@ -12,7 +12,7 @@ const LIVE = {
   compression_count: 0, avg_latency_s: 5.04, tokens_per_s: 68.08, last_turn_tokens: 3431, rate_limit: null,
   active_subagents: 0, model: "claude-opus-5-5", provider: "anthropic", fallback_model: null,
 }
-const fmt = { rate: (n: string) => `${n} tok/s`, seconds: (n: string) => `${n} s` }
+const fmt = { rate: (n: string) => `${n} tok/s`, seconds: (n: string) => `${n} s`, unknown: { value: "unknown", title: "after reply" } }
 const noLive = { model: null, provider: null, reasoning: null, usage: null }
 
 test("сессия: строки /status из живого ответа session.stats", () => {
@@ -34,6 +34,18 @@ test("сессия: строки /status из живого ответа session.
   )
   assert.equal(f.context, 0.087528)
   assert.equal(f.rows.find((r) => r.key === "context")?.title, "87,528 / 1,000,000")
+})
+
+test("сессия: без живого агента контекст 0 показывается как «неизвестно» с подсказкой", () => {
+  // Ответ session.stats для выгруженного агента (usage_stats(None)): context_tokens 0, предела нет.
+  const stats = parseStats({ ...LIVE, last_prompt_tokens: 0, context_tokens: 0, context_length: null, avg_latency_s: null, tokens_per_s: null })
+  assert.equal(stats.contextTokens, null)
+  const f = sessionFacts(stats, noLive, "en", fmt)
+  assert.deepEqual(f.rows.find((r) => r.key === "context"), { key: "context", value: "unknown", title: "after reply" })
+  assert.equal(f.context, null)
+  // Живое значение из чата важнее неизвестного из статистики.
+  const live = { ...noLive, usage: { contextTokens: 1200, contextLength: 10000 } }
+  assert.equal(sessionFacts(stats, live, "en", fmt).rows.find((r) => r.key === "context")?.value, "1.2K / 10K · 12%")
 })
 
 test("сессия: живое состояние чата важнее статистики, пустое не показывается", () => {
@@ -66,10 +78,14 @@ test("файлы агента: MEDIA из ответов, без повторо�
   assert.ok(!sameFiles(files, files.slice(1)))
 })
 
-test("файлы агента: как открыть", () => {
-  assert.equal(openWay("/a/x.PNG"), "view")
-  assert.equal(openWay("/a/page.html"), "view")
-  assert.equal(openWay("/a/План.md"), "library")
-  assert.equal(openWay("/a/bench.php"), "external")
-  assert.equal(openWay("/a/noext"), "external")
+test("индикатор контекста: процент и пороги цвета 75% и 90% по видимому проценту", () => {
+  assert.deepEqual(contextMeter(116_912, 1_000_000), { percent: 12, level: "normal" })
+  assert.deepEqual(contextMeter(744_000, 1_000_000), { percent: 74, level: "normal" })
+  // 74,6% видно как «75%», и цвет уже жёлтый.
+  assert.deepEqual(contextMeter(746_000, 1_000_000), { percent: 75, level: "warning" })
+  assert.deepEqual(contextMeter(895_000, 1_000_000), { percent: 90, level: "critical" })
+  assert.deepEqual(contextMeter(1_200_000, 1_000_000), { percent: 100, level: "critical" })
+  assert.deepEqual(contextMeter(0, 1_000_000), { percent: 0, level: "normal" })
+  // Предел неизвестен: процента нет.
+  assert.deepEqual(contextMeter(5000, null), { percent: null, level: "normal" })
 })

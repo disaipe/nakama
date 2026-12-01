@@ -100,6 +100,7 @@ export interface SpaceBadge {
 export interface SidebarSectionSpec {
   /** Уникален в пределах плагина. */
   id: string
+  /** Заголовок секции; пустая строка: секция без заголовка (строка-ссылка над другой секцией). */
   title: Label
   component: ComponentType
   /** Кнопка справа от заголовка (например, «добавить»). */
@@ -1403,6 +1404,12 @@ export type HermesMethod =
   | "subagent.list"
   | "process.list"
   | "process.stop"
+  /**
+   * Задачи по расписанию профиля: `{action: "list", include_disabled?}` → `{jobs, count}`;
+   * `{action: "add", name, schedule, prompt, repeat?, deliver?}` → `{job_id, job}`;
+   * `{action: "pause" | "resume" | "remove", name: <job_id>}`. Ошибка инструмента: `{success: false, error}`.
+   */
+  | "cron.manage"
 
 /**
  * `not_found`: нет программы `hermes`, соединения или вопроса агента; `not_approved`: программа
@@ -1600,6 +1607,19 @@ export interface PluginHermes {
    * `sandbox="allow-scripts"` (без `allow-same-origin`).
    */
   readPreview(path: string, options?: HermesConnectionOptions): Promise<string>
+  /**
+   * Путь из ответа агента (`` `docs/a.md` ``, `~/x.md`, `/etc/y`) как абсолютный: относительный:
+   * от папки сессии `session` (её называет gateway, нужна живая сессия), `~`: от дома (у удалённого
+   * подключения на хосте). Файл не читается и может не существовать.
+   */
+  resolvePath(path: string, options?: HermesConnectionOptions & { session?: string }): Promise<string>
+  /**
+   * Текстовый файл из ответа агента для просмотра (путь как в `resolvePath`): до 2 МБ, не двоичный
+   * (иначе `invalid`), только внутри папки сессии, папок проектов Hermes и (у этого компьютера)
+   * папки Hermes: проверка после разрешения ссылок, другое: `denied`, нет файла: `not_found`.
+   * Ответ: настоящий путь и текст (не UTF-8: с заменой знаков).
+   */
+  readText(path: string, options?: HermesConnectionOptions & { session?: string }): Promise<{ path: string; text: string }>
   /** Папка (папка проекта Hermes) в файловом менеджере: только существующий каталог этого компьютера, иначе `denied`/`not_found`. */
   openFolder(path: string): Promise<void>
   /**

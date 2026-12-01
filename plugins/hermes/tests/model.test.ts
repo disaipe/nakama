@@ -205,3 +205,15 @@ test("снимок resume: ход идёт, точка повтора, откр�
   const same = applyEvent(s, { type: "message.delta", seq: 39, replay_epoch: "e7", payload: { text: "старое" } })
   assert.equal(same, s)
 })
+
+test("снимок resume: заполнение контекста из info.usage", () => {
+  // Вид `tui_usage` gateway (`gateway/session_usage.py`).
+  const s = applySnapshot(emptyChat(), { info: { usage: { model: "m", input: 10, context_used: 30000, context_max: 200000, context_percent: 15 } } })
+  assert.deepEqual(s.usage, { contextTokens: 30000, contextLength: 200000 })
+  // Сохранённая строка сессии без агента: счётчики есть, контекста нет: индикатор не выдумывается.
+  assert.equal(applySnapshot(emptyChat(), { info: { usage: { model: "m", input: 10 } } }).usage, null)
+  assert.equal(applySnapshot(emptyChat(), { info: {} }).usage, null)
+  // Живое событие после снимка свежее.
+  const next = applyEvent(s, { type: "session.usage", payload: { context_tokens: 31000, context_length: 200000 } })
+  assert.deepEqual(next.usage, { contextTokens: 31000, contextLength: 200000 })
+})

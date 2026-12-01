@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   AlertTriangleIcon,
@@ -31,10 +32,12 @@ import { LogInIcon, TriangleAlertIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Agent, Attachment } from "./agent.ts"
 import { copyText } from "./clipboard.ts"
 import { CHAT_FONT_SIZE_DEFAULT, chatFontVars } from "./chat-font.ts"
 import { WorkStack } from "./work-stack.tsx"
+import { contextMeter } from "./session-stats.ts"
 import { ModelPicker, type Route } from "./model-picker.tsx"
 import { Composer } from "./composer.tsx"
 import { Markdown, Plain } from "./markdown.tsx"
@@ -58,7 +61,9 @@ import {
 } from "./model.ts"
 import { PreviewFrame } from "./preview-frame.tsx"
 import { MediaCard, type MediaHost } from "./media-card.tsx"
+import { anchoredOffset, estimateRow, rowIndexOf, rowKey, type Row } from "./chat-rows.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./slash.ts"
+import { Tip } from "./tip.tsx"
 
 /** Плашка подключения: подключаемся, переподключаемся, не вышло, нужен вход, Hermes устарел. */
 export function ConnectionBanner({ ctx, agent, title }: { ctx: PluginContext; agent: Agent; title?: string }) {
@@ -132,13 +137,19 @@ export function ConnectionBanner({ ctx, agent, title }: { ctx: PluginContext; ag
 /** Новая сессия: папка и первое сообщение. Сессия создаётся при отправке. */
 export function NewChat({ ctx, agent, draft }: { ctx: PluginContext; agent: Agent; draft: string | null }) {
   const t = useT(ctx)
+  // Поле ввода получает фокус само только в группе в фокусе.
+  const { focused } = usePagePlace()
   // Своя папка у каждой вкладки формы: страница одна на все вкладки, форма пересоздаётся по `key`.
   const [cwd, setCwdState] = useState(() => agent.draftFolder(draft))
   const setCwd = (value: string) => {
     setCwdState(value)
     agent.setDraftFolder(draft, value)
   }
-  const [text, setText] = useState("")
+  const [text, setTextState] = useState(() => agent.draftMessage(draft))
+  const setText = (value: string) => {
+    setTextState(value)
+    agent.setDraftMessage(draft, value)
+  }
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [route, setRoute] = useState<Route>({ model: null, provider: null, reasoning: null })
   const [busy, setBusy] = useState(false)
@@ -209,7 +220,7 @@ export function NewChat({ ctx, agent, draft }: { ctx: PluginContext; agent: Agen
         onAttachments={setAttachments}
         onSend={() => void send()}
         disabled={busy || !agent.connected}
-        autoFocus
+        autoFocus={focused}
         testId="hermes-new-input"
       />
     </div>
@@ -218,6 +229,7 @@ export function NewChat({ ctx, agent, draft }: { ctx: PluginContext; agent: Agen
 
 export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent; id: string }) {
   const t = useT(ctx)
+  const { focused } = usePagePlace()
   const [wide] = useSetting(ctx, "wide", false)
   const [showTools] = useSetting(ctx, "showTools", true)
   const [showReasoning] = useSetting(ctx, "showReasoning", false)
@@ -230,6 +242,114 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
   const row = agent.row(id)
   const scroller = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  // Лента виртуальная: в DOM только видимые сообщения и запас вокруг (длинная сессия: тысячи строк).
+  const rows = useMemo(
+    () => groupRuns(visibleItems(s.items, { tools: showTools, reasoning: showReasoning }), (it) => (it.kind === "machine" ? it : null)),
+    [s.items, showTools, showReasoning],
+  )
+  const keys = useMemo(() => rows.map(rowKey), [rows])
+  // Высота шапки ленты («Показать ранние», ошибка): отступ списка от начала прокрутки.
+  const head = useRef<HTMLDivElement>(null)
+  const [headHeight, setHeadHeight] = useState(12)
+  useEffect(() => {
+    const el = head.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setHeadHeight(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  // Раскрытые карточки (инструменты, уведомления) переживают уход сообщения за край ленты.
+  const [opened] = useState(() => new Set<string>())
+  // Видимое место ленты: верхняя нарисованная строка и её отступ от края области. В WebKit нет
+  // привязки прокрутки: когда меняются высоты строк выше (первое измерение, догрузилась картинка) или
+  // сверху добавились ранние сообщения, после отрисовки и до кадра возвращаем эту строку на место.
+  const list = useRef<HTMLDivElement>(null)
+  const anchor = useRef<{ key: string; delta: number } | null>(null)
+  // eslint-disable-next-line react-hooks/incompatible-library -- значения виртуализатора читаются только при отрисовке ленты
+  const virt = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => estimateRow(rows[i] as Row<{ id: string; kind: string; text?: string }>),
+    getItemKey: (i) => keys[i]!,
+    // Запас строк за краем: входящая в экран строка уже измерена (шаг колеса или PageUp: сотни px).
+    overscan: 24,
+    scrollMargin: headHeight,
+    // Открытый чат начинается снизу.
+    initialOffset: () => Number.MAX_SAFE_INTEGER,
+  })
+  useLayoutEffect(() => {
+    // Свои поправки прокрутки библиотеки выключены: она сверяет «строка выше экрана» по устаревшим
+    // позициям и при прокрутке вверх пропускает часть строк: место держит `keepPlace`.
+    virt.shouldAdjustScrollPositionOnItemSizeChange = () => false
+  }, [virt])
+  // Прокрутка, при которой запомнено место: сдвинул кто-то другой (пользователь, «Показать в чате»),
+  // место запоминается заново, а не возвращается.
+  const placedAt = useRef(0)
+  function capture() {
+    const el = scroller.current
+    const box = list.current
+    if (!el || !box) return
+    if (stick.current) {
+      placedAt.current = el.scrollTop
+      return
+    }
+    const top = el.getBoundingClientRect().top
+    let best: { key: string; delta: number } | null = null
+    for (const row of box.children as HTMLCollectionOf<HTMLElement>) {
+      const r = row.getBoundingClientRect()
+      if (r.bottom > top && (!best || r.top - top < best.delta)) best = { key: row.dataset.key!, delta: r.top - top }
+    }
+    // Строки для этого места ещё не нарисованы (над первой пусто): запомнить после отрисовки,
+    // прокрутка остаётся «сдвинутой», и эффект после отрисовки вызовет `capture` снова.
+    if (!best || (best.delta > 1 && el.scrollTop > headHeight)) return
+    anchor.current = best
+    placedAt.current = el.scrollTop
+  }
+  // После каждой отрисовки, до кадра: внизу: держаться низа; прокрутку двигали: запомнить место;
+  // иначе (поменялись высоты, сверху добавились сообщения): вернуть запомненную строку на место.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    // Прокрутку сдвинули (библиотека перерисовывает ленту прямо из события прокрутки, раньше
+    // `onScroll`): сначала понять, внизу ли теперь, и запомнить место, а не тянуть назад.
+    if (Math.abs(el.scrollTop - placedAt.current) >= 1) {
+      stick.current = atBottom(el)
+      return capture()
+    }
+    if (stick.current) {
+      el.scrollTop = el.scrollHeight
+      placedAt.current = el.scrollTop
+      return
+    }
+    const a = anchor.current
+    if (!a) return
+    const row = list.current?.querySelector<HTMLElement>(`:scope > [data-key="${CSS.escape(a.key)}"]`)
+    if (row) {
+      const d = row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.delta
+      if (Math.abs(d) >= 1) el.scrollTop += d
+    } else {
+      // Строки нет в DOM (сверху добавились сообщения, она вне отрисованного): по расчётным позициям.
+      virt.getVirtualItems()
+      const top = anchoredOffset(keys, virt.measurementsCache.map((m) => m.start), a)
+      if (top !== null) el.scrollTop = top
+    }
+    placedAt.current = el.scrollTop
+  })
+  const loadOlder = () => {
+    stick.current = false
+    capture()
+    void agent.loadOlder(id)
+  }
+  // «Показать в чате» из правой панели.
+  const reveal = agent.revealRequest?.id === id ? agent.revealRequest : null
+  useEffect(() => {
+    if (!reveal) return
+    agent.doneReveal(reveal.rev)
+    const i = rowIndexOf(rows, reveal.itemId)
+    if (i < 0) return
+    stick.current = false
+    virt.scrollToIndex(i, { align: "center" })
+  }, [agent, reveal, rows, virt])
   const [draft, setDraft] = useState(() => ctx.settings.get<Record<string, string>>("drafts", {})[id] ?? "")
 
   // Черновик сообщения переживает переключение вкладок и перезапуск.
@@ -255,11 +375,6 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
     if (prefill) agent.doneRequest(prefill.rev)
   }, [agent, prefill])
 
-  // Внизу: остаёмся внизу при новых сообщениях; пользователь прокрутил вверх: не мешаем.
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (el && stick.current) el.scrollTop = el.scrollHeight
-  })
 
   const attachments = agent.attachmentsOf(id)
   const send = (how?: "queue") => {
@@ -280,55 +395,74 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
         </span>
         <span className="flex-1" />
         <ModelButton ctx={ctx} agent={agent} id={id} />
-        {s.usage && (
-          <span className="shrink-0" title={t("usage.title")}>
-            {t("usage.short", { used: kilo(s.usage.contextTokens), total: s.usage.contextLength ? kilo(s.usage.contextLength) : "?" })}
-          </span>
-        )}
+        {s.usage && <ContextMeter ctx={ctx} agent={agent} id={id} used={s.usage.contextTokens} limit={s.usage.contextLength} />}
       </div>
       <div
         ref={scroller}
         data-testid="hermes-messages"
-        className="hm-chat min-h-0 flex-1 overflow-y-auto rounded-lg border"
+        className="hm-chat relative min-h-0 flex-1 overflow-y-auto rounded-lg border"
         style={fontVars}
         onScroll={(e) => {
           const el = e.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
+          stick.current = atBottom(el)
+          // Отголосок своей же поправки: место уже верное.
+          if (Math.abs(el.scrollTop - placedAt.current) >= 1) capture()
         }}
       >
-        <div className={cn("mx-auto flex w-full flex-col gap-3 px-4 py-3", !wide && "max-w-3xl")}>
-          {chat.olderCursor && (
-            <Button variant="ghost" size="sm" className="self-center" disabled={chat.loadingOlder} onClick={() => void agent.loadOlder(id)}>
-              {chat.loadingOlder ? <LoaderCircleIcon className="animate-spin" /> : null}
-              {t("history.older")}
-            </Button>
-          )}
-          {chat.loading && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.loading")}</p>}
-          {chat.error && (
-            <div className="flex items-center gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
-              <AlertTriangleIcon className="size-4 shrink-0" />
-              <span className="min-w-0 flex-1">{t("history.error", { reason: chat.error })}</span>
-              <Button size="sm" variant="outline" onClick={() => void agent.load(id)}>
-                {t("conn.retry")}
+        <div className={cn("mx-auto w-full px-4", !wide && "max-w-3xl")}>
+          <div ref={head} className="flex flex-col gap-3 pt-3 has-[*]:pb-3">
+            {chat.olderCursor && (
+              <Button variant="ghost" size="sm" className="self-center" disabled={chat.loadingOlder} onClick={loadOlder}>
+                {chat.loadingOlder ? <LoaderCircleIcon className="animate-spin" /> : null}
+                {t("history.older")}
               </Button>
+            )}
+            {chat.loading && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.loading")}</p>}
+            {chat.error && (
+              <div className="flex items-center gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
+                <AlertTriangleIcon className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1">{t("history.error", { reason: chat.error })}</span>
+                <Button size="sm" variant="outline" onClick={() => void agent.load(id)}>
+                  {t("conn.retry")}
+                </Button>
+              </div>
+            )}
+            {!chat.loading && !chat.error && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.empty")}</p>}
+          </div>
+          <KeptOpen.Provider value={opened}>
+            <div ref={list} className="relative w-full" style={{ height: virt.getTotalSize() }} data-hermes-rows={rows.length}>
+              {virt.getVirtualItems().map((v) => {
+                const item = rows[v.index]!
+                return (
+                  <div
+                    key={v.key}
+                    data-index={v.index}
+                    data-key={v.key}
+                    ref={virt.measureElement}
+                    className="absolute top-0 left-0 flex w-full flex-col pb-3"
+                    style={{ transform: `translateY(${v.start - headHeight}px)` }}
+                  >
+                    {isRun(item) ? (
+                      <MachineRunView ctx={ctx} run={item} />
+                    ) : (
+                      <ItemView ctx={ctx} agent={agent} id={id} item={item} answer={answers.has(item.id)} busy={s.running} />
+                    )}
+                  </div>
+                )
+              })}
             </div>
-          )}
-          {!chat.loading && !chat.error && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.empty")}</p>}
-          {groupRuns(visibleItems(s.items, { tools: showTools, reasoning: showReasoning }), (it) => (it.kind === "machine" ? it : null)).map((item) =>
-            isRun(item) ? (
-              <MachineRunView key={item.first.id} ctx={ctx} run={item} />
-            ) : (
-              <ItemView key={item.id} ctx={ctx} agent={agent} id={id} item={item} answer={answers.has(item.id)} busy={s.running} />
-          ))}
-          {s.running && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-status">
-              <LoaderCircleIcon className="size-3.5 animate-spin" />
-              <span className="truncate">{s.status || t("status.working")}</span>
-            </div>
-          )}
-          {s.questions.map((q) => (
-            <QuestionCard key={q.key} ctx={ctx} onAnswer={(v) => void agent.answer(id, q, v)} onClarify={(answers) => void agent.answerClarify(id, q, answers)} q={q} />
-          ))}
+          </KeptOpen.Provider>
+          <div className="flex flex-col gap-3 has-[*]:pb-3">
+            {s.running && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-status">
+                <LoaderCircleIcon className="size-3.5 animate-spin" />
+                <span className="truncate">{s.status || t("status.working")}</span>
+              </div>
+            )}
+            {s.questions.map((q) => (
+              <QuestionCard key={q.key} ctx={ctx} onAnswer={(v) => void agent.answer(id, q, v)} onClarify={(answers) => void agent.answerClarify(id, q, answers)} q={q} />
+            ))}
+          </div>
         </div>
       </div>
       <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")} style={fontVars}>
@@ -345,7 +479,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
           disabled={!agent.connected}
           running={s.running}
           onStop={() => void agent.interrupt(id)}
-          autoFocus
+          autoFocus={focused}
           testId="hermes-input"
         />
       </div>
@@ -362,22 +496,28 @@ function ViewToggles({ ctx }: { ctx: PluginContext }) {
   const toggle = (on: boolean) => cn("rounded p-1 hover:bg-muted hover:text-foreground", on && "bg-muted text-foreground")
   return (
     <div className="flex shrink-0 items-center gap-0.5" data-testid="hermes-view">
-      <button type="button" className={toggle(wide)} aria-pressed={wide} data-view="wide" title={wide ? t("view.column") : t("view.wide")} onClick={() => setWide(!wide)}>
-        {wide ? <FoldHorizontalIcon className="size-3.5" /> : <UnfoldHorizontalIcon className="size-3.5" />}
-      </button>
-      <button type="button" className={toggle(tools)} aria-pressed={tools} data-view="tools" title={tools ? t("view.hideTools") : t("view.showTools")} onClick={() => setTools(!tools)}>
-        <WrenchIcon className="size-3.5" />
-      </button>
-      <button
-        type="button"
-        className={toggle(reasoning)}
-        aria-pressed={reasoning}
-        data-view="reasoning"
-        title={reasoning ? t("view.hideReasoning") : t("view.showReasoning")}
-        onClick={() => setReasoning(!reasoning)}
-      >
-        <BrainIcon className="size-3.5" />
-      </button>
+      <Tip content={wide ? t("view.column") : t("view.wide")}>
+        <button type="button" className={toggle(wide)} aria-pressed={wide} aria-label={wide ? t("view.column") : t("view.wide")} data-view="wide" onClick={() => setWide(!wide)}>
+          {wide ? <FoldHorizontalIcon className="size-3.5" /> : <UnfoldHorizontalIcon className="size-3.5" />}
+        </button>
+      </Tip>
+      <Tip content={tools ? t("view.hideTools") : t("view.showTools")}>
+        <button type="button" className={toggle(tools)} aria-pressed={tools} aria-label={tools ? t("view.hideTools") : t("view.showTools")} data-view="tools" onClick={() => setTools(!tools)}>
+          <WrenchIcon className="size-3.5" />
+        </button>
+      </Tip>
+      <Tip content={reasoning ? t("view.hideReasoning") : t("view.showReasoning")}>
+        <button
+          type="button"
+          className={toggle(reasoning)}
+          aria-pressed={reasoning}
+          aria-label={reasoning ? t("view.hideReasoning") : t("view.showReasoning")}
+          data-view="reasoning"
+          onClick={() => setReasoning(!reasoning)}
+        >
+          <BrainIcon className="size-3.5" />
+        </button>
+      </Tip>
     </div>
   )
 }
@@ -401,19 +541,20 @@ function ModelButton({ ctx, agent, id }: { ctx: PluginContext; agent: Agent; id:
   if (!model) return null
   return (
     <>
-      <button
-        ref={button}
-        type="button"
-        data-testid="hermes-model"
-        aria-expanded={!!anchor}
-        className="flex shrink-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
-        title={t("model.title")}
-        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
-      >
-        <span>{model}</span>
-        {s.reasoning && <span className="rounded bg-muted px-1 text-[10px]">{t(`reasoning.${s.reasoning}`, { defaultValue: s.reasoning })}</span>}
-        <ChevronDownIcon className="size-3" />
-      </button>
+      <Tip content={t("model.title")}>
+        <button
+          ref={button}
+          type="button"
+          data-testid="hermes-model"
+          aria-expanded={!!anchor}
+          className="flex shrink-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
+          onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+        >
+          <span>{model}</span>
+          {s.reasoning && <span className="rounded bg-muted px-1 text-[10px]">{t(`reasoning.${s.reasoning}`, { defaultValue: s.reasoning })}</span>}
+          <ChevronDownIcon className="size-3" />
+        </button>
+      </Tip>
       {anchor && (
         <ModelPicker
           ctx={ctx}
@@ -468,9 +609,97 @@ function NewModelButton({ ctx, agent, route, onChange }: { ctx: PluginContext; a
   )
 }
 
+/** Лента у нижнего края: новые сообщения тянут её вниз. */
+const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40
+
 const kilo = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n % 1_000_000 ? 1 : 0)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n))
 
-function ItemView({ ctx, agent, id, item, answer, busy }: { ctx: PluginContext; agent: Agent; id: string; item: Item; answer: boolean; busy: boolean }) {
+/** Кольцо заполнения 14 px: окружность r=5.5, линия 2 (поворот на −90°: начало сверху). */
+const RING_R = 5.5
+const RING_C = 2 * Math.PI * RING_R
+
+const LEVEL_CLASS = { normal: "", warning: "text-warning", critical: "text-destructive" } as const
+/** Полоса в подсказке: фон подсказки: `foreground`, поэтому обычный уровень рисуется цветом `background`. */
+const LEVEL_BAR = { normal: "bg-background/80", warning: "bg-warning", critical: "bg-destructive" } as const
+
+/**
+ * Заполнение контекста над чатом: кольцо и процент (предел неизвестен: пустое кольцо и токены).
+ * Наведение или фокус: подсказка shadcn с полосой, точными числами и числом сжатий
+ * (`session.stats` перечитывается при открытии подсказки).
+ */
+function ContextMeter({ ctx, agent, id, used, limit }: { ctx: PluginContext; agent: Agent; id: string; used: number; limit: number | null }) {
+  const t = useT(ctx)
+  const lang = ctx.i18n.language
+  const { percent, level } = contextMeter(used, limit)
+  const numbers =
+    percent === null
+      ? t("usage.tooltipUnknown", { used: used.toLocaleString(lang) })
+      : t("usage.tooltip", { used: used.toLocaleString(lang), total: limit!.toLocaleString(lang), percent })
+  const compressions = agent.statsOf(id)?.compressions ?? 0
+  return (
+    <Tooltip onOpenChange={(open) => open && void agent.refreshStats(id)}>
+      <TooltipTrigger asChild>
+        <span
+          tabIndex={0}
+          className={cn(
+            "flex shrink-0 cursor-help items-center gap-1 rounded px-1 tabular-nums outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+            level === "normal" ? "hover:text-foreground" : LEVEL_CLASS[level],
+          )}
+          role="meter"
+          aria-label={t("usage.label")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent ?? undefined}
+          aria-valuetext={numbers}
+          data-testid="hermes-usage"
+          data-level={level}
+        >
+          <svg viewBox="0 0 14 14" className="size-3.5 -rotate-90" aria-hidden>
+            <circle cx="7" cy="7" r={RING_R} fill="none" strokeWidth="2" className="stroke-muted-foreground/30" />
+            {percent !== null && percent > 0 && (
+              <circle cx="7" cy="7" r={RING_R} fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={`${(RING_C * percent) / 100} ${RING_C}`} className={cn(level === "normal" ? "stroke-foreground/70" : "stroke-current")} />
+            )}
+          </svg>
+          {percent === null ? kilo(used) : `${percent}%`}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={4} collisionPadding={8} className="flex-col items-stretch gap-1.5" data-testid="hermes-usage-tooltip">
+        <span className="font-medium">{t("usage.label")}</span>
+        {percent !== null && (
+          <span className="h-1.5 w-48 overflow-hidden rounded-full bg-background/25">
+            <span className={cn("block h-full rounded-full", LEVEL_BAR[level])} style={{ width: `${Math.max(1, percent)}%` }} />
+          </span>
+        )}
+        <span className="tabular-nums">{numbers}</span>
+        {compressions > 0 && <span className="opacity-70">{t("usage.compressions", { n: compressions })}</span>}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** Раскрытые карточки ленты (ключи): общие на чат, чтобы раскрытое не сворачивалось при прокрутке. */
+const KeptOpen = createContext<Set<string> | null>(null)
+
+/** Раскрыта ли карточка `key`; состояние помнит чат, а не сама карточка (её размонтирует лента). */
+function useKeptOpen(key: string): [boolean, () => void] {
+  const kept = useContext(KeptOpen)
+  const [open, setOpen] = useState(() => kept?.has(key) ?? false)
+  const toggle = () => {
+    const next = !open
+    if (next) kept?.add(key)
+    else kept?.delete(key)
+    setOpen(next)
+  }
+  return [open, toggle]
+}
+
+/**
+ * Сообщение чата. Под `memo`: перерисовывается, только когда изменилось само сообщение (элементы
+ * `items` неизменяемы: изменённое заменяется новым объектом) или `answer`/`busy`. Иначе любое
+ * изменение агента (панель файла, вид, событие хода) перерисовывает все сообщения длинной сессии.
+ * Внутри только неизменные поля агента (`scope`, `remote`) и его методы.
+ */
+const ItemView = memo(function ItemView({ ctx, agent, id, item, answer, busy }: { ctx: PluginContext; agent: Agent; id: string; item: Item; answer: boolean; busy: boolean }) {
   switch (item.kind) {
     case "user":
       return <UserBubble ctx={ctx} agent={agent} id={id} item={item} busy={busy} />
@@ -483,7 +712,7 @@ function ItemView({ ctx, agent, id, item, answer, busy }: { ctx: PluginContext; 
     case "machine":
       return null // рисует MachineRunView (подряд идущие одной группой)
   }
-}
+})
 
 const NOTE_ICON: Record<NoticeKind, typeof TerminalIcon> = { process: TerminalIcon, watch: TerminalIcon, agents: BotIcon, cron: ClockIcon, other: InfoIcon }
 
@@ -491,14 +720,21 @@ const clock = (ctx: PluginContext, t?: number) =>
   t ? new Date(t * 1000).toLocaleTimeString(ctx.i18n.language, { hour: "2-digit", minute: "2-digit" }) : ""
 
 /** Уведомления Hermes подряд: одно строкой, несколько свёрнутой группой «N уведомлений». */
-function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item> }) {
+/** Группа собирается заново при каждой отрисовке чата: сравниваем по записям, а не по объекту. */
+const sameRun = (a: { ctx: PluginContext; run: MachineRun<Item> }, b: { ctx: PluginContext; run: MachineRun<Item> }) =>
+  a.ctx === b.ctx &&
+  a.run.first === b.run.first &&
+  a.run.entries.length === b.run.entries.length &&
+  a.run.entries.every((e, i) => e.entry === b.run.entries[i]!.entry && e.time === b.run.entries[i]!.time)
+
+const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item> }) {
   const t = useT(ctx)
-  const [open, setOpen] = useState(false)
+  const [open, toggle] = useKeptOpen(`run:${run.first.id}`)
   const { entries } = run
   if (entries.length === 1) {
     return (
       <div data-hermes-item="machine" className="min-w-0 rounded-md border text-xs">
-        <MachineRow ctx={ctx} entry={entries[0].entry} time={entries[0].time} />
+        <MachineRow ctx={ctx} entry={entries[0].entry} time={entries[0].time} openKey={entries[0].key} />
       </div>
     )
   }
@@ -509,7 +745,7 @@ function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item
   const to = clock(ctx, entries[entries.length - 1].time)
   return (
     <div data-hermes-item="machine-group" data-count={entries.length} className="min-w-0 rounded-md border text-xs">
-      <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
         <BellIcon className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground">{t("note.group", { count: entries.length })}</span>
@@ -520,17 +756,17 @@ function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item
       {open && (
         <div className="divide-y border-t">
           {entries.map((e) => (
-            <MachineRow key={e.key} ctx={ctx} entry={e.entry} time={e.time} nested />
+            <MachineRow key={e.key} ctx={ctx} entry={e.entry} time={e.time} openKey={e.key} nested />
           ))}
         </div>
       )}
     </div>
   )
-}
+}, sameRun)
 
-function MachineRow({ ctx, entry, time, nested }: { ctx: PluginContext; entry: MachineEntry; time?: number; nested?: boolean }) {
+function MachineRow({ ctx, entry, time, openKey, nested }: { ctx: PluginContext; entry: MachineEntry; time?: number; openKey: string; nested?: boolean }) {
   const t = useT(ctx)
-  const [open, setOpen] = useState(false)
+  const [open, toggle] = useKeptOpen(`note:${openKey}`)
   const Icon = NOTE_ICON[entry.kind]
   const label = entry.kind === "watch" ? t("note.watch", { pattern: entry.pattern ?? "" }) : t(`note.${entry.kind}`)
   const mono = entry.kind === "process" || entry.kind === "watch"
@@ -540,7 +776,7 @@ function MachineRow({ ctx, entry, time, nested }: { ctx: PluginContext; entry: M
       <button
         type="button"
         className={cn("flex w-full min-w-0 items-center gap-1.5 py-1.5 pr-2 text-left text-muted-foreground hover:bg-muted/60", nested ? "pl-6" : "pl-2")}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggle}
         aria-expanded={open}
       >
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
@@ -637,15 +873,16 @@ function UserBubble({ ctx, agent, id, item, busy }: { ctx: PluginContext; agent:
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           <span>{t("queued")}</span>
           {item.admissionId && (
-            <button
-              type="button"
-              className="rounded p-0.5 hover:bg-muted hover:text-foreground"
-              title={t("queuedCancel")}
-              aria-label={t("queuedCancel")}
-              onClick={() => void agent.cancelQueued(id, item.admissionId!)}
-            >
-              <XIcon className="size-3" />
-            </button>
+            <Tip content={t("queuedCancel")}>
+              <button
+                type="button"
+                className="rounded p-0.5 hover:bg-muted hover:text-foreground"
+                aria-label={t("queuedCancel")}
+                onClick={() => void agent.cancelQueued(id, item.admissionId!)}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </Tip>
           )}
         </div>
       )}
@@ -675,17 +912,18 @@ function MessageActions({ children }: { children: React.ReactNode }) {
 
 function ActionButton({ label, action, disabled, onClick, children }: { label: string; action: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      className="inline-flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
-      title={label}
-      aria-label={label}
-      data-hermes-action={action}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {children}
-    </button>
+    <Tip content={label}>
+      <button
+        type="button"
+        className="inline-flex size-6 items-center justify-center rounded hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+        aria-label={label}
+        data-hermes-action={action}
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+    </Tip>
   )
 }
 
@@ -711,7 +949,16 @@ function AssistantBlock({
   const [showReasoning] = useSetting(ctx, "showReasoning", false)
   // Пока ответ идёт, директива может прийти не целиком: превью только у готового текста.
   const parts = useMemo(() => (item.streaming ? null : splitPreviews(item.text)), [item.streaming, item.text])
-  const media = useMemo<MediaHost>(() => ({ scope: agent.scope, openFolder: agent.remote ? undefined : (p) => void agent.openFolder(p) }), [agent])
+  const media = useMemo<MediaHost>(
+    () => ({
+      scope: agent.scope,
+      openFolder: agent.remote ? undefined : (p) => void agent.openFolder(p),
+      resolvePath: (p) => agent.resolveAgentPath(id, p),
+      viewPath: (ref) => void agent.viewAgentPath(id, ref),
+      openFile: agent.remote ? undefined : (p) => void agent.openExternal(p),
+    }),
+    [agent, id],
+  )
   return (
     <div
       data-hermes-item="assistant"
@@ -781,11 +1028,11 @@ function AssistantBlock({
 
 function ToolCard({ ctx, item }: { ctx: PluginContext; item: ToolItem }) {
   const t = useT(ctx)
-  const [open, setOpen] = useState(false)
+  const [open, toggle] = useKeptOpen(`tool:${item.id}`)
   const args = item.args == null ? "" : typeof item.args === "string" ? item.args : JSON.stringify(item.args, null, 2)
   return (
     <div data-hermes-item="tool" data-state={item.state} data-tool={item.name} className="min-w-0 rounded-md border text-xs">
-      <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left hover:bg-muted/60" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+      <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
         <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         {item.state === "running" ? (
           <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />

@@ -38,14 +38,15 @@ import {
   type SlashPlan,
   type SnapshotRow,
 } from "./slash.ts"
-import { countWork, isUnread, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
+import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
 import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "./work.ts"
-import { openWay, parseStats, sameStats, type SessionStats } from "./session-stats.ts"
-import { matchKept, nextKept, parseKept, sameKept } from "./kept.ts"
+import { parseStats, sameStats, type SessionStats } from "./session-stats.ts"
+import { matchRows, openTreeSessions } from "./tree-sessions.ts"
 import { branchThrough, findUserRow, questionOf, userOrdinal } from "./message-actions.ts"
 import { moveProject, PROJECT_SORTS, projectForCwd, projectLanes, toggleHidden, sessionProjects, sessionsShown, type SessionsShown, toProject, type Lane, type Project, type ProjectSort, type ProjectView } from "./projects-model.ts"
 import { branchParents } from "./branches.ts"
+import { viewKind, type OpenFile, type PathRef } from "./path-links.ts"
 
 export const CHAT_PAGE = "chat"
 /** Ресурс вкладки ещё не созданной сессии (форма новой сессии). */
@@ -153,7 +154,8 @@ export function toRow(raw: unknown): SessionRow | null {
     running: r.running === true,
     pinned: r.pinned === true,
     messages: typeof r.message_count === "number" ? r.message_count : 0,
-    lastActive: typeof r.last_active_at === "number" ? r.last_active_at : typeof r.started_at === "number" ? r.started_at : 0,
+    // `last_active_at`: `session.list`, `last_active`: строки `projects.tree`.
+    lastActive: typeof r.last_active_at === "number" ? r.last_active_at : typeof r.last_active === "number" ? r.last_active : typeof r.started_at === "number" ? r.started_at : 0,
     cwd: str(r.cwd) || str(r.workspace),
     model: str(r.model),
   }
@@ -230,10 +232,8 @@ export class Agent {
   private listeners = new Set<() => void>()
   private live: SessionRow[] = []
   private stored: SessionRow[] = []
-  /** Сессии, которых gateway сейчас не отдаёт ни в одном списке (`kept.ts`); `null`: ещё не прочитаны из настроек. */
-  private keptRows: SessionRow[] | null = null
-  /** Прошлые списки gateway без поиска: из них берутся пропавшие. */
-  private lastFeed: SessionRow[] = []
+  /** Незавершённые сессии из `projects.tree`: gateway не отдаёт их в `session.list`, пока не откроет (`tree-sessions.ts`). */
+  private openTree: SessionRow[] = []
   private listTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private openTabs = new Set<string>()
@@ -254,18 +254,23 @@ export class Agent {
   /** `session.stats` по сессиям (правая панель); `statsOff`: ядро или gateway метода не знает. */
   private stats = new Map<string, SessionStats>()
   private statsOff = false
-  /** Файл агента в окне просмотра (картинка, HTML): рисует страница чата. */
-  viewing: { id: string; path: string } | null = null
+  /** Файл в панели рядом с чатом, по сессиям (у каждой вкладки чата свой). */
+  private openFiles = new Map<string, OpenFile>()
+  private fileRev = 0
   /** Команды Hermes (`commands.catalog`): синонимы и где команда выполняется. */
   slashCatalog: SlashCatalog = EMPTY_CATALOG
   /** Что делать с сообщением во время хода, по сессиям (`config.get busy`). */
   private busyModes = new Map<string, BusyMode>()
   /** Вкладка формы новой сессии → её папка. */
   private draftCwd = new Map<string, string>()
+  /** Вкладка формы новой сессии → текст поля ввода. */
+  private draftText = new Map<string, string>()
   /** `/btw` и `/bg`, ждущие ответа: `task_id` → строка в чате, которую заменит ответ. */
   private sideTasks = new Map<string, { session: string; notice: string; command: string; kind: "btw" | "bg" }>()
   /** Просьба команды к окну чата: текст в поле ввода (`prefill`) или окно выбора модели (`/model`). */
   uiRequest: { id: string; kind: "prefill" | "model"; text: string; rev: number } | null = null
+  /** Прокрутить чат сессии к сообщению («Показать в чате»): лента виртуальная, сообщения может не быть в DOM. */
+  revealRequest: { id: string; itemId: string; rev: number } | null = null
   private uiRev = 0
   /** Переключить профиль секции (`/profile <имя>`); ставит хранилище профилей. */
   switchProfile: ((name: string) => boolean) | null = null
@@ -294,9 +299,9 @@ export class Agent {
     return this.ctx.settings.get<ReadMarks>("readMarks", {})
   }
 
-  /** Сессию видно: её вкладка активна на открытой странице чата и окно в фокусе. */
+  /** Сессию видно: её вкладка на экране (в любой группе) и окно в фокусе. */
   private seen(id: string) {
-    return this.ctx.app.isFocused() && this.ctx.pages.current() === CHAT_PAGE && this.activeId() === id
+    return this.ctx.app.isFocused() && this.ctx.tabs.shown(CHAT_PAGE).includes(this.resource(id))
   }
 
   /** Прочитать видимое и запомнить новые сессии прочитанными. */
@@ -317,15 +322,20 @@ export class Agent {
   }
 
   private async refreshRoster() {
-    if (this.rosterOff || this.disposed || !this.connected) return
-    try {
-      const next = parseRoster(await this.hermes.request("subagent.roster", {}, { timeoutMs: 10_000 }))
-      if (sameRoster(next, this.roster)) return
-      this.roster = next
-      this.changed()
-    } catch (e) {
-      if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) this.rosterOff = true
+    if (this.disposed || !this.connected) return
+    if (!this.rosterOff) {
+      try {
+        const next = parseRoster(await this.hermes.request("subagent.roster", {}, { timeoutMs: 10_000 }))
+        if (!sameRoster(next, this.roster)) {
+          this.roster = next
+          this.changed()
+        }
+      } catch (e) {
+        if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) this.rosterOff = true
+      }
     }
+    // После свежего опроса: работа сессий без вкладки могла кончиться.
+    this.releaseIdle()
   }
 
   /** Субагенты и фоновые процессы сессии для строки у поля ввода (опрашивает открытый чат). */
@@ -378,26 +388,12 @@ export class Agent {
   }
 
   /**
-   * Открыть файл агента: картинку и HTML в окне просмотра, markdown в библиотеке (если он в её
-   * папке), остальное программой по умолчанию. У удалённого подключения: только просмотр.
+   * Файл агента («Файлы агента» правой панели): картинку, HTML, Markdown и текст рядом с чатом
+   * (этот компьютер: страница «Файл» ядра в соседней группе, удалённый: панель у чата), двоичные:
+   * программой по умолчанию (у удалённого подключения: только уведомление).
    */
-  async openAgentFile(id: string, path: string) {
-    const t = this.ctx.i18n.t
-    const way = openWay(path)
-    if (way === "view") {
-      this.viewing = { id, path }
-      this.changed()
-      return
-    }
-    if (this.remote) {
-      this.ctx.ui.toast(t("files.remote"), { description: path })
-      return
-    }
-    if (way === "library") {
-      const opened = await this.ctx.commands.execute<boolean>("markdown-library.openPath", path).catch(() => false)
-      if (opened) return
-    }
-    await this.openExternal(path)
+  openAgentFile(id: string, path: string) {
+    this.showFile(id, path)
   }
 
   /** Файл агента программой по умолчанию (только этот компьютер; исполняемые ядро не откроет). */
@@ -405,14 +401,94 @@ export class Agent {
     try {
       await this.ctx.hermes.openFile(path)
     } catch (e) {
-      this.ctx.ui.toast(this.ctx.i18n.t("errors.openFile"), { kind: "error", description: describeError(e) })
+      const t = this.ctx.i18n.t
+      if (e instanceof HermesError && e.code === "not_found") this.ctx.ui.toast(t("files.notFound"), { kind: "error", description: path })
+      else this.ctx.ui.toast(t("errors.openFile"), { kind: "error", description: describeError(e) })
     }
   }
 
-  closeViewer() {
-    if (!this.viewing) return
-    this.viewing = null
+  /** Markdown-файл документом библиотеки (только внутри её папок), для правки. */
+  async openInLibrary(path: string) {
+    const opened = await this.ctx.commands.execute<boolean>("markdown-library.openPath", path).catch(() => false)
+    if (!opened) this.ctx.ui.toast(this.ctx.i18n.t("viewer.notInLibrary"), { description: path })
+  }
+
+  /**
+   * Путь из текста ответа (`` `docs/a.md` ``) как абсолютный: относительный ядро отсчитывает от
+   * папки сессии (её называет gateway), `~`: от дома. Не вышло: уведомление и `null`.
+   */
+  async resolveAgentPath(id: string, path: string): Promise<string | null> {
+    try {
+      return await this.ctx.hermes.resolvePath(path, { ...this.scope, session: id })
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.resolvePath"), { kind: "error", description: `${path}\n${describeError(e)}` })
+      return null
+    }
+  }
+
+  /**
+   * Путь из текста ответа (`` `docs/a.md` ``, `src/a.ts:43`): в панели рядом с чатом (со строкой).
+   * Панель открывается сразу с путём как есть, абсолютный путь от ядра подставляется следом;
+   * не вышел: панель закрывается (уведомление показал `resolveAgentPath`).
+   */
+  async viewAgentPath(id: string, ref: PathRef) {
+    // Этот компьютер: страница «Файл» ядра в соседней группе (с правкой); путь сначала абсолютный.
+    if (!this.remote && viewKind(ref.path) !== "external") {
+      const path = await this.resolveAgentPath(id, ref.path)
+      if (path) this.showFile(id, path, ref.line, ref.endLine)
+      return
+    }
+    if (viewKind(ref.path) === "external") {
+      const path = await this.resolveAgentPath(id, ref.path)
+      if (path) this.showFile(id, path)
+      return
+    }
+    this.showFile(id, ref.path, ref.line, ref.endLine, true)
+    const shown = this.openFiles.get(id)
+    const path = await this.resolveAgentPath(id, ref.path)
+    // Пока ядро отвечало, панель закрыли или открыли другой файл: не трогаем.
+    if (this.openFiles.get(id) !== shown) return
+    if (!path) return this.closeFile(id)
+    const next: OpenFile = { ...shown!, path }
+    delete next.pending
+    this.openFiles.set(id, next)
     this.changed()
+  }
+
+  /** Показать файл в панели у чата сессии; двоичный программой по умолчанию. */
+  private showFile(id: string, path: string, line?: number, endLine?: number, pending?: boolean) {
+    const kind = viewKind(path)
+    if (kind === "external") {
+      if (this.remote) this.ctx.ui.toast(this.ctx.i18n.t("files.remote"), { description: path })
+      else void this.openExternal(path)
+      return
+    }
+    // Этот компьютер: страница «Файл» ядра рядом с чатом; удалённый: панель у чата (только чтение).
+    if (!this.remote && !pending) {
+      this.ctx.pages.openFile(path, { ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), side: true })
+      return
+    }
+    // Тот же файл снова: панель остаётся развёрнутой, если была.
+    const full = this.openFiles.get(id)?.path === path && !!this.openFiles.get(id)?.full
+    this.openFiles.set(id, { path, kind, ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), ...(full ? { full } : {}), ...(pending ? { pending } : {}), rev: ++this.fileRev })
+    this.changed()
+  }
+
+  /** Файл в панели рядом с чатом сессии. */
+  fileOf(id: string): OpenFile | null {
+    return this.openFiles.get(id) ?? null
+  }
+
+  /** Панель файла на всю область (чат скрыт) или половиной. */
+  setFileFull(id: string, full: boolean) {
+    const f = this.openFiles.get(id)
+    if (!f || !!f.full === full) return
+    this.openFiles.set(id, { ...f, full })
+    this.changed()
+  }
+
+  closeFile(id: string) {
+    if (this.openFiles.delete(id)) this.changed()
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
@@ -559,7 +635,7 @@ export class Agent {
     const chat = this.chats.get(id)
     if (chat) {
       if (chat.buffer) chat.buffer.push(e)
-      else chat.state = applyEvent(chat.state, e)
+      else this.addQuestions(id, chat, (s) => applyEvent(s, e), e.payload)
       if (e.type === "message.complete") {
         this.scheduleList()
         // Ход кончился, а субагенты и фоновые процессы могли остаться: не ждать опроса.
@@ -585,19 +661,27 @@ export class Agent {
       const tabs = this.ctx.settings.get("sessionTabs", true)
       if (tabs) this.open(id)
       const opened = tabs ? this.chats.get(id) : this.chat(id)
-      if (opened) opened.state = addRequest(opened.state, r)
-      if (!tabs) this.notifyQuestion(id, r)
+      if (opened) this.addQuestions(id, opened, (s) => addRequest(s, r), r.params, tabs)
       this.changed()
       return
     }
-    chat.state = addRequest(chat.state, r)
-    this.notifyQuestion(id, r)
+    this.addQuestions(id, chat, (s) => addRequest(s, r), r.params)
     this.changed()
   }
 
-  /** Сессия перед глазами: её вкладка активна, страница видна и окно в фокусе. */
+  /**
+   * Применить к чату событие или запрос; появился новый вопрос: сообщить. Вопрос приходит
+   * событием (канонический gateway) или запросом (старый), бывает обоими: сообщить один раз.
+   */
+  private addQuestions(id: string, chat: Chat, apply: (s: ChatState) => ChatState, params: Record<string, unknown>, quiet = false) {
+    const before = new Set(chat.state.questions.map((q) => q.key))
+    chat.state = apply(chat.state)
+    if (!quiet && chat.state.questions.some((q) => !before.has(q.key))) this.notifyQuestion(id, params)
+  }
+
+  /** Сессия перед глазами: её вкладка на экране (в любой группе), страница видна и окно в фокусе. */
   private watched(id: string): boolean {
-    if (!this.ctx.app.isFocused() || this.ctx.tabs.active(CHAT_PAGE) !== this.resource(id)) return false
+    if (!this.ctx.app.isFocused() || !this.ctx.tabs.shown(CHAT_PAGE).includes(this.resource(id))) return false
     const page = document.querySelector<HTMLElement>(`[data-testid="hermes-page"][data-session="${CSS.escape(id)}"]`)
     return !!page && page.offsetParent !== null
   }
@@ -624,8 +708,7 @@ export class Agent {
     this.notify(id, t(failed ? "notify.failed" : "notify.done", { title: this.titleOf(id) }), body, failed ? "error" : "success")
   }
 
-  private notifyQuestion(id: string, r: HermesRequest) {
-    const p = r.params
+  private notifyQuestion(id: string, p: Record<string, unknown>) {
     const first = Array.isArray(p.questions) ? obj(p.questions[0]) : {}
     const text = str(p.command) || str(p.question) || str(first.question) || str(p.description)
     this.notify(id, this.ctx.i18n.t("notify.question", { title: this.titleOf(id) }), oneLine(text), "info")
@@ -636,7 +719,7 @@ export class Agent {
     const apply = (rows: SessionRow[]) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r))
     this.live = apply(this.live)
     this.stored = apply(this.stored)
-    if (this.keptRows) this.keptRows = apply(this.keptRows)
+    this.openTree = apply(this.openTree)
     this.rebuild()
   }
 
@@ -670,7 +753,6 @@ export class Agent {
       this.live = live.sessions.map(toRow).filter((r): r is SessionRow => !!r)
       this.stored = stored.sessions.map(toRow).filter((r): r is SessionRow => !!r)
       this.storedCursor = stored.next_cursor ?? null
-      if (!old && !query) this.updateKept(!this.storedCursor)
       this.rebuild()
       this.listLoaded = true
       this.listError = null
@@ -703,8 +785,12 @@ export class Agent {
       this.sessionProject = sessionProjects(tree)
       this.projectLanes = projectLanes(tree)
       this.branchParent = branchParents(tree)
+      this.openTree = openTreeSessions(tree).map(toRow).filter((r): r is SessionRow => !!r)
     } catch (e) {
-      if (!(e instanceof HermesError && (e.code === "timeout" || e.code === "disconnected"))) this.projects = null
+      if (!(e instanceof HermesError && (e.code === "timeout" || e.code === "disconnected"))) {
+        this.projects = null
+        this.openTree = []
+      }
     }
   }
 
@@ -965,45 +1051,10 @@ export class Agent {
 
   private rebuild() {
     const keep = new Set([...this.openTabs, ...this.chats.keys()])
-    const kept = this.status?.outdated === true ? [] : matchKept(this.kept, this.query)
-    this.sessions = mergeSessions(this.query.trim() ? [] : this.live, [...kept, ...this.stored], keep)
+    // Строки дерева первыми: те же сессии из `live`/`stored` свежее (`running`, `pinned`) и заменяют их.
+    const tree = this.status?.outdated === true ? [] : matchRows(this.openTree, this.query)
+    this.sessions = mergeSessions(this.query.trim() ? [] : this.live, [...tree, ...this.stored], keep)
     this.syncMarks()
-  }
-
-  /** Запомненные сессии этого подключения и профиля (настройка `keptSessions`). */
-  private get kept(): SessionRow[] {
-    if (!this.keptRows) {
-      const all = this.ctx.settings.get<unknown>("keptSessions", {})
-      const raw = all && typeof all === "object" ? (all as Record<string, unknown>)[this.scopeKey] : null
-      this.keptRows = parseKept<SessionRow>(raw).map((r) => ({ ...toRow({ id: r.id })!, ...r, running: false }))
-    }
-    return this.keptRows
-  }
-
-  private setKept(rows: SessionRow[]) {
-    const same = sameKept(this.kept, rows)
-    this.keptRows = rows
-    if (same) return
-    const raw = this.ctx.settings.get<unknown>("keptSessions", {})
-    const all = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {}
-    if (rows.length) all[this.scopeKey] = rows
-    else delete all[this.scopeKey]
-    this.ctx.settings.set("keptSessions", all)
-  }
-
-  /**
-   * Пришли списки gateway (без поиска): сессии, пропавшие из обоих, запомнить, вернувшиеся: забыть.
-   * Gateway не отдаёт локальную сессию, закрытую по простою, пока к ней не обратятся (`kept.ts`).
-   */
-  private updateKept(exhausted: boolean) {
-    const feed = [...this.live, ...this.stored]
-    this.setKept(nextKept(this.kept, this.lastFeed, feed, this.stored, exhausted))
-    this.lastFeed = feed
-  }
-
-  private dropKept(id: string) {
-    if (this.kept.some((r) => r.id === id)) this.setKept(this.kept.filter((r) => r.id !== id))
-    this.lastFeed = this.lastFeed.filter((r) => r.id !== id)
   }
 
   /** Сменилась видимая сессия (вкладка, страница, фокус окна): прочитать её. */
@@ -1087,9 +1138,9 @@ export class Agent {
       chat.olderCursor = page.next_cursor ?? null
     } catch (e) {
       chat.error = describeError(e)
-      // Запомненной сессии больше нет (удалили в другом окне): убрать из списка.
-      if (e instanceof HermesError && (e.code === "not_found" || e.reason === "not_found") && this.kept.some((r) => r.id === id)) {
-        this.dropKept(id)
+      // Сессии из дерева больше нет (удалили в другом окне): убрать из списка до следующего `projects.tree`.
+      if (e instanceof HermesError && (e.code === "not_found" || e.reason === "not_found") && this.openTree.some((r) => r.id === id)) {
+        this.openTree = this.openTree.filter((r) => r.id !== id)
         this.rebuild()
       }
     }
@@ -1353,6 +1404,15 @@ export class Agent {
   }
 
   /** Окно выполнило просьбу команды. */
+  revealItem(id: string, itemId: string) {
+    this.revealRequest = { id, itemId, rev: ++this.uiRev }
+    this.changed()
+  }
+
+  doneReveal(rev: number) {
+    if (this.revealRequest?.rev === rev) this.revealRequest = null
+  }
+
   doneRequest(rev: number) {
     if (this.uiRequest?.rev === rev) this.uiRequest = null
   }
@@ -1775,11 +1835,23 @@ export class Agent {
    * Вкладка новой сессии: форма с папкой и первым сообщением (сессия создаётся при отправке). `cwd`: папка
    * формы (проект, текущая сессия); без неё: последняя использованная или папка по умолчанию.
    */
-  newDraft(cwd?: string) {
+  newDraft(cwd?: string, text?: string) {
     const resource = this.resource(`${DRAFT}${crypto.randomUUID()}`)
     const folder = cwd || this.ctx.settings.get<string>("lastCwd", "") || this.ctx.settings.get<string>("defaultCwd", "")
     if (folder) this.draftCwd.set(resource, folder)
+    if (text) this.draftText.set(resource, text)
     this.ctx.tabs.open({ page: CHAT_PAGE, resource, title: this.ctx.i18n.t("new.title") }, this.freshHow)
+  }
+
+  /** Текст поля формы новой сессии (готовый запрос со страницы «Расписание»; меняется вводом). */
+  draftMessage(resource: string | null): string {
+    return (resource && this.draftText.get(resource)) || ""
+  }
+
+  setDraftMessage(resource: string | null, text: string) {
+    if (!resource) return
+    if (text) this.draftText.set(resource, text)
+    else this.draftText.delete(resource)
   }
 
   /** Папка формы новой сессии (своя у каждой вкладки формы; меняется вводом). */
@@ -2050,21 +2122,38 @@ export class Agent {
     this.sessions = this.sessions.filter((s) => s.id !== id)
     this.live = this.live.filter((s) => s.id !== id)
     this.stored = this.stored.filter((s) => s.id !== id)
-    this.dropKept(id)
+    this.openTree = this.openTree.filter((s) => s.id !== id)
     this.ctx.tabs.close(CHAT_PAGE, this.resource(id))
     this.changed()
   }
 
-  /** Закрыли вкладку: отписаться от сессии (она продолжает жить в Hermes). */
+  /** Закрыли вкладку (или сменили сессию в ней): отписаться от сессий без работы. */
   private onTabs() {
-    const now = new Set(this.ownTabs())
-    for (const id of this.openTabs) {
-      if (now.has(id) || id.startsWith(DRAFT)) continue
-      const chat = this.chats.get(id)
-      this.chats.delete(id)
-      if (chat?.subscription) void this.hermes.request("session.detach", { session_id: id, subscription_id: chat.subscription }).catch(() => {})
-    }
-    this.openTabs = now
+    this.openTabs = new Set(this.ownTabs())
+    this.releaseIdle()
     this.onSeen()
+  }
+
+  /**
+   * Отписаться от сессий без вкладки, где работа кончилась (сессия продолжает жить в Hermes).
+   * Работающую держать: иначе её вопрос не дойдёт (`keepSubscribed`). Зовётся при смене вкладок
+   * и после каждого опроса `subagent.roster` (конец хода, раз в `ROSTER_POLL_MS`).
+   */
+  private releaseIdle() {
+    let released = false
+    for (const [id, chat] of [...this.chats]) {
+      if (this.openTabs.has(id) || id.startsWith(DRAFT)) continue
+      const busy = keepSubscribed({
+        loading: chat.loading,
+        running: chat.state.running || !!this.row(id)?.running,
+        waiting: chat.state.questions.length > 0,
+        background: this.roster.has(id),
+      })
+      if (busy) continue
+      this.chats.delete(id)
+      released = true
+      if (chat.subscription) void this.hermes.request("session.detach", { session_id: id, subscription_id: chat.subscription }).catch(() => {})
+    }
+    if (released) this.changed()
   }
 }

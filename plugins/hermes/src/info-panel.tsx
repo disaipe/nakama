@@ -23,6 +23,7 @@ import { mediaFolder, mediaKind, mediaName } from "./media.ts"
 import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
+import { Tip } from "./tip.tsx"
 
 /** Пока идёт ход, контекст и токены растут: перечитывать (событий о них по ходу нет). */
 const STATS_POLL_MS = 5000
@@ -68,15 +69,18 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     return (
       <div className="flex items-baseline justify-between gap-3 px-2 py-0.5" data-hermes-info-row>
         <span className="shrink-0 text-muted-foreground">{label}</span>
-        {onClick ? (
-          <button type="button" className="min-w-0 truncate rounded-sm text-right hover:text-foreground hover:underline" title={title ?? value} onClick={onClick} onContextMenu={onClick}>
-            {body}
-          </button>
-        ) : (
-          <span className="flex min-w-0 justify-end" title={title ?? value}>
-            {body}
-          </span>
-        )}
+        {/* Своя подсказка (полное значение, что делает щелчок) из shadcn; без неё системная с обрезанным значением. */}
+        <Tip content={title}>
+          {onClick ? (
+            <button type="button" className="min-w-0 truncate rounded-sm text-right hover:text-foreground hover:underline" title={title ? undefined : value} onClick={onClick} onContextMenu={onClick}>
+              {body}
+            </button>
+          ) : (
+            <span className="flex min-w-0 justify-end" title={title ? undefined : value}>
+              {body}
+            </span>
+          )}
+        </Tip>
       </div>
     )
   }
@@ -105,7 +109,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
       agent.statsOf(id),
       { model: st?.model ?? null, provider: st?.provider ?? null, reasoning: st?.reasoning ?? null, usage: st?.usage ?? null },
       lang,
-      { rate: (n) => t("info.rate", { n }), seconds: (n) => t("info.seconds", { n }) },
+      { rate: (n) => t("info.rate", { n }), seconds: (n) => t("info.seconds", { n }), unknown: { value: t("info.unknown"), title: t("info.contextUnknown") } },
     )
     const row = agent.row(id)
     const stats = agent.statsOf(id)
@@ -174,18 +178,18 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     const stateTitle = (state: WorkState) => t(`work.${state === "running" ? "running" : state === "failed" ? "failed" : "done"}`)
 
     const sub = (a: SubagentWork) => (
-      <li
-        key={`s:${a.id}`}
-        className="flex items-center gap-2 rounded-md px-2 py-1"
-        style={{ paddingLeft: 8 + (a.depth - 1) * 12 }}
-        data-hermes-panel-subagent={a.id}
-        data-state={a.state}
-        title={[a.goal, a.tool && `${a.tool} · ${t("work.tools", { count: a.tools })}`, stateTitle(a.state)].filter(Boolean).join("\n")}
-      >
-        <BotIcon className="size-3.5 shrink-0 opacity-60" />
-        <span className="min-w-0 flex-1 truncate">{a.goal}</span>
-        <StateIcon state={a.state} title={stateTitle(a.state)} />
-      </li>
+      <Tip key={`s:${a.id}`} content={[a.goal, a.tool && `${a.tool} · ${t("work.tools", { count: a.tools })}`, stateTitle(a.state)].filter(Boolean).join("\n")}>
+        <li
+          className="flex items-center gap-2 rounded-md px-2 py-1"
+          style={{ paddingLeft: 8 + (a.depth - 1) * 12 }}
+          data-hermes-panel-subagent={a.id}
+          data-state={a.state}
+        >
+          <BotIcon className="size-3.5 shrink-0 opacity-60" />
+          <span className="min-w-0 flex-1 truncate">{a.goal}</span>
+          <StateIcon state={a.state} title={stateTitle(a.state)} />
+        </li>
+      </Tip>
     )
     const proc = (p: ProcessWork) => {
       const k = `p:${p.id}`
@@ -193,18 +197,19 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
       const title = p.state === "failed" && p.exitCode !== null ? t("work.exitCode", { code: p.exitCode }) : stateTitle(p.state)
       return (
         <li key={k} data-hermes-panel-process={p.id} data-state={p.state}>
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent"
-            aria-expanded={open}
-            title={`${p.command || p.id}\n${title}\n${t(open ? "work.hideOutput" : "work.showOutput")}`}
-            onClick={() => setShown(open ? null : k)}
-          >
-            <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
-            <span className="min-w-0 flex-1 truncate font-mono">{p.command || p.id}</span>
-            {p.state === "running" && p.uptime !== null && <span className="shrink-0 text-muted-foreground tabular-nums">{formatUptime(p.uptime)}</span>}
-            <StateIcon state={p.state} title={title} />
-          </button>
+          <Tip content={`${p.command || p.id}\n${title}\n${t(open ? "work.hideOutput" : "work.showOutput")}`}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent"
+              aria-expanded={open}
+              onClick={() => setShown(open ? null : k)}
+            >
+              <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
+              <span className="min-w-0 flex-1 truncate font-mono">{p.command || p.id}</span>
+              {p.state === "running" && p.uptime !== null && <span className="shrink-0 text-muted-foreground tabular-nums">{formatUptime(p.uptime)}</span>}
+              <StateIcon state={p.state} title={title} />
+            </button>
+          </Tip>
           {open && (
             <pre className="mx-2 mb-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap" data-hermes-panel-output>
               {p.output || t("work.noOutput")}
@@ -235,11 +240,6 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     return /\.(md|markdown|txt)$/i.test(path) ? FileTextIcon : FileIcon
   }
 
-  /** Сообщение с файлом в середину ленты чата. */
-  function showInChat(itemId: string) {
-    const el = document.querySelector(`[data-hermes-item-id="${CSS.escape(itemId)}"]`)
-    el?.scrollIntoView({ block: "center", behavior: "smooth" })
-  }
 
   function Files() {
     const t = useT(ctx)
@@ -251,7 +251,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     if (!files.length) return null
     const menuFor = (f: AgentFile): MenuItem[] => [
       { label: t("files.open"), icon: ExternalLinkIcon, onSelect: () => void agent.openAgentFile(id, f.path) },
-      { label: t("files.showInChat"), icon: MessageSquareIcon, onSelect: () => showInChat(f.itemId) },
+      { label: t("files.showInChat"), icon: MessageSquareIcon, onSelect: () => agent.revealItem(id, f.itemId) },
       { type: "separator" },
       ...(agent.remote ? [] : [{ label: t("media.openFolder"), icon: FolderOpenIcon, onSelect: () => void agent.openFolder(mediaFolder(f.path)) }]),
       { label: t("project.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, f.path, "pathCopied") },
@@ -263,21 +263,22 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
           const folder = mediaName(mediaFolder(f.path))
           return (
             <li key={f.path}>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent"
-                data-hermes-panel-file={f.path}
-                title={`${f.path}\n${t("files.hint")}`}
-                onClick={() => void agent.openAgentFile(id, f.path)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  ctx.ui.contextMenu(e, menuFor(f))
-                }}
-              >
-                <Icon className="size-3.5 shrink-0 opacity-60" />
-                <span className="min-w-0 flex-1 truncate">{mediaName(f.path)}</span>
-                {folder && <span className="max-w-[40%] shrink truncate text-muted-foreground">{folder}</span>}
-              </button>
+              <Tip content={`${f.path}\n${t("files.hint")}`}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent"
+                  data-hermes-panel-file={f.path}
+                  onClick={() => void agent.openAgentFile(id, f.path)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    ctx.ui.contextMenu(e, menuFor(f))
+                  }}
+                >
+                  <Icon className="size-3.5 shrink-0 opacity-60" />
+                  <span className="min-w-0 flex-1 truncate">{mediaName(f.path)}</span>
+                  {folder && <span className="max-w-[40%] shrink truncate text-muted-foreground">{folder}</span>}
+                </button>
+              </Tip>
             </li>
           )
         })}

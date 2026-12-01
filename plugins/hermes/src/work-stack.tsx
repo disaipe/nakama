@@ -5,6 +5,7 @@ import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon
 
 import type { Agent } from "./agent.ts"
 import { formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
+import { Tip } from "./tip.tsx"
 
 /** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
 const WORK_POLL_MS = 5000
@@ -76,23 +77,24 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
     const expanded = shown === k
     return (
       <li key={k} data-hermes-work-process={p.id} data-state={p.state}>
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
-          aria-expanded={expanded}
-          title={t(expanded ? "work.hideOutput" : "work.showOutput")}
-          onClick={() => setShown(expanded ? null : k)}
-        >
-          {expanded ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
-          <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
-          <span className="min-w-0 flex-1 truncate font-mono" title={p.command}>
-            {p.command || p.id}
-          </span>
-          <span className={cn("shrink-0", p.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
-            {p.state === "failed" && p.exitCode !== null ? t("work.exitCode", { code: p.exitCode }) : stateText(p.state, formatUptime(p.uptime))}
-          </span>
-          <StateMark state={p.state} />
-        </button>
+        <Tip content={t(expanded ? "work.hideOutput" : "work.showOutput")}>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
+            aria-expanded={expanded}
+            onClick={() => setShown(expanded ? null : k)}
+          >
+            {expanded ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
+            <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
+            <span className="min-w-0 flex-1 truncate font-mono" title={p.command}>
+              {p.command || p.id}
+            </span>
+            <span className={cn("shrink-0", p.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
+              {p.state === "failed" && p.exitCode !== null ? t("work.exitCode", { code: p.exitCode }) : stateText(p.state, formatUptime(p.uptime))}
+            </span>
+            <StateMark state={p.state} />
+          </button>
+        </Tip>
         {expanded && (
           <pre className="mx-2 mb-1 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap" data-hermes-work-output>
             {p.output || t("work.noOutput")}
@@ -121,16 +123,17 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
           {open ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
         </button>
         {hasFinished && (
-          <button
-            type="button"
-            className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-            title={t("work.clear")}
-            aria-label={t("work.clear")}
-            data-hermes-work-clear
-            onClick={() => memory.hideFinished(id, work)}
-          >
-            <XIcon className="size-3.5" />
-          </button>
+          <Tip content={t("work.clear")}>
+            <button
+              type="button"
+              className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label={t("work.clear")}
+              data-hermes-work-clear
+              onClick={() => memory.hideFinished(id, work)}
+            >
+              <XIcon className="size-3.5" />
+            </button>
+          </Tip>
         )}
       </div>
       {open && (

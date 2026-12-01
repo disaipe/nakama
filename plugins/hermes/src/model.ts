@@ -640,6 +640,11 @@ export function applySnapshot(s: ChatState, snap: Record<string, unknown>): Chat
   const info = obj(snap.info)
   if (typeof info.title === "string" && info.title) next = { ...next, title: info.title }
   next = withRoute(next, info)
+  // Заполнение контекста из снимка (`info.usage`, вид строки состояния TUI): без него индикатор
+  // пустой до первого вызова модели после открытия, переподключения или `/compress`.
+  const usage = obj(info.usage)
+  const used = num(usage.context_used)
+  if (used != null) next = { ...next, usage: { contextTokens: used, contextLength: num(usage.context_max) ?? null } }
   const pending = pendingFrom(snap)
   if (pending) next = { ...next, pending }
   for (const raw of Array.isArray(snap.prompts) ? snap.prompts : []) next = addPrompt(next, obj(raw))

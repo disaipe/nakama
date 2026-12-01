@@ -36,7 +36,9 @@ export function parseStats(raw: unknown): SessionStats {
     provider: str(r.provider),
     fallbackModel: str(r.fallback_model),
     reasoning: str(r.reasoning_effort),
-    contextTokens: num(r.context_tokens),
+    // Без живого агента (выгружен после часа простоя, сжат, gateway перезапущен) Hermes отдаёт 0.
+    // Настоящий контекст нулём не бывает (в нём хотя бы системный промпт): это «неизвестно до ответа модели».
+    contextTokens: num(r.context_tokens) || null,
     contextLength: num(r.context_length) ?? num(r.config_context_length),
     totalTokens: num(r.total_tokens),
     promptTokens: num(r.prompt_tokens),
@@ -79,11 +81,29 @@ export const compact = (n: number, lang: string) => new Intl.NumberFormat(lang, 
 
 const percent = (part: number, whole: number) => `${Math.round((part / whole) * 100)}%`
 
+/** Цвет индикатора контекста: обычный, `warning` с 75%, `destructive` с 90% (пороги постоянные). */
+export type ContextLevel = "normal" | "warning" | "critical"
+
+/**
+ * Индикатор контекста над чатом: процент 0…100 (`null`: предел неизвестен) и уровень цвета.
+ * Уровень по тому же округлённому проценту, что виден рядом: «75%» всегда уже жёлтый.
+ */
+export function contextMeter(used: number, limit: number | null): { percent: number | null; level: ContextLevel } {
+  if (!limit) return { percent: null, level: "normal" }
+  const p = Math.min(100, Math.max(0, Math.round((used / limit) * 100)))
+  return { percent: p, level: p >= 90 ? "critical" : p >= 75 ? "warning" : "normal" }
+}
+
 /**
  * Строки блока «Сессия» по порядку; пустые не показываются. Модель, уровень и контекст из живого
  * состояния чата, если оно есть (меняются `/model` и ходом раньше, чем перечитана статистика).
  */
-export function sessionFacts(stats: SessionStats | null, live: LiveFacts, lang: string, fmt: { rate: (n: string) => string; seconds: (n: string) => string }): Facts {
+export function sessionFacts(
+  stats: SessionStats | null,
+  live: LiveFacts,
+  lang: string,
+  fmt: { rate: (n: string) => string; seconds: (n: string) => string; /** Значение и подсказка строки «Контекст», пока размер неизвестен. */ unknown: { value: string; title: string } },
+): Facts {
   const rows: Fact[] = []
   const add = (key: string, value: string | null | undefined, title?: string) => {
     if (value) rows.push({ key, value, ...(title ? { title } : {}) })
@@ -101,7 +121,7 @@ export function sessionFacts(stats: SessionStats | null, live: LiveFacts, lang: 
       context = Math.min(1, used / limit)
       add("context", `${n(used)} / ${n(limit)} · ${percent(used, limit)}`, `${used.toLocaleString(lang)} / ${limit.toLocaleString(lang)}`)
     } else add("context", n(used), used.toLocaleString(lang))
-  }
+  } else if (stats) add("context", fmt.unknown.value, fmt.unknown.title)
   if (stats) {
     if (stats.totalTokens) add("total", n(stats.totalTokens), stats.totalTokens.toLocaleString(lang))
     if (stats.promptTokens && stats.cacheReadTokens !== null) add("cache", percent(stats.cacheReadTokens, stats.promptTokens))
@@ -148,13 +168,3 @@ export function agentFiles(items: readonly Item[]): AgentFile[] {
 }
 
 export const sameFiles = (a: readonly AgentFile[], b: readonly AgentFile[]) => a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.itemId === b[i]!.itemId)
-
-/** Как открыть файл агента: просмотр в окне, документ библиотеки, программа по умолчанию. */
-export type OpenWay = "view" | "library" | "external"
-
-export function openWay(path: string): OpenWay {
-  const ext = /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""
-  if (["png", "jpg", "jpeg", "gif", "webp", "html", "htm"].includes(ext)) return "view"
-  if (ext === "md" || ext === "markdown") return "library"
-  return "external"
-}

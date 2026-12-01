@@ -17,6 +17,15 @@ export function sessionStatus(s: { waiting: boolean; running: boolean; backgroun
   return s.waiting ? "waiting" : s.running ? "working" : s.background ? "background" : s.unread ? "unread" : "idle"
 }
 
+/**
+ * Держать ли подписку на сессию без вкладки. Вопросы агента (`clarify.request`, `approval.request`)
+ * gateway шлёт событием только подписчикам сессии: отписаться от работающей значит пропустить вопрос
+ * (в списке осталась бы крутилка вместо «ждёт ответа»). Отписываться, когда работа кончилась.
+ */
+export function keepSubscribed(s: { loading: boolean; running: boolean; waiting: boolean; background: boolean }) {
+  return s.loading || s.running || s.waiting || s.background
+}
+
 /** Работа после хода: субагенты и фоновые процессы сессии. */
 export interface LiveWork {
   subagents: number

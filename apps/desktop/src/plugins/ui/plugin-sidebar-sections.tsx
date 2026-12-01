@@ -66,7 +66,8 @@ export function PluginSidebarSections({ side = "left" }: { side?: "left" | "righ
     return (
       <SidebarGroup key={section.key} data-plugin-section={section.key} data-collapsed={folded || undefined}>
         {/* Длинный заголовок обрезается многоточием и не заезжает под кнопку действия; целиком виден в подсказке. */}
-        {section.collapsible ? (
+        {/* Пустой заголовок: секция без строки заголовка (например, одна строка-ссылка над другой секцией). */}
+        {!section.label ? null : section.collapsible ? (
           <SidebarGroupLabel asChild className={cn("min-w-0 gap-1 hover:text-sidebar-foreground", action && "pr-8")} title={section.label}>
             <button type="button" aria-expanded={!folded} data-section-toggle onClick={() => toggleSection(section.key)}>
               <ChevronRightIcon className={cn("transition-transform duration-200", !folded && "rotate-90")} />

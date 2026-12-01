@@ -63,6 +63,8 @@ pub const ALLOWED: &[&str] = &[
     "subagent.list",
     "process.list",
     "process.stop",
+    // Задачи по расписанию профиля: список, создание, пауза, возобновление, удаление.
+    "cron.manage",
 ];
 
 /// Методы, которым без `session_id` gateway отвечает про всё сразу (`process.stop` без сессии
@@ -121,6 +123,7 @@ pub const PROFILE_METHODS: &[&str] = &[
     "subagent.list",
     "process.list",
     "process.stop",
+    "cron.manage",
 ];
 
 /// Поставить профиль соединения в параметры метода, который его принимает.
@@ -456,6 +459,9 @@ mod tests {
         // Субагенты другого профиля плагину не видны: roster читает базу профиля из запроса.
         let p = bind_profile("subagent.roster", json!({}), Some("work"));
         assert_eq!(p, json!({"profile": "work"}));
+        // Задачи по расписанию в хранилище профиля соединения, не профиля по умолчанию.
+        let p = bind_profile("cron.manage", json!({"action": "list"}), Some("work"));
+        assert_eq!(p, json!({"action": "list", "profile": "work"}));
         for m in PROFILE_METHODS {
             assert!(ALLOWED.contains(m), "{m}");
         }

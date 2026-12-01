@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import type { Agent, Attachment, CompletionItem } from "./agent.ts"
 import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "./model.ts"
+import { Tip } from "./tip.tsx"
 
 /** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */
 const COMPLETE_DELAY_MS = 120
@@ -220,15 +221,16 @@ export function Composer({
               <span className="min-w-0 truncate" title={a.path ?? a.name}>
                 {a.name}
               </span>
-              <button
-                type="button"
-                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                title={t("attach.remove")}
-                aria-label={t("attach.remove")}
-                onClick={() => onAttachments(attachments.filter((x) => x.id !== a.id))}
-              >
-                <XIcon className="size-3" />
-              </button>
+              <Tip content={t("attach.remove")}>
+                <button
+                  type="button"
+                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={t("attach.remove")}
+                  onClick={() => onAttachments(attachments.filter((x) => x.id !== a.id))}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </Tip>
             </span>
           ))}
         </div>
@@ -281,18 +283,24 @@ export function Composer({
           className="max-h-60 min-h-16 resize-none"
         />
         <div className="flex shrink-0 flex-col gap-1.5">
-          <Button size="icon" variant="ghost" title={t("attach.add")} aria-label={t("attach.add")} data-testid="hermes-attach" disabled={disabled} onClick={() => void pick()}>
-            <PaperclipIcon />
-          </Button>
+          <Tip content={t("attach.add")}>
+            <Button size="icon" variant="ghost" aria-label={t("attach.add")} data-testid="hermes-attach" disabled={disabled} onClick={() => void pick()}>
+              <PaperclipIcon />
+            </Button>
+          </Tip>
           {/* Ход идёт и поле пустое: на месте «Отправить» стоит «Остановить»; набран текст: он встанет в очередь. */}
           {running && onStop && !canSend ? (
-            <Button size="icon" variant="secondary" title={t("composer.stop")} aria-label={t("composer.stop")} data-testid="hermes-stop" onClick={onStop}>
-              <SquareIcon className="fill-current" />
-            </Button>
+            <Tip content={t("composer.stop")}>
+              <Button size="icon" variant="secondary" aria-label={t("composer.stop")} data-testid="hermes-stop" onClick={onStop}>
+                <SquareIcon className="fill-current" />
+              </Button>
+            </Tip>
           ) : (
-            <Button size="icon" title={running ? t("composer.queue") : t("composer.send")} aria-label={running ? t("composer.queue") : t("composer.send")} data-testid="hermes-send" disabled={!canSend} onClick={() => send(running ? "queue" : undefined)}>
-              <SendHorizontalIcon />
-            </Button>
+            <Tip content={running ? t("composer.queue") : t("composer.send")}>
+              <Button size="icon" aria-label={running ? t("composer.queue") : t("composer.send")} data-testid="hermes-send" disabled={!canSend} onClick={() => send(running ? "queue" : undefined)}>
+                <SendHorizontalIcon />
+              </Button>
+            </Tip>
           )}
         </div>
       </div>

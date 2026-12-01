@@ -291,6 +291,33 @@ pub trait Backend: Send + Sync {
             .ok_or_else(|| HermesError::new(ErrorCode::Gateway, "no text"))
     }
 
+    /// Текстовый файл на хосте для просмотра (абсолютный путь). HTTP-сервер Hermes пускает только
+    /// в свои папки и рабочие папки сессий; `roots` он проверяет сам.
+    fn read_text(
+        &self,
+        path: &str,
+        profile: Option<&str>,
+        _roots: &[String],
+    ) -> Result<super::media::TextFile> {
+        let v = self.get_json("/api/fs/read-text", &profile_query(Some(path), profile))?;
+        if v["binary"] == true {
+            return Err(HermesError::new(ErrorCode::Invalid, "binary file"));
+        }
+        if v["truncated"] == true {
+            return Err(HermesError::new(
+                ErrorCode::Invalid,
+                "the file is too large",
+            ));
+        }
+        let text = v["text"]
+            .as_str()
+            .ok_or_else(|| HermesError::new(ErrorCode::Gateway, "no text"))?;
+        Ok(super::media::TextFile {
+            path: v["path"].as_str().unwrap_or(path).to_string(),
+            text: text.to_string(),
+        })
+    }
+
     /// Папки внутри `path` на хосте: `{ path, dirs: [{ name, path }], error }`.
     fn list_dirs(&self, path: &str, profile: Option<&str>) -> Result<Value> {
         let v = self.get_json("/api/fs/list", &profile_query(Some(path), profile))?;
@@ -1163,6 +1190,34 @@ impl Backend for SshBackend {
             return Err(HermesError::new(ErrorCode::Denied, "not an HTML file"));
         }
         String::from_utf8(data).map_err(|_| HermesError::new(ErrorCode::Invalid, "not UTF-8 text"))
+    }
+
+    fn read_text(
+        &self,
+        path: &str,
+        _profile: Option<&str>,
+        roots: &[String],
+    ) -> Result<super::media::TextFile> {
+        let max = super::media::TEXT_MAX_BYTES;
+        let out = self.oneshot(
+            &file_script(max),
+            &[host_path(path)?],
+            FILE_TIMEOUT,
+            (max as usize) * 4 / 3 + 8192,
+        )?;
+        let (real, data) = parse_file_reply(&out)?;
+        // Настоящий путь (после ссылок) внутри папки сессии или проекта на хосте.
+        let roots: Vec<std::path::PathBuf> = roots.iter().map(Into::into).collect();
+        if !super::media::inside(std::path::Path::new(&real), &roots) {
+            return Err(HermesError::new(
+                ErrorCode::Denied,
+                "only files inside the session or project folders",
+            ));
+        }
+        Ok(super::media::TextFile {
+            text: super::media::text_of(&data)?,
+            path: real,
+        })
     }
 
     fn list_dirs(&self, path: &str, _profile: Option<&str>) -> Result<Value> {

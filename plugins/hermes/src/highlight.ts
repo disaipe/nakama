@@ -7,11 +7,13 @@ import { html } from "@codemirror/lang-html"
 import { javascript } from "@codemirror/lang-javascript"
 import { json } from "@codemirror/lang-json"
 import { markdown } from "@codemirror/lang-markdown"
+import { php } from "@codemirror/lang-php"
 import { python } from "@codemirror/lang-python"
 import { rust } from "@codemirror/lang-rust"
 import { PostgreSQL, sql } from "@codemirror/lang-sql"
 import { yaml } from "@codemirror/lang-yaml"
 import { LanguageSupport, StreamLanguage, type StreamParser } from "@codemirror/language"
+import { c, cpp, csharp, java, kotlin } from "@codemirror/legacy-modes/mode/clike"
 import { diff } from "@codemirror/legacy-modes/mode/diff"
 import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile"
 import { go } from "@codemirror/legacy-modes/mode/go"
@@ -33,6 +35,13 @@ const factories: Record<string, () => LanguageSupport> = {
   sql: () => sql({ dialect: PostgreSQL }),
   yaml: () => yaml(),
   markdown: () => markdown(),
+  // Файлы `.php` начинаются с `<?php`: разбор с HTML вокруг, как в редакторе.
+  php: () => php(),
+  c: legacy(c),
+  cpp: legacy(cpp),
+  java: legacy(java),
+  kotlin: legacy(kotlin),
+  csharp: legacy(csharp),
   go: legacy(go),
   shell: legacy(shell),
   toml: legacy(toml),
@@ -63,6 +72,13 @@ const aliases: Record<string, string> = {
   console: "shell",
   patch: "diff",
   docker: "dockerfile",
+  h: "c",
+  hpp: "cpp",
+  cc: "cpp",
+  cxx: "cpp",
+  kt: "kotlin",
+  kts: "kotlin",
+  cs: "csharp",
 }
 
 const cache = new Map<string, LanguageSupport>()

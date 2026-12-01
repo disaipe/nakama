@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { describeError, LOCAL } from "./agent.ts"
 import type { Profiles } from "./profiles.ts"
+import { Tip } from "./tip.tsx"
 
 /** Черновик формы: новое (`id` пустой) или изменяемое подключение. */
 type Draft = { id: string; name: string } & ({ kind: "ssh"; host: string; program: string } | { kind: "url"; url: string; username: string })
@@ -44,7 +45,11 @@ export function createConnectionsPanel(ctx: PluginContext, profiles: Profiles) {
     const look =
       state === "connected" ? (s?.outdated ? "bg-warning" : "bg-success") : state === "failed" || state === "closed" ? "bg-destructive" : state === "idle" ? "border border-muted-foreground" : "bg-muted-foreground"
     const label = state === "connected" && s?.outdated ? t("conn.state.outdated") : t(`conn.state.${state}`)
-    return <span role="img" aria-label={label} title={a?.connectError?.message ?? s?.reason ?? label} className={cn("size-2 shrink-0 rounded-full", look)} />
+    return (
+      <Tip content={a?.connectError?.message ?? s?.reason ?? label}>
+        <span role="img" aria-label={label} className={cn("size-2 shrink-0 rounded-full", look)} />
+      </Tip>
+    )
   }
 
   function HostButton({ value, onChange }: { value: string; onChange: (alias: string, host: HermesSshHost) => void }) {
@@ -246,21 +251,22 @@ export function createConnectionsPanel(ctx: PluginContext, profiles: Profiles) {
             const selected = !all && c.id === active
             return (
               <div key={c.id} className={cn("flex items-center gap-2.5 rounded-lg border px-2.5 py-2", selected && "border-foreground/60")} data-hermes-connection={c.id}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  title={t("conn.use")}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-                  onClick={() => profiles.setConnection(c.id)}
-                >
-                  <span className={cn("size-3.5 shrink-0 rounded-full border-[1.5px] border-muted-foreground", selected && "border-4 border-foreground")} />
-                  <Icon className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="grid min-w-0">
-                    <span className="truncate text-sm font-medium">{profiles.connectionTitle(c.id)}</span>
-                    <span className="truncate text-xs text-muted-foreground">{subtitle(c, t)}</span>
-                  </span>
-                </button>
+                <Tip content={t("conn.use")}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    onClick={() => profiles.setConnection(c.id)}
+                  >
+                    <span className={cn("size-3.5 shrink-0 rounded-full border-[1.5px] border-muted-foreground", selected && "border-4 border-foreground")} />
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="grid min-w-0">
+                      <span className="truncate text-sm font-medium">{profiles.connectionTitle(c.id)}</span>
+                      <span className="truncate text-xs text-muted-foreground">{subtitle(c, t)}</span>
+                    </span>
+                  </button>
+                </Tip>
                 <Dot id={c.id} />
                 <button
                   type="button"

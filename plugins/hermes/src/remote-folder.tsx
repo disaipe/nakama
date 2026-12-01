@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { describeError } from "./agent.ts"
 import { parentDir, type Ask, type FolderAsk } from "./folder-ask.ts"
+import { Tip } from "./tip.tsx"
 
 export function RemoteFolderDialog({ ctx, asks }: { ctx: PluginContext; asks: FolderAsk }) {
   const ask = useSyncExternalStore(asks.subscribe, () => asks.current)
@@ -94,9 +95,11 @@ function FolderWindow({ ctx, ask, onDone }: { ctx: PluginContext; ask: Ask; onDo
             if (typed.trim()) open(typed.trim())
           }}
         >
-          <Button type="button" size="icon" variant="outline" className="size-8 shrink-0" title={t("folder.up")} aria-label={t("folder.up")} onClick={() => open(parentDir(path))}>
-            <ArrowUpIcon />
-          </Button>
+          <Tip content={t("folder.up")}>
+            <Button type="button" size="icon" variant="outline" className="size-8 shrink-0" aria-label={t("folder.up")} onClick={() => open(parentDir(path))}>
+              <ArrowUpIcon />
+            </Button>
+          </Tip>
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} className="h-8 font-mono text-xs" data-testid="hermes-remote-folder-path" aria-label={t("folder.path")} />
           <Button type="submit" size="sm" variant="outline" className="h-8 shrink-0">
             {t("folder.go")}

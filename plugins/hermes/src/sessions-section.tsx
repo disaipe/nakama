@@ -59,6 +59,7 @@ import {
 } from "./projects-model.ts"
 import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "./project-look.tsx"
 import { HERMES_SOURCE, knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "./sources.ts"
+import { Tip } from "./tip.tsx"
 
 const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
@@ -137,17 +138,28 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     )
   }
 
-  /** Точка состояния: «ждёт ответа» и «новый ответ» (работу показывает крутилка). */
-  function StatusDot({ status, work, attr }: { status: SessionStatus; work?: LiveWork; attr?: Record<string, string> }) {
+  /** Подпись состояния строки: крутилка (ход идёт) или точка; `null`: состояния нет. */
+  function statusLabel(t: ReturnType<typeof useT>, status: SessionStatus, work?: LiveWork): string | null {
+    if (status === "working") return t("dot.running")
+    if (status !== "waiting" && status !== "unread" && status !== "background") return null
+    // Фон: работа идёт, но уже без хода (субагенты, фоновые процессы).
+    return status === "background" && work
+      ? [work.subagents && t("dot.subagents", { count: work.subagents }), work.background && t("dot.processes", { count: work.background })].filter(Boolean).join(" · ")
+      : t(`dot.${status}`)
+  }
+
+  /**
+   * Точка состояния: «ждёт ответа» и «новый ответ» (работу показывает крутилка). Внутри строки со своей
+   * подсказкой: `tip={false}`: подпись точки уже в подсказке строки (вложенные подсказки открылись бы обе).
+   */
+  function StatusDot({ status, work, attr, tip = true }: { status: SessionStatus; work?: LiveWork; attr?: Record<string, string>; tip?: boolean }) {
     const t = useT(ctx)
     if (status !== "waiting" && status !== "unread" && status !== "background") return null
-    // Фон: полое кольцо: работа идёт, но уже без хода (субагенты, фоновые процессы).
-    const label =
-      status === "background" && work
-        ? [work.subagents && t("dot.subagents", { count: work.subagents }), work.background && t("dot.processes", { count: work.background })].filter(Boolean).join(" · ")
-        : t(`dot.${status}`)
+    const label = statusLabel(t, status, work)!
+    // Фон: полое кольцо.
     const look = status === "waiting" ? "hm-dot-waiting" : status === "unread" ? "hm-dot-unread" : "border-[1.5px] border-current text-muted-foreground"
-    return <span role="img" aria-label={label} title={label} className={cn("size-2 shrink-0 rounded-full", look)} {...attr} />
+    const dot = <span role="img" aria-label={label} className={cn("size-2 shrink-0 rounded-full", look)} {...attr} />
+    return tip ? <Tip content={label}>{dot}</Tip> : dot
   }
 
   /**
@@ -188,19 +200,20 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
         ? `${profiles.connectionTitle(conn)} · ${profiles.titleOf(profiles.active)}`
         : profiles.titleOf(profiles.active)
     return (
-      <button
-        type="button"
-        data-testid="hermes-profile"
-        data-profile={profiles.active ?? undefined}
-        data-connection={all ? "*" : conn}
-        className={cn(row, "text-xs text-muted-foreground")}
-        title={many ? t("conn.switch") : t("profile.switch")}
-        onClick={(e) => ctx.ui.contextMenu(e, items)}
-      >
-        {many && <ServerIcon className="size-3.5 shrink-0" />}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        <ChevronsUpDownIcon className="size-3.5 shrink-0" />
-      </button>
+      <Tip content={many ? t("conn.switch") : t("profile.switch")}>
+        <button
+          type="button"
+          data-testid="hermes-profile"
+          data-profile={profiles.active ?? undefined}
+          data-connection={all ? "*" : conn}
+          className={cn(row, "text-xs text-muted-foreground")}
+          onClick={(e) => ctx.ui.contextMenu(e, items)}
+        >
+          {many && <ServerIcon className="size-3.5 shrink-0" />}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <ChevronsUpDownIcon className="size-3.5 shrink-0" />
+        </button>
+      </Tip>
     )
   }
 
@@ -225,8 +238,6 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
   }) {
     const t = useT(ctx)
     const src = sourceKey(s.source)
-    const parentId = agent.branchParent.get(s.id)
-    const parent = parentId ? agent.row(parentId) : null
     // Метка источника у сессий не из самого Hermes, кроме тех, что уже в группе своего источника.
     const badge = src !== HERMES_SOURCE && !inSource ? sourceLabel(src) : null
     if (agent.renaming === s.id) {
@@ -278,48 +289,40 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
       }
     }
     return (
-      <button
-        type="button"
-        className={cn(row, nested && "pl-6", deep && "pl-10", active && activeRow)}
-        data-hermes-session={s.id}
-        data-running={s.running || undefined}
-        data-status={status}
-        data-hermes-branch={stem ? `${stem.depth}:${stem.last ? "last" : "mid"}` : undefined}
-        title={[
-          s.title || s.preview,
-          parent ? t("list.branchOf", { title: parent.title || parent.preview || t("untitled") }) : "",
-          s.cwd,
-          src === HERMES_SOURCE ? "" : t("list.source", { source: sourceLabel(src) }),
-        ]
-          .filter(Boolean)
-          .join("\n")}
-        onClick={() => agent.open(s.id)}
-        onAuxClick={(e) => {
-          if (e.button === 1) agent.open(s.id, "new")
-        }}
-        onDoubleClick={() => agent.startRename(s.id)}
-        onKeyDown={onKey}
-        onContextMenu={(e) => ctx.ui.contextMenu(e, menu(e))}
-      >
-        {stem && (
-          <span
-            aria-hidden
-            className="-mr-1 shrink-0 font-mono text-[calc(var(--spacing)*2.75)] leading-none text-muted-foreground"
-            style={{ marginLeft: sidebarPx((Math.min(stem.depth, 4) - 1) * 12) }}
-          >
-            {stem.last ? "└─" : "├─"}
-          </span>
-        )}
-        <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || s.preview || t("untitled")}</span>
-        {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). */}
-        {status === "working" ? (
-          <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-spinner="" />
-        ) : (
-          <StatusDot status={status} work={agent.roster.get(s.id)} />
-        )}
-        {badge && <span className="shrink-0 text-[calc(var(--spacing)*2.5)] text-muted-foreground uppercase">{badge}</span>}
-        {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" />}
-      </button>
+        <button
+          type="button"
+          className={cn(row, nested && "pl-6", deep && "pl-10", active && activeRow)}
+          data-hermes-session={s.id}
+          data-running={s.running || undefined}
+          data-status={status}
+          data-hermes-branch={stem ? `${stem.depth}:${stem.last ? "last" : "mid"}` : undefined}
+          onClick={() => agent.open(s.id)}
+          onAuxClick={(e) => {
+            if (e.button === 1) agent.open(s.id, "new")
+          }}
+          onDoubleClick={() => agent.startRename(s.id)}
+          onKeyDown={onKey}
+          onContextMenu={(e) => ctx.ui.contextMenu(e, menu(e))}
+        >
+          {stem && (
+            <span
+              aria-hidden
+              className="-mr-1 shrink-0 font-mono text-[calc(var(--spacing)*2.75)] leading-none text-muted-foreground"
+              style={{ marginLeft: sidebarPx((Math.min(stem.depth, 4) - 1) * 12) }}
+            >
+              {stem.last ? "└─" : "├─"}
+            </span>
+          )}
+          <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || s.preview || t("untitled")}</span>
+          {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). */}
+          {status === "working" ? (
+            <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-spinner="" />
+          ) : (
+            <StatusDot status={status} work={agent.roster.get(s.id)} tip={false} />
+          )}
+          {badge && <span className="shrink-0 text-[calc(var(--spacing)*2.5)] text-muted-foreground uppercase">{badge}</span>}
+          {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" />}
+        </button>
     )
   }
 
@@ -440,7 +443,6 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
             dnd.start(project.id)
           }}
           onDragEnd={() => dnd.end()}
-          title={project ? project.folders.map((f) => f.path).join("\n") : t("project.noneHint")}
           onClick={() => agent.toggleProject(key)}
           onKeyDown={(e) => {
             if (project && e.key === "F2") {
@@ -455,20 +457,21 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
           {project ? <ProjectGlyph project={project} /> : <HomeIcon className="size-3.5 shrink-0" />}
           <span className="min-w-0 flex-1 truncate">{project ? project.name : t("project.none")}</span>
-          <StatusDot status={hiddenStatus} attr={{ "data-hermes-project-status": hiddenStatus }} />
+          <StatusDot status={hiddenStatus} attr={{ "data-hermes-project-status": hiddenStatus }} tip={false} />
           <span className="shrink-0 tabular-nums opacity-70">{count}</span>
         </button>
         {project && (
-          <button
-            type="button"
-            className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/project:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
-            title={t("project.newSession")}
-            aria-label={t("project.newSession")}
-            data-hermes-project-new={project.id}
-            onClick={() => agent.newDraftIn(project.id)}
-          >
-            <PlusIcon className="size-3.5" />
-          </button>
+          <Tip content={t("project.newSession")}>
+            <button
+              type="button"
+              className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/project:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
+              aria-label={t("project.newSession")}
+              data-hermes-project-new={project.id}
+              onClick={() => agent.newDraftIn(project.id)}
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          </Tip>
         )}
       </div>
     )
@@ -498,7 +501,6 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           type="button"
           className={cn(row, "pr-7 pl-6 text-xs text-muted-foreground")}
           aria-expanded={open}
-          title={`${lane.main ? t("lane.main") : t("lane.worktree")}\n${lane.path}`}
           onClick={() => agent.toggleProject(laneKey)}
           onContextMenu={(e) => ctx.ui.contextMenu(e, menu(e))}
         >
@@ -509,20 +511,21 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           {hiddenStatus === "working" ? (
             <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-lane-status="working" />
           ) : (
-            <StatusDot status={hiddenStatus} attr={{ "data-hermes-lane-status": hiddenStatus }} />
+            <StatusDot status={hiddenStatus} attr={{ "data-hermes-lane-status": hiddenStatus }} tip={false} />
           )}
           {count > 0 && <span className="shrink-0 tabular-nums opacity-70">{count}</span>}
         </button>
-        <button
-          type="button"
-          className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/lane:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
-          title={t("lane.newSession")}
-          aria-label={t("lane.newSession")}
-          data-hermes-lane-new={lane.path}
-          onClick={() => agent.newDraft(lane.path)}
-        >
-          <PlusIcon className="size-3.5" />
-        </button>
+        <Tip content={t("lane.newSession")}>
+          <button
+            type="button"
+            className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/lane:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
+            aria-label={t("lane.newSession")}
+            data-hermes-lane-new={lane.path}
+            onClick={() => agent.newDraft(lane.path)}
+          >
+            <PlusIcon className="size-3.5" />
+          </button>
+        </Tip>
       </div>
     )
   }
@@ -538,7 +541,6 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           type="button"
           className={cn(row, "text-xs font-medium text-muted-foreground")}
           aria-expanded={open}
-          title={t("list.source", { source: label })}
           onClick={() => agent.toggleProject(groupKey({ project: null, source }))}
           onContextMenu={(e) => {
             e.preventDefault()
@@ -550,7 +552,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
           <Icon className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{label}</span>
-          <StatusDot status={hiddenStatus} attr={{ "data-hermes-project-status": hiddenStatus }} />
+          <StatusDot status={hiddenStatus} attr={{ "data-hermes-project-status": hiddenStatus }} tip={false} />
           <span className="shrink-0 tabular-nums opacity-70">{count}</span>
         </button>
       </div>
@@ -614,13 +616,16 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
               onClick={() => agent.toggleProject(connKey)}
             >
               <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", connOpen && "rotate-90")} />
-              <span
-                className={cn(
-                  "size-1.5 shrink-0 rounded-full",
-                  state === "connected" ? (s?.outdated ? "bg-warning" : "bg-success") : state === "failed" || state === "closed" ? "bg-destructive" : "bg-muted-foreground",
-                )}
-                title={t(`conn.state.${state}`)}
-              />
+              <Tip content={t(`conn.state.${state}`)}>
+                <span
+                  role="img"
+                  aria-label={t(`conn.state.${state}`)}
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    state === "connected" ? (s?.outdated ? "bg-warning" : "bg-success") : state === "failed" || state === "closed" ? "bg-destructive" : "bg-muted-foreground",
+                  )}
+                />
+              </Tip>
               <span className="min-w-0 flex-1 truncate">
                 {profiles.connectionTitle(agent.connection)}
                 {agent.profile ? ` · ${profiles.titleOf(agent.profile, agent.connection)}` : ""}
@@ -633,26 +638,28 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
               )}
             </button>
             {agent.projects && (
+              <Tip content={t("project.create")}>
+                <button
+                  type="button"
+                  className="hidden rounded p-0.5 group-hover/conn:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
+                  aria-label={t("project.create")}
+                  onClick={() => void agent.createProject()}
+                >
+                  <FolderPlusIcon className="size-3.5" />
+                </button>
+              </Tip>
+            )}
+            <Tip content={t("new.title")}>
               <button
                 type="button"
                 className="hidden rounded p-0.5 group-hover/conn:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
-                title={t("project.create")}
-                aria-label={t("project.create")}
-                onClick={() => void agent.createProject()}
+                aria-label={t("new.title")}
+                data-hermes-conn-new={agent.connection}
+                onClick={() => agent.newDraft()}
               >
-                <FolderPlusIcon className="size-3.5" />
+                <PlusIcon className="size-3.5" />
               </button>
-            )}
-            <button
-              type="button"
-              className="hidden rounded p-0.5 group-hover/conn:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
-              title={t("new.title")}
-              aria-label={t("new.title")}
-              data-hermes-conn-new={agent.connection}
-              onClick={() => agent.newDraft()}
-            >
-              <PlusIcon className="size-3.5" />
-            </button>
+            </Tip>
           </div>
         )}
         {connOpen && (
@@ -858,30 +865,32 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
               className="h-7 text-xs"
             />
             {(anyProjects || sources.length > 0) && (
-              <button
-                type="button"
-                className={cn("shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground", hidden.length && "bg-sidebar-accent text-foreground")}
-                title={hidden.length ? t("sources.filtered", { count: hidden.length }) : t("view")}
-                data-filtered={hidden.length || undefined}
-                aria-label={t("view")}
-                aria-haspopup="menu"
-                data-testid="hermes-view"
-                onClick={viewMenu}
-              >
-                <ListFilterIcon className="size-4" />
-              </button>
+              <Tip content={hidden.length ? t("sources.filtered", { count: hidden.length }) : t("view")}>
+                <button
+                  type="button"
+                  className={cn("shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground", hidden.length && "bg-sidebar-accent text-foreground")}
+                  data-filtered={hidden.length || undefined}
+                  aria-label={t("view")}
+                  aria-haspopup="menu"
+                  data-testid="hermes-view"
+                  onClick={viewMenu}
+                >
+                  <ListFilterIcon className="size-4" />
+                </button>
+              </Tip>
             )}
             {!all && agent.projects && (
-              <button
-                type="button"
-                className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-                title={t("project.create")}
-                aria-label={t("project.create")}
-                data-testid="hermes-project-create"
-                onClick={() => void agent.createProject()}
-              >
-                <FolderPlusIcon className="size-4" />
-              </button>
+              <Tip content={t("project.create")}>
+                <button
+                  type="button"
+                  className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                  aria-label={t("project.create")}
+                  data-testid="hermes-project-create"
+                  onClick={() => void agent.createProject()}
+                >
+                  <FolderPlusIcon className="size-4" />
+                </button>
+              </Tip>
             )}
           </div>
         </div>

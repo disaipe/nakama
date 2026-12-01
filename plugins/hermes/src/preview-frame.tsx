@@ -28,6 +28,12 @@ function useTheme(): PreviewTheme {
 }
 
 /**
+ * Высота, которую превью сообщило о себе, хранится по файлу. Лента чата виртуальная: превью, ушедшее
+ * за край, размонтируется; при возврате рамка сразу нужной высоты, и лента не прыгает.
+ */
+const frameHeights = new Map<string, number>()
+
+/**
  * `::preview{file="…"}` из ответа агента: HTML-файл живым виджетом в песочнице. Файл читает ядро
  * (`ctx.hermes.readPreview`), высота по содержимому, `hermes.send` из виджета становится сообщением агенту.
  */
@@ -47,7 +53,7 @@ export function PreviewFrame({
   const t = useT(ctx)
   const [html, setHtml] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [frameHeight, setFrameHeight] = useState(() => clampHeight(height ?? PREVIEW_DEFAULT_HEIGHT))
+  const [frameHeight, setFrameHeight] = useState(() => clampHeight(frameHeights.get(file) ?? height ?? PREVIEW_DEFAULT_HEIGHT))
   const frame = useRef<HTMLIFrameElement>(null)
   const [token] = useState(() => crypto.randomUUID())
   const lastIntent = useRef(0)
@@ -81,8 +87,10 @@ export function PreviewFrame({
       const now = Date.now()
       const msg = readFrameMessage(e.data, token, now, lastIntent.current)
       if (!msg) return
-      if (msg.kind === "size") setFrameHeight(msg.height)
-      else if (msg.kind === "reject") {
+      if (msg.kind === "size") {
+        frameHeights.set(file, msg.height)
+        setFrameHeight(msg.height)
+      } else if (msg.kind === "reject") {
         if (msg.id != null) win.postMessage(ackMessage(token, msg.id, msg.ack), "*")
       } else {
         lastIntent.current = now
@@ -93,7 +101,7 @@ export function PreviewFrame({
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [token, onSend])
+  }, [token, onSend, file])
 
   const name = file.split("/").pop() || file
   return (

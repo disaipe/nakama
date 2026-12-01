@@ -7,7 +7,19 @@ import remarkGfm from "remark-gfm"
 import { copyText } from "./clipboard.ts"
 import { highlight } from "./highlight.ts"
 import { mediaFromHref, renderMediaTags } from "./media.ts"
-import { MediaFile, type MediaHost } from "./media-card.tsx"
+import { MediaFile, PathLink, type MediaHost } from "./media-card.tsx"
+import { pathFromHref, pathRef } from "./path-links.ts"
+import { Tip } from "./tip.tsx"
+
+const INLINE_CODE = "rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
+
+/** Текст узла разметки (подпись ссылки) для пути-ссылки, внутри которой нельзя рисовать кнопку. */
+function nodeText(node: unknown): string {
+  const n = node as { type?: string; value?: string; children?: unknown[] } | undefined
+  if (!n) return ""
+  if (n.type === "text") return n.value ?? ""
+  return (n.children ?? []).map(nodeText).join("")
+}
 
 function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info: string }) {
   const t = useT(ctx)
@@ -16,20 +28,21 @@ function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info
   return (
     <div className="group/code relative my-2 min-w-0">
       {info && <div className="absolute top-1 left-2 text-[10px] text-muted-foreground uppercase select-none">{info}</div>}
-      <button
-        type="button"
-        title={t("copyCode")}
-        aria-label={t("copyCode")}
-        className="absolute top-1 right-1 rounded-md p-1 text-muted-foreground opacity-0 group-hover/code:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
-        onClick={() => {
-          void navigator.clipboard.writeText(code).then(() => {
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          })
-        }}
-      >
-        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-      </button>
+      <Tip content={t("copyCode")}>
+        <button
+          type="button"
+          aria-label={t("copyCode")}
+          className="absolute top-1 right-1 rounded-md p-1 text-muted-foreground opacity-0 group-hover/code:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+          onClick={() => {
+            void navigator.clipboard.writeText(code).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            })
+          }}
+        >
+          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </button>
+      </Tip>
       <pre className="max-w-full overflow-x-auto rounded-md border bg-muted/40 px-3 pt-5 pb-2 font-mono text-xs leading-relaxed">
         <code>{tokens ? tokens.map((tok, i) => (tok.cls ? <span key={i} className={tok.cls}>{tok.text}</span> : tok.text)) : code}</code>
       </pre>
@@ -50,23 +63,45 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
         const code = String(children ?? "")
         // Блок: с языком или многострочный; иначе код внутри строки.
         if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} />
-        return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>
+        // Путь к файлу (`docs/a.md`, `src/a.ts:43`) ссылкой на файл.
+        const ref = media?.resolvePath && pathRef(code)
+        if (ref) {
+          return (
+            <PathLink ctx={ctx} host={media} pathRef={ref}>
+              <code className={INLINE_CODE}>{children}</code>
+            </PathLink>
+          )
+        }
+        return <code className={INLINE_CODE}>{children}</code>
       },
-      a: ({ href, children }) => {
+      a: ({ href, children, node }) => {
         const file = media && mediaFromHref(href)
         if (file) return <MediaFile ctx={ctx} host={media} path={file} inline />
+        // Подпись из одного кода текстом: иначе путь в ней сам стал бы кнопкой внутри ссылки.
+        const kids = (node as { children?: { tagName?: string }[] } | undefined)?.children ?? []
+        const code = kids.length === 1 && kids[0]!.tagName === "code"
+        const label = nodeText(node)
+        const ref = media?.resolvePath && pathFromHref(href)
+        if (ref) {
+          return (
+            <PathLink ctx={ctx} host={media} pathRef={ref}>
+              {code ? <code className={INLINE_CODE}>{label}</code> : <span className="text-primary">{label}</span>}
+            </PathLink>
+          )
+        }
         return (
-        <a
-          href={href}
-          title={ctx.i18n.t("copyLink", { url: href ?? "" })}
-          className="text-primary underline underline-offset-2"
-          onClick={(e) => {
-            e.preventDefault()
-            if (href) void copyText(ctx, href, "linkCopied")
-          }}
-        >
-          {children}
-        </a>
+          <Tip content={ctx.i18n.t("copyLink", { url: href ?? "" })}>
+            <a
+              href={href}
+              className="text-primary underline underline-offset-2"
+              onClick={(e) => {
+                e.preventDefault()
+                if (href) void copyText(ctx, href, "linkCopied")
+              }}
+            >
+              {code ? <code className={INLINE_CODE}>{label}</code> : children}
+            </a>
+          </Tip>
         )
       },
       img: ({ src, alt }) => (

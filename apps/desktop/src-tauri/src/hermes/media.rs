@@ -167,6 +167,82 @@ pub fn file_to_open(path: &str) -> Result<PathBuf> {
     Ok(real)
 }
 
+/// Наибольший текстовый файл для просмотра (путь в ответе агента).
+pub const TEXT_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Текстовый файл для просмотра: настоящий путь и текст.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TextFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Путь из ответа агента → абсолютный: `~/…` от `home`, относительный от `cwd` сессии.
+/// `.` и `..` сворачиваются по тексту (файл может быть на хосте удалённого подключения).
+pub fn resolve_path(path: &str, cwd: Option<&str>, home: Option<&str>) -> Result<String> {
+    let path = path.trim();
+    if path.is_empty() || path.len() > 4096 || path.contains(['\n', '\r', '\0']) {
+        return Err(HermesError::new(ErrorCode::Invalid, "bad path"));
+    }
+    let base = |dir: Option<&str>, what: &str| {
+        dir.filter(|d| d.starts_with('/'))
+            .map(String::from)
+            .ok_or_else(|| HermesError::new(ErrorCode::Invalid, format!("no {what} folder")))
+    };
+    let full = if path.starts_with('/') {
+        path.to_string()
+    } else if path == "~" || path.starts_with("~/") {
+        format!("{}/{}", base(home, "home")?, &path[1..])
+    } else {
+        format!("{}/{path}", base(cwd, "session")?)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for part in full.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    Ok(format!("/{}", parts.join("/")))
+}
+
+/// Внутри одной из папок (сравнение по частям пути, не по строке: `/a/b` не содержит `/a/bc`).
+pub fn inside(real: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|r| real.starts_with(r))
+}
+
+/// Байты → текст: нулевой байт в начале: двоичный файл; не UTF-8: с заменой знаков.
+pub fn text_of(bytes: &[u8]) -> Result<String> {
+    if bytes[..bytes.len().min(8192)].contains(&0) {
+        return Err(HermesError::new(ErrorCode::Invalid, "binary file"));
+    }
+    Ok(String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// Текстовый файл этого компьютера по абсолютному пути только внутри `roots` (папка сессии,
+/// папки проектов и Hermes), проверка после разрешения ссылок.
+pub fn read_text(path: &str, roots: &[PathBuf]) -> Result<TextFile> {
+    let real = regular(path, TEXT_MAX_BYTES)?;
+    let roots: Vec<PathBuf> = roots
+        .iter()
+        .filter_map(|r| fs::canonicalize(r).ok())
+        .collect();
+    if !inside(&real, &roots) {
+        return Err(HermesError::new(
+            ErrorCode::Denied,
+            "only files inside the session, project or Hermes folders",
+        ));
+    }
+    let bytes = fs::read(&real).map_err(io(path))?;
+    Ok(TextFile {
+        path: real.display().to_string(),
+        text: text_of(&bytes)?,
+    })
+}
+
 /// HTML-превью агента как текст.
 pub fn read_html(path: &str) -> Result<String> {
     if !is_html(Path::new(path)) {
@@ -347,6 +423,99 @@ mod tests {
         assert_eq!(
             read_html(&folder.display().to_string()).unwrap_err().code,
             ErrorCode::Invalid
+        );
+    }
+
+    #[test]
+    fn agent_paths_resolve_from_session_and_home() {
+        let cwd = Some("/home/u/my-project");
+        let home = Some("/home/u");
+        let r = |p: &str| resolve_path(p, cwd, home).unwrap();
+        assert_eq!(
+            r(".scratch/x/task.md"),
+            "/home/u/my-project/.scratch/x/task.md"
+        );
+        assert_eq!(r("./docs/../README.md"), "/home/u/my-project/README.md");
+        assert_eq!(r("~/.hermes/config.yaml"), "/home/u/.hermes/config.yaml");
+        assert_eq!(r("/etc//hosts"), "/etc/hosts");
+        assert_eq!(r("../../../../x"), "/x");
+        // Без папки сессии относительный путь не разрешить; `~user` не дом.
+        let e = resolve_path("docs/a.md", None, home).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Invalid);
+        assert_eq!(
+            resolve_path("~other/a.md", Some("/w"), None).unwrap(),
+            "/w/~other/a.md"
+        );
+        assert_eq!(
+            resolve_path("~/a.md", cwd, None).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            resolve_path("a\nb", cwd, home).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+    }
+
+    #[test]
+    fn text_only_inside_roots() {
+        let project = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let roots = vec![project.path().to_path_buf()];
+        let s = |p: &Path| p.display().to_string();
+        let doc = project.path().join("docs/plan.md");
+        fs::create_dir_all(doc.parent().unwrap()).unwrap();
+        fs::write(&doc, "# План\r\nтекст").unwrap();
+        let got = read_text(&s(&doc), &roots).unwrap();
+        assert_eq!(got.text, "# План\r\nтекст");
+        assert_eq!(got.path, s(&fs::canonicalize(&doc).unwrap()));
+
+        // Вне папок, ссылка изнутри наружу, соседняя папка с тем же началом имени.
+        let secret = other.path().join("id_rsa");
+        fs::write(&secret, "KEY").unwrap();
+        assert_eq!(
+            read_text(&s(&secret), &roots).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        let link = project.path().join("key.txt");
+        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        assert_eq!(
+            read_text(&s(&link), &roots).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        let twin = PathBuf::from(format!("{}2", project.path().display()));
+        fs::create_dir_all(&twin).unwrap();
+        fs::write(twin.join("a.md"), "x").unwrap();
+        let e = read_text(&s(&twin.join("a.md")), &roots).unwrap_err();
+        fs::remove_dir_all(&twin).unwrap();
+        assert_eq!(e.code, ErrorCode::Denied);
+
+        // Двоичный, большой, нет файла.
+        let bin = project.path().join("a.png");
+        fs::write(&bin, [PNG, b"\0\0"].concat()).unwrap();
+        assert_eq!(
+            read_text(&s(&bin), &roots).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        let big = project.path().join("big.log");
+        fs::File::create(&big)
+            .unwrap()
+            .set_len(TEXT_MAX_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            read_text(&s(&big), &roots).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        let gone = project.path().join("gone.md");
+        assert_eq!(
+            read_text(&s(&gone), &roots).unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        // Не UTF-8, с заменой, без отказа.
+        let latin = project.path().join("cp1251.txt");
+        fs::write(&latin, b"\xcf\xf0\xe8").unwrap();
+        assert_eq!(
+            read_text(&s(&latin), &roots).unwrap().text,
+            "\u{fffd}\u{fffd}\u{fffd}"
         );
     }
 }
