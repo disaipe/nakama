@@ -153,5 +153,41 @@
   },
   "notify": {
     "open": "Open"
+  },
+  "file": {
+    "title": "File",
+    "mode": "View mode",
+    "view": "View",
+    "source": "Text",
+    "more": "More",
+    "line": "line {{n}}",
+    "lines": "lines {{n}}",
+    "openExternal": "Open in the default app",
+    "openFailed": "Could not open the file",
+    "reveal": "Show in folder",
+    "copyPath": "Copy path",
+    "pathCopied": "Path copied",
+    "dropSkipped_one": "{{count}} folder was not opened: only files open by dropping",
+    "dropSkipped_other": "{{count}} folders were not opened: only files open by dropping",
+    "copyFailed": "Could not copy",
+    "saveFailed": "Could not save the file",
+    "status": {
+      "dirty": "Not saved",
+      "saving": "Saving…",
+      "conflict": "Changed on disk",
+      "error": "Not saved"
+    },
+    "conflict": {
+      "title": "The file changed on disk.",
+      "body": "Your edits are not saved yet.",
+      "takeDisk": "Load from disk",
+      "keepMine": "Keep my version"
+    },
+    "problem": {
+      "not_found": "File not found.",
+      "too_large": "The file is too large for the editor.",
+      "binary": "Not a text file.",
+      "denied": "This is not a file."
+    }
   }
 }

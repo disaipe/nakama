@@ -41,6 +41,7 @@
     --color-info: var(--info);
     --color-favorite: var(--favorite);
     --color-overlay: var(--overlay);
+    --color-canvas: var(--canvas);
     --color-selection: var(--selection);
     --color-highlight: var(--highlight);
     --color-highlight-current: var(--highlight-current);

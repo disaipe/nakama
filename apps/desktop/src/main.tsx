@@ -6,11 +6,13 @@ import "./lib/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { logUncaughtErrors, writeLog } from "@/lib/log";
 import { startWindowFrame } from "@/lib/window-frame";
+import { startFileDrop } from "@/file-page/drop";
 import { startPluginHost } from "@/plugins/host";
 import App from "./App";
 
 logUncaughtErrors();
 startWindowFrame();
+startFileDrop();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

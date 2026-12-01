@@ -15,6 +15,7 @@ import {
   pages,
   pluginInfoId,
   plugins,
+  FILE_PAGE,
   PLUGINS_PAGE,
   reportPluginError,
   resolveLabel,
@@ -57,6 +58,7 @@ function useTitle(): (tab: Tab) => string {
   return (tab) => {
     if (tab.title) return tab.title
     if (tab.page === PLUGINS_PAGE) return t("plugins.title")
+    if (tab.page === FILE_PAGE) return t("file.title")
     const info = pluginInfoId(tab.page)
     if (info) return list.find((p) => p.id === info)?.manifest?.name ?? info
     const entry = all.find((p) => p.key === tab.page)

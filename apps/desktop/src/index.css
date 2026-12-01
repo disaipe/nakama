@@ -52,6 +52,7 @@
     --color-info: var(--info);
     --color-favorite: var(--favorite);
     --color-overlay: var(--overlay);
+    --color-canvas: var(--canvas);
     --color-selection: var(--selection);
     --color-highlight: var(--highlight);
     --color-highlight-current: var(--highlight-current);
@@ -163,3 +164,18 @@ html[data-resizing="row"] * {
     white-space: normal;
   }
 }
+
+/* Подсветка редактора страницы «Файл» (file-page/editor.ts). */
+.fp-tok-keyword { color: var(--syntax-keyword); }
+.fp-tok-string { color: var(--syntax-string); }
+.fp-tok-number { color: var(--syntax-number); }
+.fp-tok-comment { color: var(--syntax-comment); font-style: italic; }
+.fp-tok-type { color: var(--syntax-type); }
+.fp-tok-function { color: var(--syntax-function); }
+.fp-tok-heading { color: var(--syntax-keyword); font-weight: 600; }
+.fp-tok-link { color: var(--syntax-link); }
+.fp-tok-inserted { color: var(--syntax-inserted); }
+.fp-tok-deleted { color: var(--syntax-deleted); }
+/* Что-то ведут над окном (file-page/drop.ts): фреймы не ловят мышь, иначе брошенное во фрейм ушло бы
+ * мимо обработчиков страницы, и WebKit открыл бы его вместо приложения. */
+html[data-dragging] iframe { pointer-events: none; }

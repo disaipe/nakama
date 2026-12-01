@@ -38,6 +38,7 @@ import {
 } from "@nakama/plugin-api"
 import type { ComponentType } from "react"
 import { toast } from "sonner"
+import { openFile } from "@/file-page/open"
 
 import i18n from "@/i18n"
 import { contentFontSize } from "@/lib/app-settings"
@@ -210,6 +211,8 @@ function setSpaceBadge(key: string, badge: SpaceBadge | null) {
  * описание плагина, иначе ключ страницы плагина `<pluginId>.<pageId>`.
  */
 export const PLUGINS_PAGE = "core.plugins"
+/** Страница «Файл» ядра: просмотр и правка любого файла; ресурс вкладки: абсолютный путь. */
+export const FILE_PAGE = "core.file"
 const PLUGIN_INFO_PREFIX = "core.plugin-info:"
 export const pluginInfoPage = (id: string) => PLUGIN_INFO_PREFIX + id
 export const pluginInfoId = (page: string | null) =>
@@ -645,6 +648,13 @@ async function approveProfile(pluginId: string, pluginName: string, profileId: s
 const closeHandlers = new Set<{ pluginId: string; fn: () => void | Promise<void> }>()
 const CLOSE_TIMEOUT_MS = 3000
 
+/** Обработчик закрытия окна у ядра (страница «Файл» дописывает несохранённое). */
+export function onCoreBeforeClose(fn: () => void | Promise<void>): () => void {
+  const handler = { pluginId: "core", fn }
+  closeHandlers.add(handler)
+  return () => void closeHandlers.delete(handler)
+}
+
 /** Перед закрытием окна ждём обработчики плагинов (сохранение), но не дольше 3 с. */
 async function runCloseHandlers() {
   const all = [...closeHandlers].map(async ({ pluginId, fn }) => {
@@ -819,6 +829,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         return page?.startsWith(`${id}.`) ? page.slice(id.length + 1) : null
       },
       subscribe: (fn) => track(navigationRevision.subscribe(fn)),
+      openFile: (path, options) => openFile(path, options),
     },
     commands: {
       register: (cmdId, handler) => {

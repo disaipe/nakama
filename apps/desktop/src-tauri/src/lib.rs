@@ -1,6 +1,8 @@
 mod activity;
 mod askpass;
 mod clipboard;
+mod file_drop;
+mod file_page;
 mod files;
 mod git;
 mod hermes;
@@ -89,6 +91,7 @@ pub fn run() {
             }
             app.manage(terminal::TerminalState::load(app.handle())?);
             app.manage(hermes::HermesState::load(app.handle())?);
+            file_drop::start(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -97,6 +100,12 @@ pub fn run() {
             plugins::read_plugin_file,
             plugins::read_plugin_readme,
             plugins::read_plugin_asset,
+            file_page::file_page_read_text,
+            file_page::file_page_read_bytes,
+            file_page::file_page_version,
+            file_page::file_page_write_text,
+            file_page::file_page_open_external,
+            file_page::file_page_reveal,
             files::files_roots,
             files::files_add_root,
             files::files_remove_root,

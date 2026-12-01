@@ -59,24 +59,26 @@ pub enum ErrorCode {
     Exists,
     /// Недопустимое имя (пустое, со `/`, `.` или `..`).
     InvalidName,
+    /// Не текст в UTF-8 (страница «Файл» показывает его иначе).
+    Binary,
     Io,
 }
 
 #[derive(Debug, Serialize)]
 pub struct FileError {
-    code: ErrorCode,
+    pub(crate) code: ErrorCode,
     message: String,
 }
 
 impl FileError {
-    fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
         }
     }
 
-    fn io(path: &Path, e: std::io::Error) -> Self {
+    pub(crate) fn io(path: &Path, e: std::io::Error) -> Self {
         let code = if e.kind() == std::io::ErrorKind::NotFound {
             ErrorCode::NotFound
         } else {
@@ -544,7 +546,11 @@ pub fn files_write_text(
     write_checked(&file, &content, expected_version.as_deref())
 }
 
-fn write_checked(file: &Path, content: &str, expected: Option<&str>) -> Result<WriteResult> {
+pub(crate) fn write_checked(
+    file: &Path,
+    content: &str,
+    expected: Option<&str>,
+) -> Result<WriteResult> {
     if let Some(expected) = expected {
         let current = version_of(file)?;
         if current != expected {

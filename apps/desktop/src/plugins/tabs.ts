@@ -25,6 +25,7 @@ import { Store } from "@/lib/store"
 import {
   activeSpace,
   currentPage,
+  FILE_PAGE,
   HOME_SPACE,
   navigationRevision,
   pages,
@@ -122,7 +123,7 @@ let seq = 0
 const newId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 
 /** Страница существует сейчас: ядра всегда, плагина, пока он включён. */
-export const pageExists = (page: string) => page === PLUGINS_PAGE || pluginInfoId(page) !== null || pages.get().some((p) => p.key === page)
+export const pageExists = (page: string) => page === PLUGINS_PAGE || page === FILE_PAGE || pluginInfoId(page) !== null || pages.get().some((p) => p.key === page)
 
 /** Пространство страницы; у страниц ядра своего нет: они открываются в текущем. */
 const spaceOfPage = (page: string) => pages.get().find((p) => p.key === page)?.space ?? null

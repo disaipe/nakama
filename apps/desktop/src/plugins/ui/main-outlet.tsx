@@ -2,7 +2,8 @@ import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { PagePlaceContext, type PagePlace } from "@nakama/plugin-api"
 
-import { currentPage, pages, pluginInfoId, PLUGINS_PAGE } from "../host"
+import { currentPage, FILE_PAGE, pages, pluginInfoId, PLUGINS_PAGE } from "../host"
+import { FilePage } from "@/file-page/file-page"
 import type { Group, Tab } from "../tabs"
 import { PluginBoundary } from "./plugin-boundary"
 import { PluginInfoPage } from "./plugin-info-page"
@@ -38,6 +39,7 @@ export function GroupOutlet({
 
   if (page === null) return <>{home}</>
   if (page === PLUGINS_PAGE) return <PluginManagerPage />
+  if (page === FILE_PAGE) return resource ? <FilePage key={resource} path={resource} focused={focused} /> : null
   const infoId = pluginInfoId(page)
   if (infoId) return <PluginInfoPage key={infoId} pluginId={infoId} />
 

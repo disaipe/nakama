@@ -58,6 +58,7 @@
 | `warning`, `success`, `info`, `destructive` | состояния: плашка «нужно решение», «ждёт ответа», «в сети», сведения, ошибка |
 | `favorite` | избранное (звёздочка, отмеченная ветка) |
 | `overlay` | затемнение под окнами (`bg-overlay/40`), цвет теней |
+| `canvas` | холст HTML-документа в просмотре (`bg-canvas`): как в браузере, светлый в любой теме |
 | `selection`, `highlight`, `highlight-current` | выделение текста; совпадения поиска и текущее совпадение |
 | `syntax-keyword/string/number/type/function/link/comment/inserted/deleted` | подсветка кода (редакторы, просмотр, diff) |
 | `diff-added/modified/deleted/renamed/conflict` | состояние файла, полосы изменений |

@@ -176,6 +176,13 @@ export interface TabOpenOptions {
   side?: boolean
 }
 
+/** Как открыть файл на странице «Файл» ядра. */
+export interface OpenFileOptions extends TabOpenOptions {
+  /** Строка (с 1), до `endLine` включительно. */
+  line?: number
+  endLine?: number
+}
+
 /**
  * Место страницы в области контента. Область делится на две группы вкладок (левая `0`, правая `1`);
  * страница рисуется в группе, и одна страница может быть открыта в обеих сразу с разными ресурсами.
@@ -1700,6 +1707,12 @@ export interface PluginContext {
     current(): string | null
     /** Подписка на смену открытой страницы. */
     subscribe(listener: () => void): Dispose
+    /**
+     * Открыть файл на странице «Файл» ядра (абсолютный путь): текст с подсветкой и правкой, Markdown и
+     * HTML: ещё и вид, картинки. Плагин содержимое не получает: показывает и правит ядро. `line`:
+     * строки выделить и показать.
+     */
+    openFile(path: string, options?: OpenFileOptions): void
   }
   commands: {
     /** Регистрирует команду `<pluginId>.<id>`. */
