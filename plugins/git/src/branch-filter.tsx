@@ -8,12 +8,12 @@ import { Input } from "@/components/ui/input"
 import type { History } from "./history.ts"
 import { useObservable } from "./observable.ts"
 
-/** Больше веток — над списком поле фильтра. */
+/** Больше веток: над списком поле фильтра. */
 const FILTER_FROM = 8
 
 /**
  * Какие ветки показывать в истории: «Все ветки», «Текущая ветка» и флажки отдельных веток.
- * Список — прямо в странице плагина, не в портале: стили плагина действуют только внутри неё.
+ * Список прямо в странице плагина, не в портале: стили плагина действуют только внутри неё.
  */
 export function createBranchFilter(ctx: PluginContext, history: History) {
   return function BranchFilter() {
@@ -30,7 +30,7 @@ export function createBranchFilter(ctx: PluginContext, history: History) {
       setQuery("")
       if (focus) button.current?.focus()
     }
-    // Клик мимо — закрыть.
+    // Клик мимо: закрыть.
     useEffect(() => {
       if (!open) return
       const onDown = (e: MouseEvent) => {
@@ -39,7 +39,7 @@ export function createBranchFilter(ctx: PluginContext, history: History) {
       document.addEventListener("mousedown", onDown, true)
       return () => document.removeEventListener("mousedown", onDown, true)
     }, [open])
-    // Открыли — фокус на первый пункт.
+    // Открыли: фокус на первый пункт.
     useEffect(() => {
       if (open) panel.current?.querySelector<HTMLElement>("[data-git-filter-item]")?.focus()
     }, [open])
@@ -57,7 +57,7 @@ export function createBranchFilter(ctx: PluginContext, history: History) {
       { kind: "remote" as const, title: t("branches.remote"), items: shown.filter((r) => r.kind === "remote") },
     ].filter((g) => g.items.length > 0)
 
-    /** ↑↓ — между пунктами, Esc — закрыть. */
+    /** ↑↓: между пунктами, Esc: закрыть. */
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Escape") {
         e.preventDefault()

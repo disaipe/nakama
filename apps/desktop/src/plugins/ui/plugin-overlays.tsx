@@ -30,15 +30,15 @@ import { confirmDialog, contextMenu, resolveLabel } from "../host"
 import { AskpassDialog } from "./askpass-dialog"
 import { HermesSecretDialog } from "./hermes-secret-dialog"
 
-/** Пункты меню; пункт с `items` — подменю сбоку. */
+/** Пункты меню; пункт с `items` открывает подменю сбоку. */
 function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] }) {
-  // Есть переключатели — у остальных пунктов то же место справа под галочку: клавиши в одну колонку.
+  // Если есть переключатели, у остальных пунктов то же место справа под галочку: клавиши в одну колонку.
   const toggles = items.some((x) => "onSelect" in x && x.checked !== undefined)
   return items.map((item, i) => {
     if ("type" in item) return <DropdownMenuSeparator key={i} />
     if ("items" in item) {
       const disabled = item.disabled ?? item.items.every((x) => "type" in x || x.disabled)
-      // Подменю, в котором нечего выбрать, — недоступный пункт без «>»: стрелка обещает варианты.
+      // Подменю, в котором нечего выбрать, показывается как недоступный пункт без «>»: стрелка обещает варианты.
       if (disabled) {
         return (
           <DropdownMenuItem key={i} disabled className="data-disabled:pointer-events-auto" data-testid="plugin-context-submenu" data-empty="">
@@ -72,7 +72,7 @@ function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] })
           key={i}
           checked={item.checked}
           disabled={item.disabled}
-          // group — для подсветки клавиш у выделенного пункта (Shortcut), как у обычного пункта.
+          // group: для подсветки клавиш у выделенного пункта (Shortcut), как у обычного пункта.
           className="group/dropdown-menu-item data-disabled:pointer-events-auto"
           onSelect={() => item.onSelect()}
         >
@@ -87,7 +87,7 @@ function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] })
         key={i}
         disabled={item.disabled}
         variant={item.danger ? "destructive" : "default"}
-        // Недоступный пункт тоже ловит наведение — чтобы длинную подпись можно было прочитать.
+        // Недоступный пункт тоже ловит наведение, чтобы длинную подпись можно было прочитать.
         className={cn("data-disabled:pointer-events-auto", toggles && "pr-8")}
         onSelect={() => item.onSelect()}
       >
@@ -112,14 +112,14 @@ function PluginContextMenu() {
         align="start"
         side="bottom"
         sideOffset={2}
-        // Ширина — по самому длинному пункту (а не по невидимой точке-«кнопке»), но не шире окна;
+        // Ширина по самому длинному пункту (а не по невидимой точке-«кнопке»), но не шире окна;
         // не поместившийся пункт прокручивается при наведении (MarqueeText).
         className="w-max max-w-[calc(100vw-1rem)] min-w-56"
         data-testid="plugin-context-menu"
         onCloseAutoFocus={(e) => {
-          // Фокус — обратно на элемент, у которого открывали меню.
+          // Фокус обратно на элемент, у которого открывали меню.
           e.preventDefault()
-          // Пункт уже перевёл фокус (поле окна, открытого пунктом) — не отнимать.
+          // Пункт уже перевёл фокус (поле окна, открытого пунктом): не отнимать.
           const now = document.activeElement
           if (now && now !== document.body && now.isConnected) return
           menu.returnFocus?.focus()
@@ -145,7 +145,7 @@ function PluginConfirm() {
       <AlertDialogContent data-testid="plugin-confirm">
         <AlertDialogHeader>
           <AlertDialogTitle>{o?.title}</AlertDialogTitle>
-          {/* Переводы строк в описании сохраняются (список файлов и т. п.); длинное — прокручивается. */}
+          {/* Переводы строк в описании сохраняются (список файлов и т. п.); длинное прокручивается. */}
           {o?.description && (
             <AlertDialogDescription className="max-h-60 overflow-y-auto break-words whitespace-pre-line">{o.description}</AlertDialogDescription>
           )}

@@ -1,6 +1,6 @@
 /**
  * Ветки и теги: действия с подтверждениями и уведомлениями, форма «новая ветка / тег».
- * Сетевые (удалить на сервере, отправить теги) идут через `Ops` — с прогрессом и плашкой ошибки.
+ * Сетевые (удалить на сервере, отправить теги) идут через `Ops`, с прогрессом и плашкой ошибки.
  */
 import { GitError, type GitRef, type PluginContext } from "@nakama/plugin-api"
 
@@ -93,7 +93,7 @@ export class Branches extends Observable {
     this.notify()
   }
 
-  /** Создать из формы; ошибка имени — под полем, форма остаётся. */
+  /** Создать из формы; ошибка имени под полем, форма остаётся. */
   async submit(name: string, options: { switch?: boolean; message?: string }) {
     const f = this.form
     if (!f || f.busy) return
@@ -119,7 +119,7 @@ export class Branches extends Observable {
 
   // ---------- ветки ----------
 
-  /** Переключиться; ветка выбрана в другом worktree — открыть его; мешают изменения — предложить stash. */
+  /** Переключиться; ветка выбрана в другом worktree: открыть его; мешают изменения: предложить stash. */
   async switch(path: string, target: { branch: string } | { remote: string } | { detach: string }) {
     if ("branch" in target) {
       const other = this.worktreeWith(path, target.branch)
@@ -187,7 +187,7 @@ export class Branches extends Observable {
     this.notify()
   }
 
-  /** Удалить: обычное подтверждение; не слита — второе, красное, и `-D`. */
+  /** Удалить: обычное подтверждение; не слита: второе, красное, и `-D`. */
   async deleteBranch(path: string, name: string) {
     const ok = await this.ctx.ui.confirm({
       title: this.t("branch.deleteTitle", { name }),
@@ -225,7 +225,7 @@ export class Branches extends Observable {
     }
   }
 
-  /** Удалить ветку или тег на сервере — после красного подтверждения. */
+  /** Удалить ветку или тег на сервере после красного подтверждения. */
   async deleteRemote(path: string, remote: string, kind: "branch" | "tag", name: string) {
     const ok = await this.ctx.ui.confirm({
       title: this.t(kind === "branch" ? "remote.deleteBranchTitle" : "remote.deleteTagTitle", { name, remote }),
@@ -257,7 +257,7 @@ export class Branches extends Observable {
     }
   }
 
-  /** Удалённый репозиторий для тегов; нет ни одного — уведомление. */
+  /** Удалённый репозиторий для тегов; нет ни одного: уведомление. */
   async remoteFor(path: string): Promise<string | null> {
     const remotes = await this.ctx.git.remotes(path).catch(() => [])
     const upstream = this.repos.repoOf(path)?.trees.find((t) => t.wt.path === path)?.info?.upstream?.name ?? null

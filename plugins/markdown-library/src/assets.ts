@@ -1,5 +1,5 @@
 /**
- * Файлы корня для wiki-ссылок (заметки и картинки — `[[имя]]` ищется по всей папке-корню)
+ * Файлы корня для wiki-ссылок (заметки и картинки: `[[имя]]` ищется по всей папке-корню)
  * и общий кэш картинок: просмотр и редактор берут одну и ту же картинку один раз.
  */
 import type { FileChange, FileNode, PluginContext } from "@nakama/plugin-api"
@@ -10,7 +10,7 @@ import { imageType, SUPPORTED_EXTENSIONS } from "./paths"
 export class Assets extends Observable {
   private lists = new Map<string, { files: string[] | null; job: Promise<void> | null; stale: boolean }>()
   private images = new Map<string, Promise<string>>()
-  /** Размер файла картинки в байтах — когда она прочитана. */
+  /** Размер файла картинки в байтах, когда она прочитана. */
   private sizes = new Map<string, number>()
 
   constructor(private ctx: PluginContext) {
@@ -18,7 +18,7 @@ export class Assets extends Observable {
   }
 
   /**
-   * Заметки и картинки корня (пути от корня). `null` — ещё читается: когда список
+   * Заметки и картинки корня (пути от корня). `null` значит ещё читается: когда список
    * будет готов, придёт notify. Изменения на диске перечитывают список.
    */
   files(root: string): string[] | null {
@@ -86,7 +86,7 @@ export class Assets extends Observable {
     return this.sizes.get(`${root}\0${path}`)
   }
 
-  /** Событие наблюдателя: список перечитать, изменённые картинки — загрузить заново. */
+  /** Событие наблюдателя: список перечитать, изменённые картинки загрузить заново. */
   onFsChange(change: FileChange) {
     const entry = this.lists.get(change.root)
     if (entry) {

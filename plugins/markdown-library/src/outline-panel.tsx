@@ -11,7 +11,7 @@ const PREVIEW_HEADINGS = "[data-testid=ml-preview] :is(h1, h2, h3, h4, h5, h6)"
 /** Заголовок считается «текущим», когда поднялся выше этой линии (шапка + панель редактора). */
 const SPY_LINE_PX = 130
 
-/** В просмотре текущий раздел — последний заголовок, ушедший выше линии под шапкой. */
+/** В просмотре текущий раздел: последний заголовок, ушедший выше линии под шапкой. */
 function usePreviewActive(enabled: boolean) {
   const [active, setActive] = useState(-1)
   useEffect(() => {
@@ -29,7 +29,7 @@ function usePreviewActive(enabled: boolean) {
       })
     }
     update()
-    // Прокручивается не окно, а контейнер страницы — слушаем все прокрутки.
+    // Прокручивается не окно, а контейнер страницы: слушаем все прокрутки.
     document.addEventListener("scroll", update, { capture: true, passive: true })
     return () => {
       cancelAnimationFrame(frame)
@@ -40,7 +40,7 @@ function usePreviewActive(enabled: boolean) {
 }
 
 export function createOutlinePanel(ctx: PluginContext, library: Library) {
-  /** Переход к заголовку: в редакторе — курсор и прокрутка, в просмотре — к n-му заголовку статьи. */
+  /** Переход к заголовку: в редакторе курсор и прокрутка, в просмотре к n-му заголовку статьи. */
   function reveal(session: DocSession, index: number, from: number) {
     if (ctx.settings.get<string>("mode", "edit") === "preview") {
       const all = document.querySelectorAll<HTMLElement>(PREVIEW_HEADINGS)
@@ -65,7 +65,7 @@ export function createOutlinePanel(ctx: PluginContext, library: Library) {
     if (headings.length === 0) return <p className="px-2 py-1 text-xs text-sidebar-foreground/60">{t("noHeadings")}</p>
 
     const minLevel = Math.min(...headings.map((h) => h.level))
-    // В редакторе — раздел под курсором, в просмотре — раздел на экране.
+    // В редакторе раздел под курсором, в просмотре раздел на экране.
     const active = mode === "preview" ? previewActive : activeHeading(headings, state.selection.main.head)
     return (
       <nav className="flex flex-col gap-px" data-testid="ml-outline" aria-label={t("outline")}>

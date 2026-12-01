@@ -125,7 +125,7 @@ export interface SidebarSectionEntry {
   visible?: () => boolean
   /** Полный ключ пространства (для левой панели). */
   space: string
-  /** Полные ключи страниц, на которых правая секция может появиться; `undefined` — на любой. */
+  /** Полные ключи страниц, на которых правая секция может появиться; `undefined`: на любой. */
   pages?: readonly string[]
   collapsible: boolean
 }
@@ -145,7 +145,7 @@ export interface SettingsFieldsEntry {
 
 /**
  * Может ли на открытой странице быть правая панель: есть правая секция, объявившая эту страницу (или без `pages`),
- * либо правая секция уже видна (плагин не перечислил страницу — панель всё равно не прячем).
+ * либо правая секция уже видна (плагин не перечислил страницу: панель всё равно не прячем).
  */
 export function rightPanelAvailable(entries: readonly SidebarSectionEntry[], page: string | null): boolean {
   return entries.some(
@@ -153,7 +153,7 @@ export function rightPanelAvailable(entries: readonly SidebarSectionEntry[], pag
   )
 }
 
-/** Видна ли секция плагина; ошибка в функции плагина — секция скрыта. */
+/** Видна ли секция плагина; ошибка в функции плагина: секция скрыта. */
 export function isSectionVisible(entry: SidebarSectionEntry): boolean {
   if (!entry.visible) return true
   try {
@@ -178,7 +178,7 @@ export function resolveLabel(pluginId: string, label: Label): string {
 export const plugins = new Store<readonly PluginEntry[]>([])
 export const pluginsDir = new Store<string>("")
 
-/** Состояние ядра: `not-in-app` — страница открыта в обычном браузере, без Rust-части. */
+/** Состояние ядра: `not-in-app`: страница открыта в обычном браузере, без Rust-части. */
 export type HostState = { kind: "starting" } | { kind: "ready" } | { kind: "not-in-app" } | { kind: "failed"; error: string }
 export const hostState = new Store<HostState>({ kind: "starting" })
 export const sidebarItems = new Registry<SidebarEntry>()
@@ -186,7 +186,7 @@ export const pages = new Registry<PageEntry>()
 export const settingsPanels = new Registry<SettingsPanelEntry>()
 export const settingsFields = new Registry<SettingsFieldsEntry>()
 export const sidebarSections = new Registry<SidebarSectionEntry>()
-/** Пространства плагинов; «Главная» (`HOME_SPACE`) — ядра, в реестре её нет. */
+/** Пространства плагинов; «Главная» (`HOME_SPACE`) принадлежит ядру, в реестре её нет. */
 export const spaces = new Registry<SpaceEntry>()
 export const HOME_SPACE = "core.home"
 /** Отметки пространств в переключателе (`ctx.spaces.setBadge`): ключ пространства → отметка. */
@@ -205,7 +205,7 @@ function setSpaceBadge(key: string, badge: SpaceBadge | null) {
 }
 
 /**
- * Открытая страница: `null` — главная, `PLUGINS_PAGE` — менеджер, `pluginInfoPage(id)` —
+ * Открытая страница: `null` это главная, `PLUGINS_PAGE` это менеджер, `pluginInfoPage(id)` это
  * описание плагина, иначе ключ страницы плагина `<pluginId>.<pageId>`.
  */
 export const PLUGINS_PAGE = "core.plugins"
@@ -213,7 +213,7 @@ const PLUGIN_INFO_PREFIX = "core.plugin-info:"
 export const pluginInfoPage = (id: string) => PLUGIN_INFO_PREFIX + id
 export const pluginInfoId = (page: string | null) =>
   page?.startsWith(PLUGIN_INFO_PREFIX) ? page.slice(PLUGIN_INFO_PREFIX.length) : null
-/** Диалог «Настройки»: открыт ли и какой раздел — `SETTINGS_APP` или id плагина. */
+/** Диалог «Настройки»: открыт ли и какой раздел: `SETTINGS_APP` или id плагина. */
 export const SETTINGS_APP = "app"
 export const settingsDialog = new Store<{ open: boolean; section: string }>({ open: false, section: SETTINGS_APP })
 export const openSettings = (pluginId: string | null = null) =>
@@ -221,7 +221,7 @@ export const openSettings = (pluginId: string | null = null) =>
 /** Меняется, когда файлы плагинов на диске меняются (описание README перечитывается). */
 export const pluginFilesRevision = new Store(0)
 export const currentPage = new Store<string | null>(null)
-/** Меняется при каждой навигации — заголовки-функции (Label) перечитываются, даже если страница та же. */
+/** Меняется при каждой навигации: заголовки-функции (Label) перечитываются, даже если страница та же. */
 export const navigationRevision = new Store(0)
 /** Плагин попросил перечитать `visible()` своих секций (`ctx.sidebar.refresh`). */
 export const sectionsRevision = new Store(0)
@@ -230,7 +230,7 @@ export const sidebarReveal = new Store<{ key: string; side: "left" | "right"; n:
 
 // ---------- пространства ----------
 
-/** Выбранное пространство (сохраняется). Его плагин мог ещё не загрузиться — см. `activeSpace`. */
+/** Выбранное пространство (сохраняется). Его плагин мог ещё не загрузиться (см. `activeSpace`). */
 export const selectedSpace = persistedStore<string>("nakama.space", HOME_SPACE, (v): v is string => typeof v === "string")
 /** Открытое пространство: выбранное, если оно есть, иначе «Главная». */
 export function activeSpace(): string {
@@ -238,10 +238,10 @@ export function activeSpace(): string {
   return spaces.get().some((s) => s.key === key) ? key : HOME_SPACE
 }
 
-/** Открыть страницу (вкладкой; уже открытая — активируется). Пространство страницы становится открытым. */
+/** Открыть страницу (вкладкой; уже открытая активируется). Пространство страницы становится открытым. */
 export const navigate = (page: string) => openTab({ page })
 export { openSpace }
-// Появились или пропали страницы и пространства (плагин включили, выключили) — вкладки и открытая страница пересчитываются.
+// Появились или пропали страницы и пространства (плагин включили, выключили): вкладки и открытая страница пересчитываются.
 pages.subscribe(() => sync())
 spaces.subscribe(() => sync())
 
@@ -263,7 +263,7 @@ function loadState(): Persisted {
 function saveState() {
   const out: Persisted = {}
   for (const p of plugins.get()) out[p.id] = { enabled: p.enabled, trusted: p.trusted }
-  // Сохраняем и состояние плагинов, которых сейчас нет на диске, — вдруг вернутся.
+  // Сохраняем и состояние плагинов, которых сейчас нет на диске, вдруг вернутся.
   localStorage.setItem(STATE_KEY, JSON.stringify({ ...loadState(), ...out }))
 }
 
@@ -290,7 +290,7 @@ class SettingsStore {
     this.listeners.forEach((fn) => fn())
   }
 
-  /** Все значения; новый объект после каждого `set` — годится для useSyncExternalStore. */
+  /** Все значения; новый объект после каждого `set`: годится для useSyncExternalStore. */
   snapshot = () => this.data
 
   subscribe = (fn: () => void): Dispose => {
@@ -353,7 +353,7 @@ function validateManifest(dirName: string, raw: unknown): PluginManifest {
     if (typeof m[field] !== "string" || !m[field]) throw new Error(`manifest.json: "${field}" is required`)
   }
   if (m.id !== dirName) throw new Error(`manifest.json: id "${m.id}" must match folder name "${dirName}"`)
-  // Страницы ядра — `core.*`: плагин с таким id перекрыл бы их.
+  // Страницы ядра имеют id `core.*`: плагин с таким id перекрыл бы их.
   if (m.id === "core") throw new Error(`manifest.json: id "core" is reserved`)
   if (m.apiVersion !== API_VERSION) {
     throw new Error(`manifest.json: apiVersion ${String(m.apiVersion)} is not supported (app supports ${API_VERSION})`)
@@ -366,9 +366,9 @@ function evaluate(id: string, code: string): PluginModule {
   const module: { exports: Record<string, unknown> } = { exports: {} }
   const require = (name: string) => {
     if (name in sharedModules) return sharedModules[name]
-    throw new Error(`requires "${name}", which the app does not provide — bundle it into main.js`)
+    throw new Error(`requires "${name}", which the app does not provide; bundle it into main.js`)
   }
-  // sourceURL — чтобы в DevTools код плагина был виден отдельным файлом.
+  // sourceURL: чтобы в DevTools код плагина был виден отдельным файлом.
   const fn = new Function("module", "exports", "require", `${code}\n//# sourceURL=nakama-plugin://${id}/main.js`)
   fn(module, module.exports, require)
   const def = (module.exports.default ?? module.exports) as Partial<PluginModule>
@@ -378,11 +378,11 @@ function evaluate(id: string, code: string): PluginModule {
   return def as PluginModule
 }
 
-/** Ключи плагинов динамические — проверка ключей приложения (src/i18n/i18next.d.ts) к ним не относится. */
+/** Ключи плагинов динамические: проверка ключей приложения (src/i18n/i18next.d.ts) к ним не относится. */
 const untypedT = (key: string, options: Record<string, unknown>) =>
   (i18n.t as unknown as (key: string, options: Record<string, unknown>) => string)(key, options)
 
-/** Меняется при смене языка и добавлении переводов — сигнал перерисовки для useT. */
+/** Меняется при смене языка и добавлении переводов: сигнал перерисовки для useT. */
 const i18nRevision = new Store(0)
 i18n.on("languageChanged", () => i18nRevision.update((n) => n + 1))
 
@@ -392,7 +392,7 @@ const FILE_ERROR_CODES: readonly FileErrorCode[] = ["denied", "not_found", "conf
 
 // ---------- меню и диалоги плагинов ----------
 
-/** Обернуть обработчики пунктов меню (и подменю) — ошибка плагина не роняет ядро. */
+/** Обернуть обработчики пунктов меню (и подменю): ошибка плагина не роняет ядро. */
 export function guardMenu(items: MenuItem[], wrap: (fn: () => void) => () => void): MenuItem[] {
   return items.map((item) => {
     if ("type" in item) return item
@@ -520,12 +520,12 @@ async function syncCall<T>(cmd: string, args: Record<string, unknown>): Promise<
   }
 }
 
-/** Хранилище сервера (`encryption` — параметры шифрования) → `SyncVault`. */
+/** Хранилище сервера (`encryption`: параметры шифрования) → `SyncVault`. */
 function toVault(v: SyncVault & { encryption?: unknown }): SyncVault {
   return { id: v.id, name: v.name, encrypted: v.encryption != null, settings: v.settings, created: v.created }
 }
 
-/** Состояние папки из Rust — с лишними для плагина полями (`plugin`, `binding`). */
+/** Состояние папки из Rust, с лишними для плагина полями (`plugin`, `binding`). */
 type RawSyncStatus = SyncStatus & { plugin: string; binding?: string }
 const toStatus = ({ plugin: _plugin, binding: _binding, ...s }: RawSyncStatus): SyncStatus => s
 const syncListeners = new Map<string, Set<(status: SyncStatus) => void>>()
@@ -587,7 +587,7 @@ export interface AskpassRequest {
 }
 export const askpassDialog = new Store<AskpassRequest | null>(null)
 
-/** Ответ диалога (`null` — отмена). */
+/** Ответ диалога (`null`: отмена). */
 export function answerAskpass(answer: string | null, remember: boolean) {
   const req = askpassDialog.get()
   if (!req) return
@@ -679,10 +679,10 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
     return once
   }
   const log = (level: LogLevel) => (...args: unknown[]) => writeLog(level, `plugin:${id}`, ...args)
-  /** `space` плагина → полный ключ: свой id, чужой `<pluginId>.<id>`, нет — «Главная». */
+  /** `space` плагина → полный ключ: свой id, чужой `<pluginId>.<id>`, нет: «Главная». */
   const spaceKey = (space?: string) => (!space ? HOME_SPACE : space.includes(".") ? space : `${id}.${space}`)
   const settings = settingsOf(id)
-  // Подключённые сеансы терминала: выключили плагин — вывод больше некуда отдавать (процессы живут).
+  // Подключённые сеансы терминала: выключили плагин, вывод больше некуда отдавать (процессы живут).
   const attached = new Set<string>()
   track(() => attached.forEach((session) => void invoke("terminal_detach", { plugin: id, id: session }).catch(() => {})))
   let definedFields: Dispose | null = null // повторный settings.define заменяет поля
@@ -749,7 +749,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         const key = `${id}.${sectionId}`
         const section = sidebarSections.get().find((s) => s.key === key)
         if (!section) return
-        // Левая секция другого пространства — сначала переключиться на него.
+        // Левая секция другого пространства: сначала переключиться на него.
         if (section.side === "left" && section.space !== activeSpace()) selectedSpace.set(section.space)
         sidebarReveal.set({ key, side: section.side, n: (sidebarReveal.get()?.n ?? 0) + 1 })
       },
@@ -1004,7 +1004,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       contextMenu: (event, items) => {
         const target = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
         let { clientX: x, clientY: y } = event
-        // Клавиша «Меню» / Shift+F10: у события нет координат — открываем у элемента.
+        // Клавиша «Меню» / Shift+F10: у события нет координат, поэтому открываем у элемента.
         if (x === 0 && y === 0 && target) {
           const r = target.getBoundingClientRect()
           x = r.left + 16
@@ -1057,7 +1057,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         const output = new Channel<ArrayBuffer>()
         output.onmessage = (buffer) => {
           const bytes = new Uint8Array(buffer)
-          // Подтверждение — когда плагин обработал вывод (Promise из onData): иначе Rust приостановит программу.
+          // Подтверждение даём, когда плагин обработал вывод (Promise из onData): иначе Rust приостановит программу.
           const ack = () => void invoke("terminal_ack", { plugin: id, id: session, bytes: bytes.length }).catch(() => {})
           let result: unknown
           try {
@@ -1167,13 +1167,13 @@ async function activate(id: string) {
   const record: ActivePlugin = { module: { activate() {} }, disposers: [] }
   try {
     const code = await invoke<string | null>("read_plugin_file", { id, file: "main.js" })
-    if (code == null) throw new Error("main.js not found — build the plugin first")
+    if (code == null) throw new Error("main.js not found; build the plugin first")
     const css = await invoke<string | null>("read_plugin_file", { id, file: "main.css" })
     record.module = evaluate(id, code)
     if (css) {
       record.style = document.createElement("style")
       record.style.dataset.nakamaPlugin = id
-      // Правила плагина — только внутри его области (см. scope-css.ts).
+      // Правила плагина действуют только внутри его области (см. scope-css.ts).
       record.style.textContent = scopePluginCss(css, id)
       document.head.append(record.style)
     }
@@ -1245,7 +1245,7 @@ export async function refresh(): Promise<void> {
   }
   plugins.set(next)
 
-  // Включённые и доверенные, но ещё не запущенные — запускаем.
+  // Включённые и доверенные, но ещё не запущенные, запускаем.
   await Promise.all(
     next
       .filter((p) => p.enabled && p.trusted && p.status === "disabled")
@@ -1271,7 +1271,7 @@ export function trust(id: string) {
 export function disable(id: string): Promise<void> {
   patch(id, { enabled: false })
   saveState()
-  // Выключили плагин открытого пространства — дальше «Главная», и после включения тоже
+  // Выключили плагин открытого пространства: дальше «Главная», и после включения тоже
   // (перезагрузка кода в `reload` пространство не трогает). Открытая страница ядра остаётся.
   if (spaces.get().find((s) => s.key === activeSpace())?.pluginId === id) selectedSpace.set(HOME_SPACE)
   return serial(id, async () => {
@@ -1289,7 +1289,7 @@ export function reload(id: string): Promise<void> {
   })
 }
 
-/** Описание плагина на языке приложения (или README.md); `null` — описания нет. */
+/** Описание плагина на языке приложения (или README.md); `null`: описания нет. */
 export const readPluginReadme = (id: string) =>
   invoke<string | null>("read_plugin_readme", { id, lang: i18n.language || null })
 
@@ -1302,7 +1302,7 @@ let started = false
 export async function startPluginHost() {
   if (started) return
   started = true
-  // В обычном браузере (голый `vite`) Rust-команд нет — честно сообщаем об этом в менеджере.
+  // В обычном браузере (голый `vite`) Rust-команд нет: честно сообщаем об этом в менеджере.
   if (!isTauri()) {
     hostState.set({ kind: "not-in-app" })
     return
@@ -1311,7 +1311,7 @@ export async function startPluginHost() {
     pluginsDir.set(await invoke<string>("get_plugins_dir"))
     await refresh()
     hostState.set({ kind: "ready" })
-    // Плагины загружены — вернуть вкладки сохранённого пространства.
+    // Плагины загружены: вернуть вкладки сохранённого пространства.
     sync()
   } catch (e) {
     hostState.set({ kind: "failed", error: message(e) })
@@ -1335,7 +1335,7 @@ export async function startPluginHost() {
   await listen<{ pluginId: string; op: string; line: string }>("git://progress", ({ payload }) => {
     gitProgress.get(`${payload.pluginId}\0${payload.op}`)?.(payload.line)
   })
-  // ssh спрашивает пароль, passphrase или подтверждение — диалог ядра (askpass.rs).
+  // ssh спрашивает пароль, passphrase или подтверждение: диалог ядра (askpass.rs).
   await listen<AskpassRequest>("terminal://askpass", ({ payload }) => {
     const prev = askpassDialog.get()
     if (prev) void invoke("terminal_askpass_reply", { request: prev.request, answer: null, remember: false })

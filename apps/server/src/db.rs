@@ -1,6 +1,6 @@
 //! База сервера (SQLite): устройства, приглашения, хранилища, журнал изменений.
 //!
-//! Журнал — таблица `changes` со сквозным `seq`; `entries` указывает на текущую
+//! Журнал: таблица `changes` со сквозным `seq`; `entries` указывает на текущую
 //! версию каждой записи. Конфликтные и прежние версии остаются в `changes`
 //! до очистки по сроку истории хранилища.
 
@@ -101,7 +101,7 @@ pub struct VaultStats {
     pub created: i64,
     /// Файлов сейчас (без удалённых).
     pub files: u64,
-    /// Их размер (у шифрованных — шифротекста).
+    /// Их размер (у шифрованных размер шифротекста).
     pub size: u64,
     /// Занято на диске сервера вместе с историей.
     pub stored: u64,
@@ -194,7 +194,7 @@ impl Db {
         Ok(n > 0)
     }
 
-    /// Переименовать устройство; `false` — нет такого (или отозвано).
+    /// Переименовать устройство; `false`: нет такого (или отозвано).
     pub fn rename_device(&self, id: &str, name: &str) -> Result<bool> {
         let n = self.conn().execute(
             "UPDATE devices SET name = ? WHERE id = ? AND revoked IS NULL",
@@ -205,7 +205,7 @@ impl Db {
 
     // ---- Администратор (страница управления) ----
 
-    /// Хэш пароля администратора (PHC-строка Argon2id); `None` — пароль ещё не задан.
+    /// Хэш пароля администратора (PHC-строка Argon2id); `None`: пароль ещё не задан.
     pub fn admin_password(&self) -> Result<Option<String>> {
         self.conn()
             .query_row("SELECT password_hash FROM admin WHERE id = 1", [], |r| {
@@ -309,7 +309,7 @@ impl Db {
         Ok(())
     }
 
-    /// Погасить приглашение и создать устройство; `false` — кода нет, истёк или уже использован.
+    /// Погасить приглашение и создать устройство; `false`: кода нет, истёк или уже использован.
     pub fn redeem_invite(
         &self,
         code_hash: &str,
@@ -504,7 +504,7 @@ impl Db {
     }
 
     /// Удалить версии старше срока истории и содержимое без ссылок.
-    /// Возвращает удалённое содержимое `(хранилище, хеш)` — его файлы удаляет вызывающий.
+    /// Возвращает удалённое содержимое `(хранилище, хеш)`: его файлы удаляет вызывающий.
     pub fn gc(&self, now: i64) -> Result<Vec<(String, String)>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -579,7 +579,7 @@ fn rejected(code: ErrorCode, message: impl Into<String>) -> CommitResult {
     }
 }
 
-/// Предел размера содержимого на сервере: для зашифрованных — с накладными расходами.
+/// Предел размера содержимого на сервере: для зашифрованных с накладными расходами.
 pub fn blob_limit(vault: &Vault) -> u64 {
     let overhead = if vault.encryption.is_some() {
         crypto::OVERHEAD
@@ -599,7 +599,7 @@ fn commit_one(
     // Ключ записи: путь (без шифрования) или HMAC пути.
     if vault.encryption.is_some() {
         if !is_content_hash(&change.key) {
-            return Ok(rejected(ErrorCode::Invalid, "ключ записи — не HMAC пути"));
+            return Ok(rejected(ErrorCode::Invalid, "ключ записи: не HMAC пути"));
         }
         if change.meta.is_none() {
             return Ok(rejected(ErrorCode::Invalid, "нет метаданных записи"));
@@ -617,7 +617,7 @@ fn commit_one(
         if change.meta.is_some() {
             return Ok(rejected(
                 ErrorCode::Invalid,
-                "метаданные — только у шифрованных",
+                "метаданные есть только у шифрованных",
             ));
         }
     }
@@ -661,7 +661,7 @@ fn commit_one(
         )
         .optional()?;
 
-    // То же содержимое (или повторное удаление) — уже так, не конфликт.
+    // То же содержимое (или повторное удаление): уже так, не конфликт.
     match &head {
         Some(h) if h.blob == change.blob => return Ok(CommitResult::Applied { seq: h.seq }),
         None if change.blob.is_none() => return Ok(CommitResult::Applied { seq: 0 }),
@@ -746,7 +746,7 @@ mod tests {
             .unwrap();
         assert_eq!(r, vec![CommitResult::Applied { seq: 2 }]);
 
-        // Второе устройство правило поверх устаревшей версии — конфликт.
+        // Второе устройство правило поверх устаревшей версии: конфликт.
         let (r, last) = db
             .commit(&v, "d2", &[put("x.md", Some(1), Some(&h('c')))], 12)
             .unwrap();
@@ -759,7 +759,7 @@ mod tests {
         );
         assert_eq!(last, Some(3));
 
-        // То же содержимое — не конфликт, даже со старым base.
+        // То же содержимое: не конфликт, даже со старым base.
         let (r, last) = db
             .commit(&v, "d2", &[put("x.md", Some(1), Some(&h('b')))], 13)
             .unwrap();
@@ -794,7 +794,7 @@ mod tests {
         assert_eq!(r, vec![CommitResult::Applied { seq: 2 }]);
         let page = db.changes("v1", 0, 10).unwrap();
         assert_eq!(page.entries[0].blob, None);
-        // Повторное удаление и удаление несуществующего — без новых версий.
+        // Повторное удаление и удаление несуществующего проходят без новых версий.
         let (r, _) = db
             .commit(&v, "d", &[put("x.md", Some(1), None)], 3)
             .unwrap();
@@ -894,9 +894,9 @@ mod tests {
             .unwrap();
         db.commit(&v, "d", &[put("x.md", Some(1), Some(&h('b')))], 10 * DAY_MS)
             .unwrap();
-        // 'c' загружено, но ни в одной версии — удалится после ORPHAN_GRACE_MS.
+        // 'c' загружено, но ни в одной версии, удалится после ORPHAN_GRACE_MS.
 
-        // Через 20 дней после первой версии (срок 30) — всё на месте, кроме 'c'.
+        // Через 20 дней после первой версии (срок 30): всё на месте, кроме 'c'.
         let removed = db.gc(20 * DAY_MS).unwrap();
         assert_eq!(removed, vec![("v1".into(), h('c'))]);
         assert_eq!(db.history("v1", "x.md").unwrap().len(), 2);
@@ -907,7 +907,7 @@ mod tests {
         assert_eq!(db.history("v1", "x.md").unwrap().len(), 1);
         assert_eq!(db.blob_size("v1", &h('b')).unwrap(), Some(1));
 
-        // history_days = 0 — только текущие версии.
+        // history_days = 0: только текущие версии.
         db.update_vault(
             "v1",
             &UpdateVault {

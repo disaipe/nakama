@@ -46,7 +46,7 @@ function apply(s: EditorState, spec: TransactionSpec | null) {
 
 // ---------- таблицы ----------
 
-test("splitRow: крайние | необязательны, \\| — не граница", () => {
+test("splitRow: крайние | необязательны, \\| не граница", () => {
   assert.deepEqual(splitRow("| a | b \\| c |").map((c) => c.text), ["a", "b \\| c"])
   assert.deepEqual(splitRow("a | b").map((c) => c.text), ["a", "b"])
   assert.deepEqual(splitRow("|  |x|").map((c) => c.text), ["", "x"])
@@ -102,7 +102,7 @@ test("tableAt: таблица в цитате, строка и колонка к
   assert.equal(tableAt(state(doc, 1), 1), null)
 })
 
-test("tsvToTable: текст с табуляциями — таблица, | экранируется", () => {
+test("tsvToTable: текст с табуляциями: таблица, | экранируется", () => {
   assert.deepEqual(tsvToTable("a\tb\n1\tx|y\n"), ["| a   | b    |", "| --- | ---- |", "| 1   | x\\|y |"])
   assert.equal(tsvToTable("одна строка\tбез второй"), null)
   assert.equal(tsvToTable("a\tb\n1\t2\t3"), null)
@@ -124,10 +124,10 @@ test("linkAt: ссылка, картинка, wiki, адрес без подпи
   assert.equal(w.text, "подпись")
   assert.equal(linkAt(s, doc.indexOf("x.ru"))!.kind, "url")
   assert.equal(linkAt(s, 1), null)
-  assert.equal(linkAt(state("> [!note]\n> x"), 4), null, "[!note] выноски — не ссылка")
+  assert.equal(linkAt(state("> [!note]\n> x"), 4), null, "[!note] выноски не ссылка")
 })
 
-test("linkEditSpec: новая ссылка, правка текста или адреса — остальное байт в байт", () => {
+test("linkEditSpec: новая ссылка, правка текста или адреса, остальное байт в байт", () => {
   const s = state("abc", 0, 3)
   assert.equal(apply(s, linkEditSpec(s, null, { from: 0, to: 3 }, { text: "abc", url: "Папка/Моя заметка.md" })).doc, "[abc](Папка/Моя%20заметка.md)")
   const doc = '[старый](a.md "заголовок")'
@@ -135,7 +135,7 @@ test("linkEditSpec: новая ссылка, правка текста или а
   const info = linkAt(s2, 2)!
   assert.equal(apply(s2, linkEditSpec(s2, info, info, { text: "новый [1]", url: info.url })).doc, '[новый \\[1\\]](a.md "заголовок")')
   assert.equal(apply(s2, linkEditSpec(s2, info, info, { text: "старый", url: "https://e.com/a b" })).doc, '[старый](<https://e.com/a b> "заголовок")')
-  assert.equal(linkEditSpec(s2, info, info, { text: "старый", url: "a.md" }), null, "ничего не изменили — нет правки")
+  assert.equal(linkEditSpec(s2, info, info, { text: "старый", url: "a.md" }), null, "ничего не изменили, нет правки")
   const s3 = state("[[Цель]]")
   const w = linkAt(s3, 3)!
   assert.equal(apply(s3, linkEditSpec(s3, w, w, { text: "подпись", url: "Цель" })).doc, "[[Цель|подпись]]")
@@ -149,13 +149,13 @@ test("unlinkSpec, pasteUrlSpec", () => {
   assert.equal(apply(s, unlinkSpec(linkAt(s, 4)!)).doc, "x a]b y")
   const s2 = state("текст ссылки", 0, 5)
   assert.equal(apply(s2, pasteUrlSpec(s2, "https://e.com/x")).doc, "[текст](https://e.com/x) ссылки")
-  assert.equal(pasteUrlSpec(state("текст", 0, 0), "https://e.com"), null, "без выделения — обычная вставка")
+  assert.equal(pasteUrlSpec(state("текст", 0, 0), "https://e.com"), null, "без выделения: обычная вставка")
   assert.equal(pasteUrlSpec(state("текст", 0, 5), "не адрес"), null)
 })
 
 test("formatUrl, displayUrl, якоря", () => {
   assert.equal(formatUrl("Папка/Моя заметка (1).md"), "Папка/Моя%20заметка%20%281%29.md")
-  assert.equal(formatUrl("a%20b.md"), "a%20b.md", "закодированное — не второй раз")
+  assert.equal(formatUrl("a%20b.md"), "a%20b.md", "закодированное не второй раз")
   assert.equal(formatUrl("100% готово.md"), "100%25%20готово.md")
   assert.equal(displayUrl("Моя%20заметка.md"), "Моя заметка.md")
   assert.deepEqual(splitAnchor("note.md#Раздел%20один"), { path: "note.md", anchor: "Раздел один" })
@@ -191,7 +191,7 @@ test("toggleMark: выделение, слово под курсором, сня
   assert.equal(empty.doc, "a ~~~~ ")
   assert.equal(empty.from, 4)
   const s5 = state(" x ", 0, 3)
-  assert.equal(apply(s5, toggleMark(s5, "**")).doc, " **x** ", "пробелы по краям — снаружи")
+  assert.equal(apply(s5, toggleMark(s5, "**")).doc, " **x** ", "пробелы по краям снаружи")
 })
 
 // ---------- меню «/» ----------
@@ -230,11 +230,11 @@ test("activeLines и inlineHtml", () => {
 
 // ---------- ячейки таблицы-виджета ----------
 
-test("cellSource: | экранируется, \\| — нет, перенос — <br>", () => {
+test("cellSource: | экранируется, \\| нет, перенос как <br>", () => {
   assert.equal(cellSource("a|b"), "a\\|b")
   assert.equal(cellSource("a\\|b"), "a\\|b")
   assert.equal(cellSource("||"), "\\|\\|")
-  assert.equal(cellSource("a\\\\|b"), "a\\\\\\|b", "\\\\ перед | — сама косая, | экранируется")
+  assert.equal(cellSource("a\\\\|b"), "a\\\\\\|b", "\\\\ перед |: сама косая, | экранируется")
   assert.equal(cellSource("раз\nдва"), "раз<br>два")
 })
 

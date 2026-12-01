@@ -7,7 +7,7 @@ const add: MapMark = { lane: "full", kind: "add" }
 const del: MapMark = { lane: "full", kind: "del" }
 const hunk: MapMark = { lane: "full", kind: "hunk" }
 
-test("соседние строки одного вида — один участок", () => {
+test("соседние строки одного вида: один участок", () => {
   assert.deepEqual(mapSegments([[hunk], [], [del], [del], [add], [], [add]]), [
     { lane: "full", kind: "hunk", start: 0, end: 1 },
     { lane: "full", kind: "del", start: 2, end: 4 },

@@ -1,9 +1,9 @@
 /**
  * Служебные уведомления Hermes в истории сессии: конец фонового процесса, совпадение в его выводе,
  * итог субагентов, ответ задачи cron. Gateway вставляет их ходом «пользователя» (`role: user`,
- * `display_kind` — `process_complete`, `async_delegation_complete`, `internal_notification`;
- * у старых записей типа нет — узнаём по началу текста). Окно показывает их строкой, а не пузырём.
- * Чистые функции (тесты — `tests/notices.test.ts`).
+ * `display_kind`: `process_complete`, `async_delegation_complete`, `internal_notification`;
+ * у старых записей типа нет, узнаём по началу текста). Окно показывает их строкой, а не пузырём.
+ * Чистые функции (тесты: `tests/notices.test.ts`).
  */
 
 export type NoticeKind = "process" | "watch" | "agents" | "cron" | "other"
@@ -12,7 +12,7 @@ export interface MachineEntry {
   kind: NoticeKind
   /** Команда процесса, цель субагента, имя задачи cron, первая строка прочего. */
   title: string
-  /** Код выхода процесса (`null` — неизвестен). */
+  /** Код выхода процесса (`null`: неизвестен). */
   exit?: number | null
   /** Строка совпадения у `watch`. */
   pattern?: string
@@ -25,13 +25,13 @@ export interface MachineEntry {
 }
 
 const MACHINE_KINDS = new Set(["process_complete", "async_delegation_complete", "internal_notification"])
-const FOOTER = /\s*\[INTERNAL NOTIFICATION — [^\]]*\]\s*$/
+const FOOTER = /\s*\[INTERNAL NOTIFICATION \u2014 [^\]]*\]\s*$/
 const LEGACY =
   /^(\[IMPORTANT: (Background process |\d+ background (processes|process results|subagent delegations) )|\[ASYNC DELEGATION|Cronjob Response: |\[Background process \S+ heartbeat #)/
 
 /**
  * Служебное ли это сообщение: по типу Hermes; без типа (старые записи, очередь `session.info`,
- * где gateway типа не передаёт) — по подписи `[INTERNAL NOTIFICATION — …]` в конце или началу текста.
+ * где gateway типа не передаёт): по подписи `[INTERNAL NOTIFICATION …]` (после NOTIFICATION длинное тире, U+2014) в конце или начале текста.
  */
 export function isMachineText(text: string, displayKind?: unknown): boolean {
   if (typeof displayKind === "string" && displayKind) return MACHINE_KINDS.has(displayKind)
@@ -43,7 +43,7 @@ const BATCH_HEADER = /^\d+ background (processes completed\.|process results arr
 /** Сводная пачка процессов gateway: записи внутри самого блока. */
 const COALESCED = /^\d+ background processes completed for this session\./
 
-/** Записи одного служебного сообщения; пусто — показывать нечего (пульс процесса). */
+/** Записи одного служебного сообщения; пусто: показывать нечего (пульс процесса). */
 export function parseMachine(raw: string): MachineEntry[] {
   const text = raw.replace(FOOTER, "").trim()
   if (/^\[Background process \S+ heartbeat #/.test(text)) return []
@@ -62,7 +62,7 @@ export function parseMachine(raw: string): MachineEntry[] {
   return [other(text)]
 }
 
-/** `- proc_x: exit_code=0, reason=exited` + вывод — по записи на процесс (команды в этой форме нет). */
+/** `- proc_x: exit_code=0, reason=exited` + вывод: по записи на процесс (команды в этой форме нет). */
 function coalesced(block: string): MachineEntry[] {
   const text = block.replace(/\n*If a result does not change the current conclusion, absorb it silently\.\s*$/, "")
   const heads = [...text.matchAll(/^- (\S+): exit_code=([^,\n]*), reason=(\S+)$/gm)]
@@ -142,14 +142,14 @@ function other(text: string): MachineEntry {
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
-/** Записи подряд идущих уведомлений; `time` — время сообщения. */
+/** Записи подряд идущих уведомлений; `time`: время сообщения. */
 export interface MachineRun<T> {
   entries: { entry: MachineEntry; time?: number; key: string }[]
   first: T
 }
 
 /**
- * Подряд идущие уведомления (без других сообщений между ними) — одна группа.
+ * Подряд идущие уведомления (без других сообщений между ними) образуют одну группу.
  * `machine(item)` даёт записи и время уведомления или `null` для прочих сообщений.
  */
 export function groupRuns<T extends { id: string }>(

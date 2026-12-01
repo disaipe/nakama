@@ -1,7 +1,7 @@
 //! Worktree: создать (для ветки, новой ветки, удалённой ветки или коммита), удалить,
 //! заблокировать и разблокировать, перенести, убрать записи отсутствующих.
 //!
-//! Куда класть новый каталог, плагин не решает сам: каталог — это имя в «базе», а база —
+//! Куда класть новый каталог, плагин не решает сам: каталог это имя в «базе», а база
 //! либо каталог по умолчанию рядом с репозиторием (`<родитель>/<репозиторий>.worktrees`),
 //! либо выбранный пользователем в системном диалоге (`git_pick_worktree_base`).
 
@@ -49,13 +49,13 @@ fn check_dir_name(name: &str) -> Result<()> {
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Location {
-    /// База: каталог, выбранный в `git_pick_worktree_base`; нет — каталог по умолчанию.
+    /// База: каталог, выбранный в `git_pick_worktree_base`; нет: каталог по умолчанию.
     base: Option<String>,
     /// Имя каталога в базе.
     name: String,
 }
 
-/// Полный путь нового каталога; база — по умолчанию или выбранная пользователем.
+/// Полный путь нового каталога; база по умолчанию или выбранная пользователем.
 pub(super) fn target(main: &Path, picked: &[PathBuf], loc: &Location) -> Result<PathBuf> {
     check_dir_name(&loc.name)?;
     let base = match &loc.base {
@@ -83,7 +83,7 @@ pub struct AddWorktree {
     branch: Option<String>,
     /// Новая ветка: от `from` или от удалённой ветки `remote` (тогда она её отслеживает).
     new_branch: Option<String>,
-    /// Коммит: с `new_branch` — начало новой ветки, без — detached HEAD.
+    /// Коммит: с `new_branch` начало новой ветки, без него detached HEAD.
     from: Option<String>,
     /// Удалённая ветка `origin/x`.
     remote: Option<String>,
@@ -104,7 +104,7 @@ fn require_ref(path: &Path, full: &str) -> Result<()> {
     }
 }
 
-/// argv для `git worktree add`; опции — до `--`, путь и ревизия — после.
+/// argv для `git worktree add`; опции до `--`, путь и ревизия после.
 pub(super) fn add_args(repo: &Path, dir: &Path, o: &AddWorktree) -> Result<Vec<String>> {
     let mut args: Vec<String> = vec!["worktree".into(), "add".into(), "--quiet".into()];
     let rev = match (&o.branch, &o.new_branch, &o.from, &o.remote) {
@@ -182,8 +182,8 @@ fn linked(repo: &Path, path: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Удалить worktree (каталог и запись). Изменения — `dirty`, пока не `force`;
-/// заблокированный — `locked` (сначала разблокировать).
+/// Удалить worktree (каталог и запись). Изменения: `dirty`, пока не `force`;
+/// заблокированный: `locked` (сначала разблокировать).
 pub(super) fn remove(repo: &Path, path: &Path, force: bool) -> Result<()> {
     let wt = linked(repo, path)?;
     let mut args: Vec<String> = vec!["worktree".into(), "remove".into()];
@@ -275,7 +275,7 @@ pub async fn git_worktree_base(app: AppHandle, plugin: String, repo: String) -> 
     .await
 }
 
-/// Системный диалог выбора каталога для новых worktree. `None` — диалог закрыт.
+/// Системный диалог выбора каталога для новых worktree. `None`: диалог закрыт.
 #[tauri::command]
 pub async fn git_pick_worktree_base(
     app: AppHandle,
@@ -423,7 +423,7 @@ mod tests {
         for bad in ["", "..", ".", "a/b", "../x", " x", "a\0b", "/abs"] {
             assert!(target(&dir, &[], &loc(bad)).is_err(), "{bad:?}");
         }
-        // Чужая база — только выбранная пользователем.
+        // Чужая база: только выбранная пользователем.
         let other = dir.parent().unwrap().to_path_buf();
         let foreign = Location {
             base: Some(other.display().to_string()),
@@ -462,7 +462,7 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(e.code, ErrorCode::CheckedOut, "{}", e.stderr);
-        // Новая ветка от коммита; имя занято — exists, каталог занят — exists.
+        // Новая ветка от коммита; имя занято: exists, каталог занят: exists.
         let p = add_with(AddWorktree {
             location: loc("new"),
             new_branch: Some("feature/new".into()),
@@ -561,10 +561,10 @@ mod tests {
             remove(&dir, &dir, true).unwrap_err().code,
             ErrorCode::Invalid
         );
-        // Изменения — dirty, с force — удаляется.
+        // Изменения: dirty, с force удаляется.
         fs::write(a.join("new.txt"), "x").unwrap();
         assert_eq!(remove(&dir, &a, false).unwrap_err().code, ErrorCode::Dirty);
-        // Заблокирован — locked (и для удаления, и для переноса).
+        // Заблокирован: locked (и для удаления, и для переноса).
         lock(&dir, &a, Some("usb disk")).unwrap();
         let list = super::super::list_worktrees(&dir).unwrap();
         assert_eq!(list[1].locked.as_deref(), Some("usb disk"));
@@ -590,7 +590,7 @@ mod tests {
         .unwrap();
         assert_eq!(PathBuf::from(&moved), elsewhere.join("b"));
         assert!(!a.exists());
-        // Переименование на месте — без выбора базы.
+        // Переименование на месте без выбора базы.
         let renamed = move_to(
             &dir,
             &[],
@@ -605,7 +605,7 @@ mod tests {
         let moved = renamed;
         remove(&dir, Path::new(&moved), true).unwrap();
         assert!(!Path::new(&moved).exists());
-        // Каталог удалён вручную — запись убирает prune.
+        // Каталог удалён вручную: запись убирает prune.
         let c = PathBuf::from(add_detached("c"));
         fs::remove_dir_all(&c).unwrap();
         assert_eq!(super::super::list_worktrees(&dir).unwrap().len(), 2);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 
 import { controlsFor, fileList, stashTitle } from "../src/sequence.ts"
 
-test("controlsFor: продолжить — без конфликтов, пропустить — не у merge", () => {
+test("controlsFor: продолжить: без конфликтов, пропустить: не у merge", () => {
   assert.deepEqual(controlsFor("merge", 1), { continue: false, skip: false, abort: true })
   assert.deepEqual(controlsFor("merge", 0), { continue: true, skip: false, abort: true })
   assert.deepEqual(controlsFor("rebase", 0), { continue: true, skip: true, abort: true })

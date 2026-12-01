@@ -1,6 +1,6 @@
 /**
  * Просмотр файлов, которые не заметки: картинка, PDF (встроенный просмотрщик WebKit на PDF.js),
- * остальное — кнопка «Открыть в программе по умолчанию».
+ * остальное: кнопка «Открыть в программе по умолчанию».
  */
 import { useEffect, useState } from "react"
 import { FileError, useT, type PluginContext } from "@nakama/plugin-api"
@@ -13,7 +13,7 @@ import type { Library } from "./library"
 import { useObservable } from "./observable"
 import { extOf, fileKind } from "./paths"
 
-/** Размер файла по-человечески: «512 байт», «1,2 МБ» (единицы — из Intl, на языке приложения). */
+/** Размер файла по-человечески: «512 байт», «1,2 МБ» (единицы из Intl, на языке приложения). */
 export function formatBytes(bytes: number, language: string): string {
   const units = ["byte", "kilobyte", "megabyte", "gigabyte"] as const
   let value = bytes
@@ -25,7 +25,7 @@ export function formatBytes(bytes: number, language: string): string {
   return new Intl.NumberFormat(language, { style: "unit", unit: units[i], unitDisplay: "short", maximumFractionDigits: i ? 1 : 0 }).format(value)
 }
 
-/** Текст ошибки чтения: удалённый файл — понятной фразой, остальное — как есть. */
+/** Текст ошибки чтения: удалённый файл понятной фразой, остальное как есть. */
 const readError = (ctx: PluginContext, e: unknown) =>
   e instanceof FileError && e.code === "not_found" ? ctx.i18n.t("file.missing") : e instanceof Error ? e.message : String(e)
 
@@ -64,7 +64,7 @@ export function createFileView(
     )
   }
 
-  /** Картинка: вписана в окно; клик — исходный размер (и обратно). Внизу — размеры. */
+  /** Картинка: вписана в окно; клик: исходный размер (и обратно). Внизу размеры. */
   function ImageView({ file }: { file: FileRef }) {
     const t = useT(ctx)
     useObservable(library.assets)
@@ -108,13 +108,13 @@ export function createFileView(
     )
   }
 
-  /** PDF: байты из библиотеки → blob → iframe; панель (страницы, масштаб, поиск) — у просмотрщика WebKit. */
+  /** PDF: байты из библиотеки → blob → iframe; панель (страницы, масштаб, поиск) у просмотрщика WebKit. */
   function PdfView({ file }: { file: FileRef }) {
     const t = useT(ctx)
     const [reload, setReload] = useState(0)
     const [state, setState] = useState<{ key: string; url: string | null; error?: string } | null>(null)
     const key = `${file.root}\0${file.path}\0${reload}`
-    // Файл изменили на диске — показать новую версию.
+    // Файл изменили на диске: показать новую версию.
     useEffect(
       () =>
         ctx.files.onChange((c) => {
@@ -161,7 +161,7 @@ export function createFileView(
         <FileIcon className="size-10 text-muted-foreground" />
         <div>
           <p className="font-medium">{name}</p>
-          <p className="text-sm text-muted-foreground">{error ?? t("file.noPreview", { ext: extOf(name).toUpperCase() || "—" })}</p>
+          <p className="text-sm text-muted-foreground">{error ?? t("file.noPreview", { ext: extOf(name).toUpperCase() || name })}</p>
         </div>
         <div className="flex gap-2">
           <Actions file={file} primary />
@@ -175,7 +175,7 @@ export function createFileView(
     const rootName = library.roots.find((r) => r.info.path === file.root)?.info.name ?? ""
     const crumbs = [rootName, ...file.path.split("/")]
     return (
-      // Высота — до низа окна: PDF и большая картинка прокручиваются внутри себя.
+      // Высота до низа окна: PDF и большая картинка прокручиваются внутри себя.
       <div className="flex h-[calc(100svh-var(--app-header)-2rem)] w-full flex-col" data-testid="ml-file" data-kind={kind}>
         <div className="mb-2 flex items-center gap-3 text-sm">
           <div className="min-w-0 flex-1 truncate text-muted-foreground" title={file.path}>

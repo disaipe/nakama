@@ -1,4 +1,4 @@
-/** Время, размеры и подписи синхронизации — по языку приложения. */
+/** Время, размеры и подписи синхронизации по языку приложения. */
 import type { SyncSkipped, SyncVaultSettings } from "@nakama/plugin-api"
 
 export const MB = 1024 * 1024
@@ -19,7 +19,7 @@ export function formatSize(lang: string, bytes: number): string {
   return `${n} ${units[i]}`
 }
 
-/** Поля формы настроек хранилища → изменения для `updateVault` (`null` — значения неверны). */
+/** Поля формы настроек хранилища → изменения для `updateVault` (`null`: значения неверны). */
 export function settingsPatch(
   current: SyncVaultSettings,
   form: { maxMb: string; days: string },

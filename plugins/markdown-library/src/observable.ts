@@ -5,7 +5,7 @@ import type { DocSession } from "./document"
 /** Объект, о смене состояния которого узнаёт React (через useSyncExternalStore). */
 export class Observable {
   private listeners = new Set<() => void>()
-  /** Меняется при каждом notify — снимок для React. */
+  /** Меняется при каждом notify: снимок для React. */
   revision = 0
 
   subscribe = (fn: () => void) => {

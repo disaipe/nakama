@@ -9,7 +9,7 @@ const FONTS: Record<string, string> = {
   mono: "ui-monospace, 'JetBrains Mono', 'Cascadia Code', Menlo, monospace",
 }
 
-/** `fontSize: null` — размер шрифта приложения (`ctx.app.fontSize()`). */
+/** `fontSize: null`: размер шрифта приложения (`ctx.app.fontSize()`). */
 export const DEFAULTS = { font: "app", customFont: "", fontSize: null, layout: "column" } as const
 export type Layout = "column" | "full"
 
@@ -17,7 +17,7 @@ export type Layout = "column" | "full"
 export type DocMode = "source" | "live" | "preview"
 export type EditorMode = Exclude<DocMode, "preview">
 
-/** Режим из настройки `mode`; прежнее `edit` — умный редактор, если не была выключена настройка «Живой просмотр». */
+/** Режим из настройки `mode`; прежнее `edit`: умный редактор, если не была выключена настройка «Живой просмотр». */
 export function docMode(ctx: PluginContext, value: unknown = ctx.settings.get<string>("mode", "live")): DocMode {
   if (value === "source" || value === "live" || value === "preview") return value
   return ctx.settings.get<boolean>("livePreview", true) ? "live" : "source"
@@ -84,12 +84,12 @@ export function defineSettings(ctx: PluginContext) {
   ])
 }
 
-/** CSS-значение font-family: своё имя шрифта — с запасным шрифтом приложения. */
+/** CSS-значение font-family: своё имя шрифта с запасным шрифтом приложения. */
 export function fontFamily(font: string, custom: string): string {
   if (font === "custom") {
     const name = custom.trim()
     if (!name) return FONTS.app
-    // Одно имя без кавычек и запятых — в кавычки («PT Serif»); список шрифтов — как есть.
+    // Одно имя без кавычек и запятых в кавычки («PT Serif»); список шрифтов как есть.
     const value = /[,'"]/.test(name) ? name : `"${name}"`
     return `${value}, var(--font-sans, sans-serif)`
   }

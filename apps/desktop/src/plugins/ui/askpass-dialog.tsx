@@ -17,14 +17,14 @@ import { answerAskpass, askpassDialog, type AskpassRequest } from "../host"
 
 /**
  * Запрос ssh (SSH_ASKPASS) у хоста с «Запоминать пароль»: пароль или passphrase (можно
- * сохранить в системном хранилище), код, подтверждение ключа сервера. Рисует ядро —
+ * сохранить в системном хранилище), код, подтверждение ключа сервера. Рисует ядро:
  * введённое уходит прямо в Rust, плагин его не видит.
  */
 export function AskpassDialog() {
   const req = useStore(askpassDialog)
   return (
     <AlertDialog open={!!req} onOpenChange={(open) => !open && answerAskpass(null, false)}>
-      {/* key — новое поле на каждый запрос: прежний ввод не остаётся. */}
+      {/* key даёт новое поле на каждый запрос: прежний ввод не остаётся. */}
       {req && <AskpassContent key={req.request} req={req} />}
     </AlertDialog>
   )

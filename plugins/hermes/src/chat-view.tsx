@@ -255,7 +255,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
     if (prefill) agent.doneRequest(prefill.rev)
   }, [agent, prefill])
 
-  // Внизу — остаёмся внизу при новых сообщениях; пользователь прокрутил вверх — не мешаем.
+  // Внизу: остаёмся внизу при новых сообщениях; пользователь прокрутил вверх: не мешаем.
   useLayoutEffect(() => {
     const el = scroller.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
@@ -353,7 +353,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
   )
 }
 
-/** Вид всех чатов: ширина текста, вызовы инструментов, рассуждения (те же пункты — в настройках). */
+/** Вид всех чатов: ширина текста, вызовы инструментов, рассуждения (те же пункты в настройках). */
 function ViewToggles({ ctx }: { ctx: PluginContext }) {
   const t = useT(ctx)
   const [wide, setWide] = useSetting(ctx, "wide", false)
@@ -382,14 +382,14 @@ function ViewToggles({ ctx }: { ctx: PluginContext }) {
   )
 }
 
-/** Модель и уровень рассуждений сессии; щелчок — окно выбора (поиск по всем провайдерам). */
+/** Модель и уровень рассуждений сессии; щелчок: окно выбора (поиск по всем провайдерам). */
 function ModelButton({ ctx, agent, id }: { ctx: PluginContext; agent: Agent; id: string }) {
   const t = useT(ctx)
   const s = agent.chat(id).state
   const model = s.model || agent.row(id)?.model
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const button = useRef<HTMLButtonElement>(null)
-  // `/model` без аргумента — то же окно выбора.
+  // `/model` без аргумента: то же окно выбора.
   const request = agent.uiRequest
   const ask = request?.id === id && request.kind === "model" ? request : null
   useEffect(() => {
@@ -430,7 +430,7 @@ function ModelButton({ ctx, agent, id }: { ctx: PluginContext; agent: Agent; id:
   )
 }
 
-/** Модель новой сессии: не выбрана — модель профиля; выбор уходит в `session.create`. */
+/** Модель новой сессии: не выбрана: модель профиля; выбор уходит в `session.create`. */
 function NewModelButton({ ctx, agent, route, onChange }: { ctx: PluginContext; agent: Agent; route: Route; onChange: (r: Route) => void }) {
   const t = useT(ctx)
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
@@ -481,7 +481,7 @@ function ItemView({ ctx, agent, id, item, answer, busy }: { ctx: PluginContext; 
     case "notice":
       return <Notice ctx={ctx} item={item} />
     case "machine":
-      return null // рисует MachineRunView (подряд идущие — одной группой)
+      return null // рисует MachineRunView (подряд идущие одной группой)
   }
 }
 
@@ -490,7 +490,7 @@ const NOTE_ICON: Record<NoticeKind, typeof TerminalIcon> = { process: TerminalIc
 const clock = (ctx: PluginContext, t?: number) =>
   t ? new Date(t * 1000).toLocaleTimeString(ctx.i18n.language, { hour: "2-digit", minute: "2-digit" }) : ""
 
-/** Уведомления Hermes подряд: одно — строкой, несколько — свёрнутой группой «N уведомлений». */
+/** Уведомления Hermes подряд: одно строкой, несколько свёрнутой группой «N уведомлений». */
 function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item> }) {
   const t = useT(ctx)
   const [open, setOpen] = useState(false)
@@ -573,7 +573,7 @@ function MachineRow({ ctx, entry, time, nested }: { ctx: PluginContext; entry: M
   )
 }
 
-/** Строка ответа команды или служебная строка: Markdown, псевдографика — как есть. */
+/** Строка ответа команды или служебная строка: Markdown, псевдографика как есть. */
 function Notice({ ctx, item }: { ctx: PluginContext; item: Extract<Item, { kind: "notice" }> }) {
   const error = item.tone === "error"
   const text = item.text === "compaction" ? ctx.i18n.t("history.compaction") : item.text
@@ -598,7 +598,7 @@ function Notice({ ctx, item }: { ctx: PluginContext; item: Extract<Item, { kind:
 
 function UserBubble({ ctx, agent, id, item, busy }: { ctx: PluginContext; agent: Agent; id: string; item: UserItem; busy: boolean }) {
   const t = useT(ctx)
-  // Откат — только у принятого сообщения и не во время хода (Hermes не откатит идущий ход).
+  // Откат только у принятого сообщения и не во время хода (Hermes не откатит идущий ход).
   const canRewind = !busy && !item.queued && !item.failed
   return (
     <div data-hermes-item="user" data-queued={item.queued || undefined} className="group/msg flex flex-col items-end gap-1">
@@ -709,7 +709,7 @@ function AssistantBlock({
 }) {
   const t = useT(ctx)
   const [showReasoning] = useSetting(ctx, "showReasoning", false)
-  // Пока ответ идёт, директива может прийти не целиком — превью только у готового текста.
+  // Пока ответ идёт, директива может прийти не целиком: превью только у готового текста.
   const parts = useMemo(() => (item.streaming ? null : splitPreviews(item.text)), [item.streaming, item.text])
   const media = useMemo<MediaHost>(() => ({ scope: agent.scope, openFolder: agent.remote ? undefined : (p) => void agent.openFolder(p) }), [agent])
   return (
@@ -759,7 +759,7 @@ function AssistantBlock({
       {item.outcome && (
         <div className="text-xs text-muted-foreground">
           {t(`outcome.${item.outcome}`, { defaultValue: t("outcome.other", { outcome: item.outcome }) })}
-          {item.error ? ` — ${item.error}` : ""}
+          {item.error ? `: ${item.error}` : ""}
         </div>
       )}
       {answer && (
@@ -872,7 +872,7 @@ function QuestionCard({ ctx, q, onAnswer, onClarify }: { ctx: PluginContext; q: 
 }
 
 /**
- * Вопросы агента (clarify) — все вопросы пакета сразу, как в Hermes desktop: варианты с буквами,
+ * Вопросы агента (clarify): все вопросы пакета сразу, как в Hermes desktop: варианты с буквами,
  * строка «Другое» для своего ответа, один или несколько вариантов; ответ уходит одной кнопкой.
  */
 function ClarifyCard({ ctx, q, sent, onDone }: { ctx: PluginContext; q: Question; sent: boolean; onDone: (answers: Record<string, string | null> | null) => void }) {

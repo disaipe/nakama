@@ -123,14 +123,14 @@ export function markdownEditing(env: EditingEnv): Extension {
           const data = event.clipboardData
           if (!data || [...data.items].some((i) => i.kind === "file")) return false
           const plain = data.getData("text/plain")
-          // Адрес поверх выделенного текста — ссылка с этим текстом.
+          // Адрес поверх выделенного текста: ссылка с этим текстом.
           const link = pasteUrlSpec(view.state, plain)
           if (link) {
             event.preventDefault()
             view.dispatch(link)
             return true
           }
-          // Текст с табуляциями без HTML (из терминала, таблицы без разметки) — таблица.
+          // Текст с табуляциями без HTML (из терминала, таблицы без разметки): таблица.
           if (data.types.includes("text/html") || inCode(view.state, view.state.selection.main.from)) return false
           const table = tsvToTable(plain)
           if (!table) return false
@@ -144,14 +144,14 @@ export function markdownEditing(env: EditingEnv): Extension {
           return true
         },
         contextmenu(event, view) {
-          // Клавиша «Меню» / Shift+F10 — событие без координат: меню у курсора.
+          // Клавиша «Меню» / Shift+F10 это событие без координат: меню у курсора.
           const keyboard = event.clientX === 0 && event.clientY === 0
           const main = view.state.selection.main
           const pos = keyboard ? main.head : view.posAtCoords({ x: event.clientX, y: event.clientY })
-          // В блоке кода разметка не нужна — там системное меню.
+          // В блоке кода разметка не нужна: там системное меню.
           if (pos === null || inCodeBlock(view.state, pos)) return false
           event.preventDefault()
-          // Щелчок мимо выделения переносит курсор туда; внутри выделения — оно остаётся.
+          // Щелчок мимо выделения переносит курсор туда; внутри выделения оно остаётся.
           if (pos < main.from || pos > main.to) view.dispatch({ selection: EditorSelection.cursor(pos) })
           const at = keyboard ? view.coordsAtPos(pos) : null
           const point = at ? { clientX: at.left, clientY: at.bottom } : { clientX: event.clientX, clientY: event.clientY }
@@ -176,7 +176,7 @@ export function markdownEditing(env: EditingEnv): Extension {
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet || u.geometryChanged || u.focusChanged || u.viewportChanged) env.ui.changed()
     }),
-    // Открыто меню подсказок — Esc закрывает его, а не окно ссылки (и наоборот).
+    // Открыто меню подсказок: Esc закрывает его, а не окно ссылки (и наоборот).
     EditorView.domEventHandlers({
       keydown(event, view) {
         if (event.key === "Escape" && env.ui.link && completionStatus(view.state) === null) {

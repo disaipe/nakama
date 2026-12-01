@@ -1,4 +1,4 @@
-/** Картинки в редакторе: под строкой с `![](путь)` или `![[картинка.png]]` — сама картинка (как Live Preview в Obsidian). */
+/** Картинки в редакторе: под строкой с `![](путь)` или `![[картинка.png]]`: сама картинка (как Live Preview в Obsidian). */
 import type { PluginContext } from "@nakama/plugin-api"
 import { StateField, type EditorState, type Extension } from "@codemirror/state"
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view"
@@ -9,11 +9,11 @@ import { isExternal, resolveRelative, stripUrl } from "./paths"
 import { imageRefs, resolveWiki, type ImageRef } from "./wiki"
 
 export interface ImageSource {
-  /** Адрес для `<img>`; `null` — файл не найден. */
+  /** Адрес для `<img>`; `null`: файл не найден. */
   resolve(ref: ImageRef): Promise<string | null>
   /** Показывать ли `![[…]]` (настройка «Wiki-ссылки»). */
   wiki(): boolean
-  /** Файлы корня или картинки изменились — перечитать. */
+  /** Файлы корня или картинки изменились: перечитать. */
   subscribe(fn: () => void): () => void
 }
 

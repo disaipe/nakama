@@ -1,4 +1,4 @@
-/** Панель поиска для плагинов (как в VS Code); состояние и поиск — `find.ts`. */
+/** Панель поиска для плагинов (как в VS Code); состояние и поиск: `find.ts`. */
 import { useEffect, useRef, type KeyboardEvent } from "react"
 import { CaseSensitiveIcon, ChevronDownIcon, ChevronUpIcon, RegexIcon, WholeWordIcon, XIcon } from "lucide-react"
 
@@ -37,8 +37,8 @@ const iconButton =
 
 /**
  * Панель поиска (как в VS Code): поле, «Aa», «целое слово», «.*», счётчик, ↑ ↓, закрыть.
- * Enter / Shift+Enter — следующее / предыдущее, Esc — закрыть, Alt+C / W / R — флаги.
- * `total` — число совпадений у владельца; текущее — `state.index`.
+ * Enter / Shift+Enter: следующее / предыдущее, Esc: закрыть, Alt+C / W / R: флаги.
+ * `total`: число совпадений у владельца; текущее: `state.index`.
  */
 export function FindBar({
   ctx,
@@ -57,7 +57,7 @@ export function FindBar({
 }) {
   const l = ctx.i18n.language.startsWith("ru") ? LABELS.ru : LABELS.en
   const input = useRef<HTMLInputElement>(null)
-  // show() — фокус в поле и весь текст выделен (как Ctrl+F в VS Code).
+  // show(): фокус в поле и весь текст выделен (как Ctrl+F в VS Code).
   useEffect(() => {
     if (!state.open) return
     input.current?.focus()

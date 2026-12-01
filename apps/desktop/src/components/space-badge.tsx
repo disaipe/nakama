@@ -2,7 +2,7 @@ import type { SpaceBadge } from "@nakama/plugin-api"
 
 import { cn } from "@/lib/utils"
 
-/** Число отметки пространства; `attention` — заметнее (ждут ответа пользователя). */
+/** Число отметки пространства; `attention`: заметнее (ждут ответа пользователя). */
 export function BadgePill({ badge, space }: { badge: SpaceBadge; space: string }) {
   return (
     <span

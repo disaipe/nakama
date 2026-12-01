@@ -27,7 +27,7 @@ test("branchParents: только _branched_from, не сжатие и не /new
   const parents = branchParents(tree)
   assert.deepEqual([...parents], [
     ["fork", "root"],
-    // Родитель сжат после ветвления — ветка вкладывается под нынешнюю строку его разговора.
+    // Родитель сжат после ветвления: ветка вкладывается под нынешнюю строку его разговора.
     ["fork2", "tip"],
   ])
 })
@@ -47,7 +47,7 @@ test("nestBranches: ветки под родителем, свежие выше,
   assert.deepEqual(ids(nestBranches(list, parents)), ["c", "a", "b2", "b1", "b1x", "d"])
 })
 
-test("nestBranches: закреплённые сверху, родителя нет в списке — ветка корнем", () => {
+test("nestBranches: закреплённые сверху, родителя нет в списке: ветка корнем", () => {
   const parents = new Map([
     ["b", "a"],
     ["orphan", "gone"],
@@ -65,7 +65,7 @@ test("nestBranches: цикл родителей ничего не теряет",
   assert.deepEqual(ids(out).sort(), ["a", "b", "c"])
 })
 
-test("branchStems: ├ у средней, └ у последней, уровень ветки ветки; без родителя выше — нет", () => {
+test("branchStems: ├ у средней, └ у последней, уровень ветки ветки; без родителя выше нет", () => {
   const parents = new Map([
     ["b1", "a"],
     ["b2", "a"],

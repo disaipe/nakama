@@ -1,4 +1,4 @@
-//! `nakama-server` — сервер синхронизации библиотек nakama.
+//! `nakama-server`: сервер синхронизации библиотек nakama.
 //!
 //! ```text
 //! nakama-server serve            запустить сервер
@@ -8,11 +8,11 @@
 //! nakama-server reset-admin      сбросить пароль страницы управления (её снова можно настроить)
 //! ```
 //!
-//! Настройки — переменные окружения (или флаги `--data`, `--listen`):
+//! Настройки задаются через переменные окружения (или флаги `--data`, `--listen`):
 //! `NAKAMA_SYNC_DATA` (каталог данных, по умолчанию `./data`),
 //! `NAKAMA_SYNC_LISTEN` (адрес, по умолчанию `127.0.0.1:8470`),
 //! `NAKAMA_SYNC_MAX_FILE_SIZE` (байт, по умолчанию 100 МБ) и
-//! `NAKAMA_SYNC_HISTORY_DAYS` (по умолчанию 30) — для новых хранилищ.
+//! `NAKAMA_SYNC_HISTORY_DAYS` (по умолчанию 30), для новых хранилищ.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

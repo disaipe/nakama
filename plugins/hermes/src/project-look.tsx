@@ -1,7 +1,7 @@
 /**
  * Вид проекта, как в Hermes desktop (`project-appearance.tsx`): цвет из 12 оттенков и значок.
- * Хранит Hermes (`projects.update` `color`/`icon`, `""` — сбросить) — один вид во всех клиентах.
- * Значки Hermes — имена codicon; здесь у каждого свой значок lucide.
+ * Хранит Hermes (`projects.update` `color`/`icon`, `""`: сбросить), один вид во всех клиентах.
+ * Значки Hermes: имена codicon; здесь у каждого свой значок lucide.
  */
 import type { IconComponent } from "@nakama/plugin-api"
 import {
@@ -76,7 +76,7 @@ export const PROJECT_ICONS: [string, IconComponent][] = [
 
 const ICONS = new Map(PROJECT_ICONS)
 
-/** Значок проекта по имени Hermes; неизвестное — `null` (тогда папка). */
+/** Значок проекта по имени Hermes; неизвестное: `null` (тогда папка). */
 export const projectIcon = (name: string | null): IconComponent | null => (name && ICONS.get(name)) || null
 
 const swatches = new Map<string, IconComponent>()

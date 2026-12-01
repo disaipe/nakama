@@ -4,7 +4,7 @@ import { highlightTree, tagHighlighter, tags as t } from "@lezer/highlight"
 // С расширением: файл импортируют и тесты под node --test.
 import { findLanguage } from "./languages.ts"
 
-/** Классы токенов; цвета — в style.css (переменные --ml-*, как у редактора). */
+/** Классы токенов; цвета в style.css (переменные --ml-*, как у редактора). */
 const highlighter = tagHighlighter([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], class: "ml-tok-keyword" },
   { tag: [t.string, t.special(t.string), t.regexp, t.inserted], class: "ml-tok-string" },
@@ -23,7 +23,7 @@ const highlighter = tagHighlighter([
 
 export interface Token {
   text: string
-  /** Классы `ml-tok-*`; нет — простой текст. */
+  /** Классы `ml-tok-*`; нет: простой текст. */
   cls?: string
 }
 
@@ -53,7 +53,7 @@ export function splitLines(tokens: readonly Token[]): Token[][] {
       if (text) lines[lines.length - 1].push(tok.cls ? { text, cls: tok.cls } : { text })
     })
   }
-  // Завершающий перевод строки — не пустая строка в конце.
+  // Завершающий перевод строки не пустая строка в конце.
   if (lines.length > 1 && lines[lines.length - 1].length === 0) lines.pop()
   return lines
 }

@@ -1,7 +1,7 @@
 # Образ nakama-server: готовый статический бинарник (musl), без сборки внутри.
 # Бинарник собирает `npm run build:server` на машине разработчика (кросс-сборка под arm64
-# или amd64, результат — bin/nakama-server-<архитектура>); на сервере он лежит рядом с этим
-# файлом под именем nakama-server. Подробности — docs/sync-server.md.
+# или amd64, результат: bin/nakama-server-<архитектура>); на сервере он лежит рядом с этим
+# файлом под именем nakama-server. Подробности в docs/sync-server.md.
 FROM gcr.io/distroless/static-debian12
 
 COPY nakama-server /usr/local/bin/nakama-server

@@ -39,8 +39,8 @@ export function quoteArg(word: string): string {
 export const joinArgs = (args: string[]) => args.map(quoteArg).join(" ")
 
 /**
- * Строки `KEY=value` → переменные; пустые строки пропускаются, ошибки — номера строк.
- * Значение — как есть, с пробелами по краям (`PS1=$ ` — пробел после `$` значим).
+ * Строки `KEY=value` → переменные; пустые строки пропускаются, ошибки: номера строк.
+ * Значение как есть, с пробелами по краям (`PS1=$ `: пробел после `$` значим).
  */
 export function parseEnv(text: string): { env: Record<string, string>; bad: number[] } {
   const env: Record<string, string> = {}

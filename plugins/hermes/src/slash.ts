@@ -1,8 +1,8 @@
 /**
- * Слэш-команды Hermes в окне: что выполняет окно само, что — Hermes (`slash.exec`), чего в nakama нет.
- * Чистые функции — без `ctx`, проверяются модульными тестами.
+ * Слэш-команды Hermes в окне: что выполняет окно само, что выполняет Hermes (`slash.exec`), чего в nakama нет.
+ * Чистые функции без `ctx`, проверяются модульными тестами.
  *
- * Список команд, синонимы и описания — у Hermes (`commands.catalog`); здесь только то, что решает
+ * Список команд, синонимы и описания у Hermes (`commands.catalog`); здесь только то, что решает
  * окно: свои действия (как у Hermes desktop), команды следующих этапов и внешние функции Hermes
  * desktop, которых в nakama не будет.
  */
@@ -33,7 +33,7 @@ const LOCAL: Record<string, LocalAction> = {
   "/resume": "sessions",
   "/sessions": "sessions",
   "/queue": "queue",
-  // Без имени — сведения о профиле от Hermes; с именем — переключить профиль секции.
+  // Без имени: сведения о профиле от Hermes; с именем: переключить профиль секции.
   "/profile": "profile",
   // Как у Hermes desktop: свои методы gateway (`session.mutate`, `session.steer`, `prompt.btw`…).
   "/compress": "compress",
@@ -78,7 +78,7 @@ const ABSENT = new Set([
 export interface SlashCatalog {
   /** Синоним → основное имя (`/reset` → `/new`). */
   canon: Record<string, string>
-  /** Где команда не выполняется по мнению Hermes (`terminal`, `composer-voice`…); `null` — выполняется. */
+  /** Где команда не выполняется по мнению Hermes (`terminal`, `composer-voice`…); `null`: выполняется. */
   surface: Record<string, string | null>
 }
 
@@ -110,7 +110,7 @@ export type SlashPlan =
   | { kind: "absent"; name: string }
   | { kind: "gateway"; name: string; arg: string }
 
-/** Что делать с командой: по основному имени (синонимы — из каталога Hermes). */
+/** Что делать с командой: по основному имени (синонимы из каталога Hermes). */
 export function planSlash(text: string, catalog: SlashCatalog): SlashPlan | null {
   const s = splitSlash(text)
   if (!s) return null
@@ -132,7 +132,7 @@ export function completionKind(display: string, catalog: SlashCatalog): "hide" |
   return "ok"
 }
 
-/** Ответ `slash.exec` (как `parseCommandDispatch` у Hermes): обычный текст — `exec`. */
+/** Ответ `slash.exec` (как `parseCommandDispatch` у Hermes): обычный текст: `exec`. */
 export type Dispatch =
   | { type: "exec"; output: string }
   | { type: "alias"; target: string }
@@ -169,14 +169,14 @@ export function slashBubble(d: { display: string; message: string }, typed: stri
 
 /**
  * Сообщение, которое команда отправила агенту, в истории (там лежит текст для модели):
- * `[/plan — plan mode]…` → `/plan`. Навыки Hermes уже показывает своим вызовом.
+ * `[/plan` с пояснением Hermes через длинное тире`]…` даёт `/plan`. Навыки Hermes уже показывает своим вызовом.
  */
 export function commandTurnText(text: string): string | null {
-  const m = /^\[(\/[a-z][\w-]*)(?:[\s—:-][^\]\n]*)?\]/.exec(text)
+  const m = /^\[(\/[a-z][\w-]*)(?:[\s\u2014:-][^\]\n]*)?\]/.exec(text)
   return m ? m[1] : null
 }
 
-/** Текст пузыря пользователя: команда или навык — их вызовом, а не текстом для модели. */
+/** Текст пузыря пользователя: команда или навык их вызовом, а не текстом для модели. */
 export function userDisplayText(text: string): string {
   const skill = /^\[IMPORTANT: The user has invoked the "([^"]+)"/.exec(text)
   if (skill) return skill[1].startsWith("/") ? skill[1] : `/${skill[1]}`
@@ -184,22 +184,22 @@ export function userDisplayText(text: string): string {
 }
 
 /**
- * Ответ команды — Markdown (`**Hermes Commands**`, `` `/new` ``), но часть команд рисует таблицы и
- * рамки псевдографикой (`/cron`): их — как есть, моноширинным, иначе Markdown склеит строки.
+ * Ответ команды: Markdown (`**Hermes Commands**`, `` `/new` ``), но часть команд рисует таблицы и
+ * рамки псевдографикой (`/cron`): их как есть, моноширинным, иначе Markdown склеит строки.
  */
 export function looksPreformatted(text: string): boolean {
   return /^\s*[+|][-=+|]{3,}|^ {4,}\S|[─│┌┐└┘├┤┬┴┼]/m.test(text)
 }
 
-/** Строка ответа команды: `/status` первой строкой, дальше — ответ. */
+/** Строка ответа команды: `/status` первой строкой, дальше ответ. */
 export function splitNotice(text: string): { command: string | null; body: string } {
   const m = /^(\/[^\n]*)(?:\n([\s\S]*))?$/.exec(text)
   return m ? { command: m[1], body: m[2] ?? "" } : { command: null, body: text }
 }
 
 /**
- * Ответы команд пишутся как сообщения мессенджера: перенос строки — это перенос. В Markdown
- * одиночный перевод строки склеивает строки, поэтому — жёсткий перенос (кроме блоков кода).
+ * Ответы команд пишутся как сообщения мессенджера: перенос строки это перенос. В Markdown
+ * одиночный перевод строки склеивает строки, поэтому нужен жёсткий перенос (кроме блоков кода).
  */
 export function hardBreaks(text: string): string {
   return text
@@ -239,7 +239,7 @@ export function userTurnFromEnd(rows: readonly SnapshotRow[], turnsBack: number)
   return turns.length >= turnsBack ? turns[turns.length - turnsBack] : null
 }
 
-/** Текст хода для `/retry` без потерь: `""` — текста нет, `null` — картинки или неизвестные части (повторить нельзя). */
+/** Текст хода для `/retry` без потерь: `""`: текста нет, `null`: картинки или неизвестные части (повторить нельзя). */
 export function retryText(content: unknown): string | null {
   const parts = typeof content === "string" ? [content] : Array.isArray(content) ? content : [null]
   let text = ""
@@ -252,7 +252,7 @@ export function retryText(content: unknown): string | null {
   return text.trim() ? text : ""
 }
 
-/** `/undo [N]`: сколько ходов откатить; `null` — неверный аргумент. */
+/** `/undo [N]`: сколько ходов откатить; `null`: неверный аргумент. */
 export function undoCount(arg: string): number | null {
   const a = arg.trim()
   if (!a) return 1
@@ -261,7 +261,7 @@ export function undoCount(arg: string): number | null {
 
 export type RollbackRequest = { method: "rollback.list" | "rollback.diff" | "rollback.restore"; params: Record<string, unknown> }
 
-/** `/rollback [list] | diff <N> | <N> [файл] [--all]` → метод gateway и параметры; `null` — неверно. */
+/** `/rollback [list] | diff <N> | <N> [файл] [--all]` → метод gateway и параметры; `null`: неверно. */
 export function rollbackRequest(arg: string): RollbackRequest | null {
   const words = arg.trim().split(/\s+/).filter(Boolean)
   const all = words.includes("--all")
@@ -281,7 +281,7 @@ export function preview(text: string, max = 50): string {
 /** Что делать с сообщением во время хода (`display.busy_input_mode` Hermes). */
 export type BusyMode = "interrupt" | "steer" | "queue"
 
-/** Значение Hermes → режим; неизвестное — `interrupt`, как у Hermes desktop. */
+/** Значение Hermes → режим; неизвестное: `interrupt`, как у Hermes desktop. */
 export function busyMode(value: unknown): BusyMode {
   const v = typeof value === "string" ? value.trim().toLowerCase() : ""
   return v === "steer" || v === "queue" ? v : "interrupt"

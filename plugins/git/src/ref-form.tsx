@@ -19,7 +19,7 @@ export function createRefFormView(ctx: PluginContext, branches: Branches) {
     const [message, setMessage] = useState("")
     const input = useRef<HTMLInputElement>(null)
     const key = f ? `${f.kind}\0${f.oid}` : ""
-    // Каждая новая форма — с чистыми полями (компонент остаётся смонтированным между формами).
+    // Каждая новая форма с чистыми полями (компонент остаётся смонтированным между формами).
     useEffect(() => {
       setName("")
       setMessage("")

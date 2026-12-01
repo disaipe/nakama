@@ -1,7 +1,7 @@
 /**
- * Живой просмотр (как Live Preview в Obsidian): вне строки с курсором разметка прячется —
- * `#` заголовков, `**`, `` ` ``, `[](адрес)` ссылок, `>` цитат; маркеры списков — точки,
- * задачи — флажки, выноски `> [!note]` — цветные блоки, таблицы — настоящие таблицы.
+ * Живой просмотр (как Live Preview в Obsidian): вне строки с курсором разметка прячется:
+ * `#` заголовков, `**`, `` ` ``, `[](адрес)` ссылок, `>` цитат; маркеры списков: точки,
+ * задачи: флажки, выноски `> [!note]`: цветные блоки, таблицы: настоящие таблицы.
  * Текст файла не меняется: это только оформление поверх исходного markdown.
  */
 import { syntaxTree } from "@codemirror/language"
@@ -14,7 +14,7 @@ import { parseWiki, WIKI_RE, wikiLabel } from "./wiki.ts"
 
 /**
  * Перестроить оформление: настройку переключили, а состояние документа (и поле таблиц)
- * живёт в сессии дольше вида — новый вид отправляет это сразу после создания.
+ * живёт в сессии дольше вида, новый вид отправляет это сразу после создания.
  */
 export const refreshLive = refreshTables
 
@@ -73,7 +73,7 @@ class CheckboxWidget extends WidgetType {
     box.setAttribute("data-ml-task", this.checked ? "done" : "open")
     box.addEventListener("mousedown", (e) => {
       e.preventDefault()
-      // Флажок — это `[ ]` / `[x]`: меняется один символ.
+      // Флажок это `[ ]` / `[x]`: меняется один символ.
       const pos = view.posAtDOM(box)
       const mark = view.state.sliceDoc(pos, pos + 3)
       if (!/^\[[ xX]\]$/.test(mark)) return
@@ -120,7 +120,7 @@ function inlineDecorations(view: EditorView, env: LiveEnv): DecorationSet {
   const lineClass = (pos: number, cls: string) => out.push(Decoration.line({ class: cls }).range(lineOf(pos).from))
   const tree = syntaxTree(state)
   for (const { from, to } of view.visibleRanges) {
-    // [[wiki]]: lezer их не знает — по строкам; разметку внутри них (`_` в имени) не трогаем.
+    // [[wiki]]: lezer их не знает, по строкам; разметку внутри них (`_` в имени) не трогаем.
     const wikis: { from: number; to: number }[] = []
     if (env.wiki()) {
       for (let pos = from; pos <= to; ) {
@@ -194,7 +194,7 @@ function inlineDecorations(view: EditorView, env: LiveEnv): DecorationSet {
             const marks = node.node.getChildren("HeaderMark")
             for (const mk of marks) {
               const next = state.sliceDoc(mk.to, mk.to + 1)
-              // Закрывающие `##` — вместе с пробелом перед ними.
+              // Закрывающие `##` вместе с пробелом перед ними.
               if (mk.from > node.from) add(mk.from - (state.sliceDoc(mk.from - 1, mk.from) === " " ? 1 : 0), mk.to)
               else add(mk.from, mk.to + (next === " " ? 1 : 0))
             }
@@ -226,7 +226,7 @@ function inlineDecorations(view: EditorView, env: LiveEnv): DecorationSet {
           add(node.from, textFrom)
           add(textFrom, textTo, linkMark)
           add(textTo, node.to)
-          // Внутри подписи — своё оформление (жирный и т. п.); адрес и метки уже скрыты.
+          // Внутри подписи своё оформление (жирный и т. п.); адрес и метки уже скрыты.
           return
         }
         if (name === "LinkMark" || name === "LinkTitle") return
@@ -241,7 +241,7 @@ function inlineDecorations(view: EditorView, env: LiveEnv): DecorationSet {
           return
         }
         if (name === "Image") {
-          // Картинка показывается под строкой (editor-images.ts): разметку — спрятать.
+          // Картинка показывается под строкой (editor-images.ts): разметку спрятать.
           if (inactive(node.from) && lineOf(node.from).number === lineOf(node.to).number) add(node.from, node.to)
           return false
         }

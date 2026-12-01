@@ -8,7 +8,7 @@ import { Observable } from "./observable"
 
 export interface LinkRequest {
   mode: "link" | "image"
-  /** Правка существующей ссылки; `null` — новая на месте `from..to`. */
+  /** Правка существующей ссылки; `null`: новая на месте `from..to`. */
   info: LinkInfo | null
   from: number
   to: number
@@ -16,7 +16,7 @@ export interface LinkRequest {
   url: string
 }
 
-/** Ячейка таблицы-виджета, в которой фокус: начало таблицы в документе, строка (0 — заголовок), колонка. */
+/** Ячейка таблицы-виджета, в которой фокус: начало таблицы в документе, строка (0: заголовок), колонка. */
 export interface CellFocus {
   table: number
   row: number
@@ -45,7 +45,7 @@ export class EditorUi extends Observable {
     this.notify()
   }
 
-  /** Курсор, текст или раскладка редактора изменились — панели пересчитывают положение. */
+  /** Курсор, текст или раскладка редактора изменились: панели пересчитывают положение. */
   changed() {
     this.notify()
   }

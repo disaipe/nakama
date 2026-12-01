@@ -45,7 +45,7 @@ export function createPageMenuButton(ctx: PluginContext, library: Library) {
         aria-haspopup="menu"
         data-ml-page-menu
         onClick={(e) => {
-          // Меню — под кнопкой, по её правому краю.
+          // Меню под кнопкой, по её правому краю.
           const r = e.currentTarget.getBoundingClientRect()
           ctx.ui.contextMenu({ clientX: r.right, clientY: r.bottom, currentTarget: e.currentTarget }, menuFor({ ...file, kind: "file" }, false, "page"))
         }}

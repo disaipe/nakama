@@ -1,5 +1,5 @@
 /**
- * Метки у коммитов истории: ветки, удалённые ветки, теги, worktree, HEAD — чистая логика
+ * Метки у коммитов истории: ветки, удалённые ветки, теги, worktree, HEAD. Чистая логика
  * без React и ctx (тесты в Node). Типы повторяют `GitRef`/`GitWorktree` структурно.
  */
 
@@ -17,7 +17,7 @@ export interface WorktreeLike {
 }
 
 export type Badge =
-  /** Локальная ветка; `remotes` — удалённые репозитории, где ветка с тем же именем на том же коммите. */
+  /** Локальная ветка; `remotes`: удалённые репозитории, где ветка с тем же именем на том же коммите. */
   | { kind: "branch"; name: string; remotes: string[]; current: boolean }
   | { kind: "remote"; name: string }
   | { kind: "tag"; name: string; annotated: boolean; message: string | null }
@@ -41,7 +41,7 @@ export interface BadgeContext {
 }
 
 /**
- * Метки по коммитам. Локальная ветка и удалённая с тем же именем на одном коммите —
+ * Метки по коммитам. Локальная ветка и удалённая с тем же именем на одном коммите:
  * одна метка (`main` + облачко `origin`). Порядок: текущая ветка, HEAD, ветки,
  * удалённые, теги, другие worktree.
  */
@@ -71,7 +71,7 @@ export function badgesByCommit(refs: readonly RefLike[], ctx: BadgeContext): Map
           current: b.short === ctx.current.branch,
         }
       })
-    // Текущая ветка — первой.
+    // Текущая ветка первой.
     branches.sort((a, b) => Number(b.kind === "branch" && b.current) - Number(a.kind === "branch" && a.current))
     const rest: Badge[] = remotes
       .filter((r) => !merged.has(r.short))
@@ -94,7 +94,7 @@ export function badgesByCommit(refs: readonly RefLike[], ctx: BadgeContext): Map
     out.set(oid, list)
   }
   if (ctx.current.head && !ctx.current.branch) add(ctx.current.head, { kind: "head" }, true)
-  // Открытый рабочий каталог не помечаем: его HEAD — кольцо в графе.
+  // Открытый рабочий каталог не помечаем: его HEAD: кольцо в графе.
   for (const wt of ctx.worktrees) {
     if (!wt.head || wt.path === ctx.current.path) continue
     add(wt.head, { kind: "worktree", name: baseName(wt.path), path: wt.path })
@@ -102,7 +102,7 @@ export function badgesByCommit(refs: readonly RefLike[], ctx: BadgeContext): Map
   return out
 }
 
-/** Выбранные ветки, которые ещё есть: удалённые с тех пор отбрасываются. Порядок — как в списке ссылок. */
+/** Выбранные ветки, которые ещё есть: удалённые с тех пор отбрасываются. Порядок как в списке ссылок. */
 export function existingBranches(selected: readonly string[], refs: readonly { name: string; kind: RefLike["kind"] }[]): string[] {
   const want = new Set(selected)
   return refs.filter((r) => r.kind !== "tag" && want.has(r.name)).map((r) => r.name)

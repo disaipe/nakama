@@ -1,7 +1,7 @@
 /**
  * Открытый документ: текст в CodeMirror, автосохранение и согласование с диском.
  *
- * Файл на диске — источник истины. Пишем только после настоящей правки и только
+ * Файл на диске это источник истины. Пишем только после настоящей правки и только
  * с проверкой версии: если файл изменили снаружи, запись не выполняется, и
  * пользователь выбирает версию сам. Внешнее изменение при отсутствии своих правок
  * подхватывается молча.
@@ -63,7 +63,7 @@ export class DocSession extends Observable {
     this.extensions = extensions(this)
   }
 
-  /** Файл переименовали или перенесли вместе с папкой — документ остаётся тем же. */
+  /** Файл переименовали или перенесли вместе с папкой: документ остаётся тем же. */
   moveTo(file: FileRef) {
     this.file = file
     this.notify()
@@ -89,7 +89,7 @@ export class DocSession extends Observable {
     this.notify()
   }
 
-  /** Подключить вид CodeMirror (страница открыта). Состояние и история правок — у сессии. */
+  /** Подключить вид CodeMirror (страница открыта). Состояние и история правок у сессии. */
   attach(parent: HTMLElement): EditorView | null {
     if (!this.state) return null
     this.view = new EditorView({ state: this.state, parent })
@@ -108,7 +108,7 @@ export class DocSession extends Observable {
   }
 
   /**
-   * Файл переместили (переименовали) — у него новая версия на диске при том же содержимом.
+   * Файл переместили (переименовали): у него новая версия на диске при том же содержимом.
    * Принять её, иначе своя правка (ссылки после перемещения) выглядела бы конфликтом с диском.
    */
   async resync() {
@@ -137,7 +137,7 @@ export class DocSession extends Observable {
   /** На диске изменился этот файл или папка, где он лежит. */
   async onDiskChange() {
     if (this.disposed || !this.state) return
-    // Наша собственная запись тоже приходит событием — дождёмся её и сверим версию.
+    // Наша собственная запись тоже приходит событием: дождёмся её и сверим версию.
     await this.saving
     let disk: TextFile
     try {
@@ -158,7 +158,7 @@ export class DocSession extends Observable {
       this.status = "saved"
       this.setProblem(null)
     } else if (mine === this.savedText) {
-      // Своих правок нет — молча показываем новую версию.
+      // Своих правок нет: молча показываем новую версию.
       this.replaceText(disk)
       this.setProblem(null)
     } else {
@@ -202,7 +202,7 @@ export class DocSession extends Observable {
     const state = target ? target.state : this.state!
     const sep = lineSeparatorOf(disk.content)
     if ((sep ?? "\n") !== state.lineBreak) {
-      // Сменились переводы строк — нужен новый state с другим разделителем.
+      // Сменились переводы строк: нужен новый state с другим разделителем.
       this.detachAndRecreate(disk.content, sep)
       return
     }
@@ -255,7 +255,7 @@ export class DocSession extends Observable {
   }
 
   /**
-   * Правки от программы (обновление ссылок): по тексту с `\n` вместо исходных переводов строк —
+   * Правки от программы (обновление ссылок): по тексту с `\n` вместо исходных переводов строк:
    * в нём те же позиции, что в CodeMirror. Попадают в историю (Ctrl+Z) и в автосохранение.
    */
   applyEdits(compute: (text: string) => Edit[]): number {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Проверка «цвета только из темы» (часть `npm run lint`): в коде ядра, plugin-api, плагинов и
- * шаблона нет цветов мимо токенов — палитры Tailwind (`bg-amber-500`), `black`/`white`,
+ * шаблона нет цветов мимо токенов: палитры Tailwind (`bg-amber-500`), `black`/`white`,
  * произвольных значений (`bg-[#fff]`) и записанных цветов (`#fff`, `rgb(…)`, `oklch(…)`).
  * Значения цветов задаёт только тема: apps/desktop/src/themes/*.css (см. docs/plugins/design.md).
  *

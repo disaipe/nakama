@@ -203,7 +203,7 @@ export function createProfilesPage(ctx: PluginContext, terms: Terminals) {
     const [adding, setAdding] = useState(false)
     const root = useRef<HTMLDivElement>(null)
 
-    // Открыли из меню профиля — показать его карточку (или новую).
+    // Открыли из меню профиля: показать его карточку (или новую).
     useEffect(() => {
       if (!target) return
       if (target === "new") setAdding(true)

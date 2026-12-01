@@ -1,6 +1,6 @@
 /**
- * Оформление выделения: Ctrl+B — жирный, Ctrl+I — курсив, Ctrl+Shift+X — зачёркнутый.
- * Повторное нажатие снимает оформление. Разметка — по синтаксическому дереву markdown.
+ * Оформление выделения: Ctrl+B жирный, Ctrl+I курсив, Ctrl+Shift+X зачёркнутый.
+ * Повторное нажатие снимает оформление. Разметка по синтаксическому дереву markdown.
  */
 import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, type ChangeSpec, type EditorState, type TransactionSpec } from "@codemirror/state"
@@ -39,7 +39,7 @@ function wordAt(state: EditorState, pos: number): { from: number; to: number } |
   return a === b ? null : { from: line.from + a, to: line.from + b }
 }
 
-/** Главное выделение (или курсор) внутри оформления `mark` — `toggleMark` его снимет. */
+/** Главное выделение (или курсор) внутри оформления `mark`: `toggleMark` его снимет. */
 export function markActive(state: EditorState, mark: Mark): boolean {
   const { from, to } = state.selection.main
   return enclosing(state, from, to, mark) !== null
@@ -68,13 +68,13 @@ export function toggleMark(state: EditorState, mark: Mark): TransactionSpec {
     if (range.empty) {
       const word = wordAt(state, range.head)
       if (!word) {
-        // Пустое место — пара меток, курсор между ними.
+        // Пустое место: пара меток, курсор между ними.
         return { changes: { from, insert: mark + mark }, range: EditorSelection.cursor(from + mark.length) }
       }
       from = word.from
       to = word.to
     } else {
-      // `** текст**` — не жирный: пробелы по краям выделения оставляем снаружи.
+      // `** текст**` не жирный: пробелы по краям выделения оставляем снаружи.
       const text = state.sliceDoc(from, to)
       from += text.length - text.trimStart().length
       to -= text.length - text.trimEnd().length
@@ -99,7 +99,7 @@ export function toggleMark(state: EditorState, mark: Mark): TransactionSpec {
  */
 export function toggleWrapText(text: string, start: number, end: number, mark: Mark): { text: string; start: number; end: number } {
   const len = mark.length
-  // Метки вокруг выделения — снять.
+  // Метки вокруг выделения снять.
   if (text.slice(start - len, start) === mark && text.slice(end, end + len) === mark) {
     return { text: text.slice(0, start - len) + text.slice(start, end) + text.slice(end + len), start: start - len, end: end - len }
   }

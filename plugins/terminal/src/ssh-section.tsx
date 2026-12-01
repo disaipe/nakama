@@ -11,10 +11,10 @@ const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
   "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 
-/** Больше хостов — разделы по умолчанию свёрнуты и есть поиск. */
+/** Больше хостов: разделы по умолчанию свёрнуты и есть поиск. */
 const MANY = 12
 
-/** Секция «SSH»: хосты из ~/.ssh/config и свои; клик — подключиться в новой вкладке. */
+/** Секция «SSH»: хосты из ~/.ssh/config и свои; клик: подключиться в новой вкладке. */
 export function createSshSection(ctx: PluginContext, terms: Terminals, editHost: (id: string | null) => void) {
   return function SshHosts() {
     const t = useT(ctx)
@@ -116,7 +116,7 @@ export function createSshSection(ctx: PluginContext, terms: Terminals, editHost:
                         type="button"
                         className={cn(row, "pl-6")}
                         data-term-ssh={item.key}
-                        title={[item.address, item.comment].filter(Boolean).join(" — ")}
+                        title={[item.address, item.comment].filter(Boolean).join(" · ")}
                         onClick={() => void terms.connect(item.target)}
                         onContextMenu={(e) => menu(e, item)}
                       >

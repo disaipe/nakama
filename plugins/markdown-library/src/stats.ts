@@ -1,7 +1,7 @@
 /** Сведения о тексте: размер в UTF-8, символы, слова. */
 
 export interface TextStats {
-  /** Размер в байтах UTF-8 — совпадает с файлом на диске после сохранения. */
+  /** Размер в байтах UTF-8, совпадает с файлом на диске после сохранения. */
   bytes: number
   /** Символы (кодовые точки Unicode) без переводов строк и BOM. */
   chars: number
@@ -24,9 +24,9 @@ const segmenterFor = (lang: string) => {
 const HYPHENS = new Set(["-", "\u2010", "\u2011"])
 
 /**
- * Слова по правилам языка (Intl.Segmenter), как считает Word: «из-за» и «don't» — одно слово,
+ * Слова по правилам языка (Intl.Segmenter), как считает Word: «из-за» и «don't» считаются одним словом,
  * эмодзи, числа с точкой и знаки препинания словами не считаются (кроме чисел).
- * Segmenter делит слово по дефису — склеиваем «слово-дефис-слово» без пробелов обратно.
+ * Segmenter делит слово по дефису, склеиваем «слово-дефис-слово» без пробелов обратно.
  */
 export function countWords(text: string, lang: string): number {
   let n = 0
@@ -67,7 +67,7 @@ export function textStats(text: string, lang: string): TextStats {
   return { bytes, chars, charsNoSpaces, words: countWords(text, lang) }
 }
 
-/** 980 Б, 12,4 КБ, 3,1 МБ — по правилам языка. */
+/** 980 Б, 12,4 КБ, 3,1 МБ: по правилам языка. */
 export function formatSize(bytes: number, lang: string, units: [string, string, string]): string {
   const [b, kb, mb] = units
   const num = (n: number, digits: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: digits }).format(n)

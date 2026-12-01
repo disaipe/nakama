@@ -1,6 +1,6 @@
 /**
  * Разбор unified diff (`git diff`) и раскладка для просмотра: строки, пары строк
- * в две колонки, изменённая часть строки. Чистая логика без React — для тестов.
+ * в две колонки, изменённая часть строки. Чистая логика без React, для тестов.
  */
 
 export type LineKind = "ctx" | "add" | "del"
@@ -15,7 +15,7 @@ export interface DiffLine {
   new?: number
   /** За строкой `\ No newline at end of file`. */
   noEol?: boolean
-  /** В исходной строке был `\r` (CRLF) — нужен, чтобы собрать патч байт в байт. */
+  /** В исходной строке был `\r` (CRLF), он нужен, чтобы собрать патч байт в байт. */
   cr?: boolean
 }
 
@@ -32,9 +32,9 @@ export interface Hunk {
 export type FileStatus = "added" | "deleted" | "modified" | "renamed" | "copied"
 
 export interface FileDiff {
-  /** `null` — файл новый. */
+  /** `null`: файл новый. */
   oldPath: string | null
-  /** `null` — файл удалён. */
+  /** `null`: файл удалён. */
   newPath: string | null
   status: FileStatus
   oldMode?: string
@@ -89,11 +89,11 @@ function newFile(): FileDiff {
   return { oldPath: null, newPath: null, status: "modified", binary: false, combined: false, hunks: [] }
 }
 
-/** `diff --git a/x b/y` → пути (если имена без пробелов или в кавычках — точно, иначе пополам). */
+/** `diff --git a/x b/y` → пути (если имена без пробелов или в кавычках, то точно, иначе пополам). */
 function gitHeaderPaths(rest: string): [string | null, string | null] {
   const quoted = /^("(?:[^"\\]|\\.)*"|\S+) ("(?:[^"\\]|\\.)*"|\S+)$/.exec(rest)
   if (quoted) return [headerPath(quoted[1]), headerPath(quoted[2])]
-  // `a/имя с пробелами b/имя с пробелами` — половины равны, если файл не переименован.
+  // `a/имя с пробелами b/имя с пробелами`: половины равны, если файл не переименован.
   const half = (rest.length - 1) / 2
   if (Number.isInteger(half) && rest[half] === " ") return [headerPath(rest.slice(0, half)), headerPath(rest.slice(half + 1))]
   return [null, null]
@@ -201,7 +201,7 @@ function applyHeader(file: FileDiff, line: string) {
   } else if (line.startsWith("Binary files ") || line === "GIT binary patch") file.binary = true
 }
 
-/** Строки ханка — ровно столько, сколько указано в заголовке. */
+/** Строки ханка: ровно столько, сколько указано в заголовке. */
 function readHunk(lines: string[], i: number, h: Hunk): number {
   let oldNo = h.oldStart
   let newNo = h.newStart
@@ -230,13 +230,13 @@ function readHunk(lines: string[], i: number, h: Hunk): number {
   return i
 }
 
-/** Строка в две колонки: слева старая версия, справа новая; пустая сторона — `undefined`. */
+/** Строка в две колонки: слева старая версия, справа новая; пустая сторона: `undefined`. */
 export interface SplitRow {
   left?: DiffLine
   right?: DiffLine
 }
 
-/** Пары строк ханка: подряд идущие удаления и добавления — друг напротив друга. */
+/** Пары строк ханка: подряд идущие удаления и добавления стоят друг напротив друга. */
 export function splitRows(hunk: Hunk): SplitRow[] {
   const rows: SplitRow[] = []
   const lines = hunk.lines
@@ -271,7 +271,7 @@ export function pairedLines(hunk: Hunk): Map<DiffLine, DiffLine> {
 
 /**
  * Изменённая часть строки по сравнению с парной: `[from, to)` в `text`, по общему началу и концу.
- * `null` — строки совсем разные (подсвечивать нечего) или одинаковые.
+ * `null`: строки совсем разные (подсвечивать нечего) или одинаковые.
  */
 export function changedRange(text: string, other: string): [number, number] | null {
   if (text === other) return null
@@ -280,7 +280,7 @@ export function changedRange(text: string, other: string): [number, number] | nu
   while (start < max && text[start] === other[start]) start++
   let end = 0
   while (end < max - start && text[text.length - 1 - end] === other[other.length - 1 - end]) end++
-  // Общего меньше половины короткой строки — строка переписана, выделять часть бессмысленно.
+  // Общего меньше половины короткой строки: строка переписана, выделять часть бессмысленно.
   if (start + end < Math.max(Math.min(3, max), max / 2)) return null
   return [start, text.length - end]
 }

@@ -48,8 +48,8 @@ pub const ALLOWED: &[&str] = &[
     "projects.set_primary",
     // Только чтение: у каких сессий ещё работают субагенты и фоновые процессы (для точки в списке).
     "subagent.roster",
-    // Команды чата (`/steer`, `/btw`, `/bg`, `/rollback`, `/agents`, `/stop`) — всегда для одной
-    // сессии (`session_id` обязателен, см. `SESSION_REQUIRED`). `session.redirect` — сообщение во
+    // Команды чата (`/steer`, `/btw`, `/bg`, `/rollback`, `/agents`, `/stop`): всегда для одной
+    // сессии (`session_id` обязателен, см. `SESSION_REQUIRED`). `session.redirect`: сообщение во
     // время хода при `busy_input_mode: interrupt` (как Hermes desktop).
     "session.steer",
     "session.redirect",
@@ -82,7 +82,7 @@ const SESSION_REQUIRED: &[&str] = &[
 
 /// Методы, которые принимают `profile` (контракт gateway): ядро ставит в них профиль соединения.
 /// Мультипрофильный gateway обслуживает все профили на одном сокете и без `profile` в запросе
-/// работает с профилем по умолчанию — независимо от того, через какой профиль выдан тикет.
+/// работает с профилем по умолчанию, независимо от того, через какой профиль выдан тикет.
 pub const PROFILE_METHODS: &[&str] = &[
     "profiles.list",
     "session.list",
@@ -151,7 +151,7 @@ const CREATE_DENIED: &[&str] = &[
 ];
 
 /// Операции `session.mutate`: переименовать, закрепить, архивировать, удалить, сменить модель
-/// и уровень рассуждений сессии, перенести в папку (проект); команды чата — сжать (`/compress`),
+/// и уровень рассуждений сессии, перенести в папку (проект); команды чата: сжать (`/compress`),
 /// ветка (`/branch`), откат ходов (`/undo`, `/retry`).
 const MUTATE_OPERATIONS: &[&str] = &[
     "rename",
@@ -169,7 +169,7 @@ const MUTATE_OPERATIONS: &[&str] = &[
 /// Ключи `config.set`, которые плагин может менять (только для своей сессии).
 const CONFIG_KEYS: &[&str] = &["show_reasoning"];
 
-/// Ключи `config.get`, которые плагин может читать (для своей сессии): `busy` — что делать с
+/// Ключи `config.get`, которые плагин может читать (для своей сессии): `busy`: что делать с
 /// сообщением во время хода (`display.busy_input_mode`).
 const CONFIG_READ_KEYS: &[&str] = &["busy"];
 
@@ -277,8 +277,8 @@ pub fn prepare(method: &str, params: Value, contract: &CreateContract) -> Result
                 return Err(invalid("prompt.submit needs input_id"));
             }
         }
-        // Вложения: картинка — только байтами (файл с диска ядро читает само, `attach.rs`),
-        // файл — путём, который выбрал пользователь (проверяет ядро), или байтами.
+        // Вложения: картинка только байтами (файл с диска ядро читает само, `attach.rs`),
+        // файл путём, который выбрал пользователь (проверяет ядро), или байтами.
         "image.attach_bytes" if params.contains_key("path") => {
             return Err(invalid("image path is read by the core"));
         }
@@ -340,8 +340,8 @@ pub fn subscription(method: &str, params: &Value, result: &Value) -> Subscriptio
     }
 }
 
-/// Запросы gateway к клиенту, на которые отвечает окно: `approval`/`clarify` — плагин,
-/// `sudo`/`secret` — диалог ядра. На остальные ядро сразу отвечает `-32601`.
+/// Запросы gateway к клиенту, на которые отвечает окно: `approval`/`clarify`: плагин,
+/// `sudo`/`secret`: диалог ядра. На остальные ядро сразу отвечает `-32601`.
 pub const WINDOW_REQUESTS: &[&str] = &["approval", "clarify", "sudo", "secret"];
 
 /// События без данных, которые gateway шлёт десятками за ход: склеиваются ядром.

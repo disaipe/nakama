@@ -1,9 +1,9 @@
 /**
  * Сборка плагина nakama: один CommonJS-файл main.js (+ main.css) и manifest.json.
  *
- *   vite build                        — в dist/<id>/ (папку можно копировать в папку плагинов приложения)
+ *   vite build                        сборка в dist/<id>/ (папку можно копировать в папку плагинов приложения)
  *   vite build --watch --mode development
- *                                     — пересборка при изменениях прямо в папку плагинов приложения;
+ *                                     пересборка при изменениях прямо в папку плагинов приложения;
  *                                       приложение подхватывает новую версию без перезапуска.
  *
  * Папку назначения можно задать явно: NAKAMA_PLUGINS_DIR=/путь npm run dev
@@ -31,7 +31,7 @@ const appPluginsDir = () => {
   return path.join(dataHome, APP_ID, "plugins")
 }
 
-/** manifest.json, описание README*.md и картинки к нему из `docs/` — рядом с main.js. */
+/** manifest.json, описание README*.md и картинки к нему из `docs/` кладутся рядом с main.js. */
 const copyPluginFiles = (dir: string, outDir: string): Plugin => ({
   name: "nakama-copy-plugin-files",
   writeBundle() {
@@ -63,7 +63,7 @@ export function nakamaPlugin(dir: string): UserConfigFnObject {
         emptyOutDir: !dev,
         minify: !dev,
         sourcemap: dev ? "inline" : false,
-        // Приложение загружает только main.js — динамические import() встраиваем в него.
+        // Приложение загружает только main.js, поэтому динамические import() встраиваем в него.
         chunkSizeWarningLimit: 4096,
         lib: {
           entry: path.join(dir, "src/main.tsx"),

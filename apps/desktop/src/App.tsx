@@ -25,18 +25,18 @@ export default function App() {
   const title = useCurrentPageTitle(t("app.home"))
   const widths = usePanelWidths()
   const { tabs, active } = useTabs()
-  // Область контента прокручивается сама (полоса — между панелями, а не у края окна поверх правой).
+  // Область контента прокручивается сама (полоса между панелями, а не у края окна поверх правой).
   const content = useRef<HTMLElement>(null)
   useTabScrollMemory(content, active?.id ?? null)
   return (
-    // Ширина левой панели — через переменную shadcn sidebar; правая задаёт свою в SidebarRight.
-    // Окно — колонка: верхняя полоса на всю ширину, под ней панели и область контента.
+    // Ширина левой панели задаётся через переменную shadcn sidebar; правая задаёт свою в SidebarRight.
+    // Окно: колонка: верхняя полоса на всю ширину, под ней панели и область контента.
     <SidebarProvider className="h-svh flex-col overflow-hidden" style={{ "--sidebar-width": `${widths.left}px` } as CSSProperties}>
       <TopBar tabs={tabs.length > 0} title={title} />
       <div className="flex min-h-0 flex-1">
         <SidebarLeft width={widths.left} maxWidth={widths.maxLeft} />
         {/* min-w-0: широкое содержимое (картинка, длинный код) не раздвигает колонку за пределы окна.
-            overflow-y-auto: своя прокрутка области контента (полоса — между панелями), прилипающие блоки страниц — top-0. */}
+            overflow-y-auto: своя прокрутка области контента (полоса между панелями), прилипающие блоки страниц: top-0. */}
         <SidebarInset ref={content} className="min-h-0 min-w-0 overflow-y-auto">
           <div className="flex flex-1 flex-col gap-4 p-4">
             <MainOutlet

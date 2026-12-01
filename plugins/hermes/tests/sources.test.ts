@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "../src/sources.ts"
 
-test("источник: окно, терминал и пустой — Hermes; остальные — по имени", () => {
+test("источник: окно, терминал и пустой это Hermes; остальные по имени", () => {
   for (const s of ["gui", "desktop", "local", "cli", "tui", "", "Desktop"]) assert.equal(sourceKey(s), "hermes", s)
   assert.equal(sourceKey(undefined), "hermes")
   assert.equal(sourceKey("Telegram"), "telegram")

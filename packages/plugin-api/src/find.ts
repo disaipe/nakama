@@ -2,8 +2,8 @@
  * Поиск по тексту для плагинов: разбор запроса (регистр, целое слово, регулярное выражение),
  * поиск совпадений в строке, состояние и панель поиска в стиле VS Code.
  *
- * Где искать и как подсвечивать — дело плагина: виртуальный список (diff), дерево, таблица.
- * Панель — `FindBar` (`find-bar.tsx`). Образец — `plugins/git/src/diff-view.tsx`.
+ * Где искать и как подсвечивать, решает плагин: виртуальный список (diff), дерево, таблица.
+ * Панель: `FindBar` (`find-bar.tsx`). Образец: `plugins/git/src/diff-view.tsx`.
  */
 import { useCallback, useMemo, useState } from "react"
 
@@ -21,11 +21,11 @@ export interface FindRange {
   end: number
 }
 
-/** Запрос → регулярное выражение (флаг `g`); пустой запрос — `null`, ошибка в выражении — `Error`. */
+/** Запрос → регулярное выражение (флаг `g`); пустой запрос: `null`, ошибка в выражении: `Error`. */
 export function compileFind(query: string, options: FindOptions): RegExp | Error | null {
   if (query === "") return null
   let source = options.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  // «Целое слово» — граница слова с учётом букв любого языка, а не только латиницы.
+  // «Целое слово»: граница слова с учётом букв любого языка, а не только латиницы.
   if (options.wholeWord) source = `(?<![\\p{L}\\p{N}_])(?:${source})(?![\\p{L}\\p{N}_])`
   try {
     return new RegExp(source, `gu${options.caseSensitive ? "" : "i"}`)
@@ -54,11 +54,11 @@ export interface FindState {
   options: FindOptions
   /** Номер текущего совпадения (0…); владелец ограничивает его числом совпадений. */
   index: number
-  /** Разобранный запрос (`null` — пусто, `Error` — ошибка в выражении). */
+  /** Разобранный запрос (`null`: пусто, `Error`: ошибка в выражении). */
   pattern: RegExp | Error | null
-  /** Растёт при каждом `show` — панель ставит фокус в поле и выделяет текст. */
+  /** Растёт при каждом `show`: панель ставит фокус в поле и выделяет текст. */
   focusRequest: number
-  /** Открыть панель и выделить текст поля; `initial` — текст выделения на странице. */
+  /** Открыть панель и выделить текст поля; `initial`: текст выделения на странице. */
   show(initial?: string): void
   close(): void
   setQuery(query: string): void

@@ -6,7 +6,7 @@
 
 @source "./";
 
-/* Цвета терминала — токены темы приложения: --background, --foreground, --selection, --ansi-*
+/* Цвета терминала: токены темы приложения: --background, --foreground, --selection, --ansi-*
    (apps/desktop/src/themes/default.css); их читает themeOf() в src/terminals.ts. */
 
 /* Элемент xterm занимает всю рамку; размер в строках и колонках считает FitAddon. */

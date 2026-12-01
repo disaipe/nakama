@@ -1,5 +1,5 @@
 /**
- * Языки кода в ```-блоках — общие для редактора (подсветка при правке) и просмотра.
+ * Языки кода в ```-блоках: общие для редактора (подсветка при правке) и просмотра.
  * Набор подобран под реальные заметки: PHP и bash встречаются чаще всего.
  */
 import { css } from "@codemirror/lang-css"
@@ -50,7 +50,7 @@ export const codeLanguages: LanguageDescription[] = [
 ]
 
 /** Язык по имени из ```-блока (`php`, `Bash`, `ts`) или `null`. */
-/** Название языка для подписи (`ts` → `TypeScript`); неизвестный — как написан. */
+/** Название языка для подписи (`ts` → `TypeScript`); неизвестный как написан. */
 export function languageName(info: string): string {
   const name = info.trim().split(/\s/)[0] ?? ""
   return LanguageDescription.matchLanguageName(codeLanguages, name, false)?.name ?? name

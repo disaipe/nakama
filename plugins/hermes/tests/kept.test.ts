@@ -17,21 +17,21 @@ test("запомненные: вернувшаяся от gateway забывае
   assert.deepEqual(nextKept(kept, [], [row("a", 31)], [], true), [row("x", 5)])
 })
 
-test("запомненные: старше последней строки неполной страницы — ушла на следующую страницу, не запоминать", () => {
+test("запомненные: старше последней строки неполной страницы: ушла на следующую страницу, не запоминать", () => {
   const prev = [row("new", 50), row("old", 1)]
   const page = [row("p1", 40), row("p2", 10)]
   assert.deepEqual(
     nextKept([], prev, page, page, false).map((r) => r.id),
     ["new"],
   )
-  // Страница последняя — сессия пропала на самом деле.
+  // Страница последняя: сессия пропала на самом деле.
   assert.deepEqual(
     nextKept([], prev, page, page, true).map((r) => r.id),
     ["new", "old"],
   )
 })
 
-test("запомненные: пустые черновики не запоминаются, предел — новые", () => {
+test("запомненные: пустые черновики не запоминаются, предел: новые", () => {
   assert.deepEqual(nextKept([], [row("e", 9, { messages: 0, title: "" })], [], [], true), [])
   const many = Array.from({ length: KEPT_LIMIT + 5 }, (_, i) => row(`s${i}`, i))
   const kept = nextKept([], many, [], [], true)

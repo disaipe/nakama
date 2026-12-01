@@ -1,16 +1,16 @@
-/** Ручка изменения размера — общая для ядра (боковые панели) и плагинов (колонки страниц). */
+/** Ручка изменения размера, общая для ядра (боковые панели) и плагинов (колонки страниц). */
 import type { KeyboardEvent, PointerEvent } from "react"
 
 const cn = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ")
 
-/** Шаг стрелок с клавиатуры; с Shift — крупный. */
+/** Шаг стрелок с клавиатуры; с Shift крупный. */
 const STEP = 16
 const BIG_STEP = 64
 
 /**
- * Ручка изменения размера панели: перетаскивание мышью, двойной клик — размер по умолчанию,
- * стрелки (с Shift — крупнее), Home/End — наименьший/наибольший.
- * `edge` — край панели, на котором стоит ручка: от него зависит, в какую сторону панель растёт.
+ * Ручка изменения размера панели: перетаскивание мышью, двойной клик: размер по умолчанию,
+ * стрелки (с Shift крупнее), Home/End: наименьший/наибольший.
+ * `edge`: край панели, на котором стоит ручка: от него зависит, в какую сторону панель растёт.
  */
 export function ResizeHandle({
   edge,
@@ -34,7 +34,7 @@ export function ResizeHandle({
   "data-testid"?: string
 }) {
   const vertical = edge === "top"
-  // Ручка справа от панели: тянем вправо — шире; слева или сверху — наоборот.
+  // Ручка справа от панели: тянем вправо, шире; слева или сверху наоборот.
   const sign = edge === "right" ? 1 : -1
   const clamp = (v: number) => Math.round(Math.min(Math.max(v, min), max))
   // Движение слушаем на окне: курсор уходит с узкой ручки, а отпустить кнопку можно где угодно.
@@ -56,7 +56,7 @@ export function ResizeHandle({
     window.addEventListener("pointerup", end)
     window.addEventListener("pointercancel", end)
     window.addEventListener("blur", end)
-    // Пока тянут — без анимации ширины и без выделения текста.
+    // Пока тянут, без анимации ширины и без выделения текста.
     document.documentElement.dataset.resizing = vertical ? "row" : "col"
   }
   const onKeyDown = (e: KeyboardEvent) => {
@@ -96,7 +96,7 @@ export function ResizeHandle({
       onKeyDown={onKeyDown}
       {...rest}
     >
-      {/* Видимая линия — при наведении, перетаскивании и фокусе с клавиатуры. */}
+      {/* Видимая линия при наведении, перетаскивании и фокусе с клавиатуры. */}
       <div
         className={cn(
           "absolute bg-transparent transition-colors group-hover/resize:bg-sidebar-border group-focus-visible/resize:bg-ring group-active/resize:bg-ring",

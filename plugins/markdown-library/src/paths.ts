@@ -39,7 +39,7 @@ const IMAGE_TYPES: Record<string, string> = {
 
 export const IMAGE_EXTENSIONS = Object.keys(IMAGE_TYPES)
 
-/** Расширение файла в нижнем регистре без точки; `""` — нет. */
+/** Расширение файла в нижнем регистре без точки; `""`: нет. */
 export const extOf = (path: string) => {
   const name = path.split("/").pop() ?? path
   const dot = name.lastIndexOf(".")
@@ -48,7 +48,7 @@ export const extOf = (path: string) => {
 
 export type FileKind = "note" | "image" | "pdf" | "other"
 
-/** Что за файл: заметка открывается в редакторе, картинка и PDF — в просмотре, остальное — программой системы. */
+/** Что за файл: заметка открывается в редакторе, картинка и PDF в просмотре, остальное программой системы. */
 export function fileKind(path: string): FileKind {
   const ext = extOf(path)
   if (ext === "md" || ext === "markdown") return "note"
@@ -58,7 +58,7 @@ export function fileKind(path: string): FileKind {
 
 /**
  * Новое имя файла из введённого: расширение сохраняется, если пользователь не ввёл его сам
- * (для заметок `.md` и `.markdown` равноценны). Пустой ввод — пустая строка.
+ * (для заметок `.md` и `.markdown` равноценны). Пустой ввод: пустая строка.
  */
 export function renamedFileName(oldName: string, typed: string): string {
   const dot = oldName.lastIndexOf(".")

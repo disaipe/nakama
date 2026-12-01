@@ -3,9 +3,9 @@ import { useSyncExternalStore } from "react"
 import { persistedStore } from "./persisted"
 import { useStore } from "./use-store"
 
-/** Ширина боковой панели по умолчанию (16rem — как у shadcn sidebar). */
+/** Ширина боковой панели по умолчанию (16rem, как у shadcn sidebar). */
 export const PANEL_DEFAULT = 256
-/** Уже — не помещаются заголовки секций. */
+/** Если уже, не помещаются заголовки секций. */
 export const PANEL_MIN = 192
 /** Доля окна, которую может занять одна панель. */
 const PANEL_MAX_SHARE = 0.4
@@ -14,7 +14,7 @@ const MAIN_MIN = 360
 
 const isWidth = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0
 
-/** Ширина, которую выбрал пользователь (px); на узком окне показывается меньше — см. `fitWidth`. */
+/** Ширина, которую выбрал пользователь (px); на узком окне показывается меньше (см. `fitWidth`). */
 export const leftWidth = persistedStore("nakama.left-width", PANEL_DEFAULT, isWidth)
 export const rightWidth = persistedStore("nakama.right-width", PANEL_DEFAULT, isWidth)
 

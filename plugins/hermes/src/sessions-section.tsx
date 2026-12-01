@@ -76,15 +76,15 @@ interface ProjectDnd {
   finish: (target: string, after: boolean) => void
 }
 
-/** Место проекта в видимом списке — для «Выше»/«Ниже»; `null` — переставлять нельзя (поиск, «Без проекта»). */
+/** Место проекта в видимом списке для «Выше»/«Ниже»; `null`: переставлять нельзя (поиск, «Без проекта»). */
 interface ProjectPlace {
   index: number
   shown: string[]
 }
 
-/** Секция «Сессии»: дерево проектов Hermes (по последней активности), внутри — закреплённые сверху. */
+/** Секция «Сессии»: дерево проектов Hermes (по последней активности), внутри закреплённые сверху. */
 export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
-  /** Поле переименования прямо в строке: Enter — сохранить, Esc — отменить, уход фокуса — сохранить. */
+  /** Поле переименования прямо в строке: Enter: сохранить, Esc: отменить, уход фокуса: сохранить. */
   function InlineRename({
     initial,
     icon,
@@ -141,7 +141,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
   function StatusDot({ status, work, attr }: { status: SessionStatus; work?: LiveWork; attr?: Record<string, string> }) {
     const t = useT(ctx)
     if (status !== "waiting" && status !== "unread" && status !== "background") return null
-    // Фон: полое кольцо — работа идёт, но уже без хода (субагенты, фоновые процессы).
+    // Фон: полое кольцо: работа идёт, но уже без хода (субагенты, фоновые процессы).
     const label =
       status === "background" && work
         ? [work.subagents && t("dot.subagents", { count: work.subagents }), work.background && t("dot.processes", { count: work.background })].filter(Boolean).join(" · ")
@@ -152,7 +152,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
 
   /**
    * Переключатель подключения и профиля Hermes: виден, когда подключений или профилей больше
-   * одного. Подключения — с пунктом «Все подключения» (сессии всех подключений сразу).
+   * одного. Подключения с пунктом «Все подключения» (сессии всех подключений сразу).
    */
   function ConnectionSwitch() {
     const t = useT(ctx)
@@ -217,7 +217,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     s: SessionRow
     active: boolean
     nested: boolean
-    /** Внутри полосы worktree — ещё на уровень глубже. */
+    /** Внутри полосы worktree ещё на уровень глубже. */
     deep?: boolean
     inSource?: boolean
     /** Ветка под показанным выше родителем: `├─` или `└─` (последняя), с отступом по уровню. */
@@ -227,7 +227,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     const src = sourceKey(s.source)
     const parentId = agent.branchParent.get(s.id)
     const parent = parentId ? agent.row(parentId) : null
-    // Метка источника — у сессий не из самого Hermes, кроме тех, что уже в группе своего источника.
+    // Метка источника у сессий не из самого Hermes, кроме тех, что уже в группе своего источника.
     const badge = src !== HERMES_SOURCE && !inSource ? sourceLabel(src) : null
     if (agent.renaming === s.id) {
       return (
@@ -311,7 +311,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           </span>
         )}
         <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || s.preview || t("untitled")}</span>
-        {/* Справа, на месте точки состояния: ход идёт — крутилка, иначе точка (ждёт, новый ответ, фон). */}
+        {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). */}
         {status === "working" ? (
           <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-spinner="" />
         ) : (
@@ -323,7 +323,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     )
   }
 
-  /** Заголовок проекта: свернуть/развернуть, «+» — новая сессия в проекте, меню — управление. */
+  /** Заголовок проекта: свернуть/развернуть, «+»: новая сессия в проекте, меню: управление. */
   function ProjectHeader({
     agent,
     project,
@@ -360,7 +360,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
         label: f.path,
         icon: f.primary ? StarIcon : FolderIcon,
         items: [
-          // Папка на другой машине — файловым менеджером этого компьютера не открыть.
+          // Папка на другой машине: файловым менеджером этого компьютера не открыть.
           ...(agent.remote ? [] : [{ label: t("project.openFolder"), icon: FolderOpenIcon, onSelect: () => void agent.openFolder(f.path) }]),
           { label: t("project.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, f.path, "pathCopied") },
           { type: "separator" },
@@ -399,7 +399,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
         { label: t("project.delete"), icon: Trash2Icon, danger: true, onSelect: () => void agent.deleteProject(p.id) },
       ]
     }
-    // Половина строки под указателем: верхняя — встать перед проектом, нижняя — после.
+    // Половина строки под указателем: верхняя: встать перед проектом, нижняя: после.
     const afterOf = (e: DragEvent) => {
       const r = e.currentTarget.getBoundingClientRect()
       return e.clientY > r.top + r.height / 2
@@ -480,7 +480,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     return <Icon className="size-3.5 shrink-0" style={project.color ? { color: project.color } : undefined} data-hermes-project-icon={project.icon ?? "folder"} />
   }
 
-  /** Заголовок полосы проекта (основной каталог или worktree): «+» — новая сессия в её папке. */
+  /** Заголовок полосы проекта (основной каталог или worktree): «+»: новая сессия в её папке. */
   function LaneHeader({ agent, lane, count, laneKey, open, hiddenStatus }: { agent: Agent; lane: Lane; count: number; laneKey: string; open: boolean; hiddenStatus: SessionStatus }) {
     const t = useT(ctx)
     const Icon = lane.main ? GitBranchIcon : FolderGit2Icon
@@ -505,7 +505,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
           <Icon className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{lane.label}</span>
-          {/* Свёрнута, а в ней идёт ход — крутилка, как у строки сессии. */}
+          {/* Свёрнута, а в ней идёт ход: крутилка, как у строки сессии. */}
           {hiddenStatus === "working" ? (
             <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-lane-status="working" />
           ) : (
@@ -527,7 +527,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     )
   }
 
-  /** Заголовок группы источника (Telegram, Cron…): свернуть/развернуть, меню — скрыть источник. */
+  /** Заголовок группы источника (Telegram, Cron…): свернуть/развернуть, меню: скрыть источник. */
   function SourceHeader({ agent, source, count, open, hiddenStatus }: { agent: Agent; source: string; count: number; open: boolean; hiddenStatus: SessionStatus }) {
     const t = useT(ctx)
     const label = sourceLabel(source)
@@ -558,7 +558,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
   }
 
   /** Сессии одного подключения и профиля: дерево проектов (или плоский список). */
-  /** Строки с отметками веток (`├─`/`└─`) — по уже показанному списку. */
+  /** Строки с отметками веток (`├─`/`└─`) по уже показанному списку. */
   function withStems(rows: SessionRow[], agent: Agent): [SessionRow, BranchStem | null][] {
     const stems = branchStems(rows, agent.branchParent)
     return rows.map((s) => [s, stems.get(s.id) ?? null])
@@ -625,7 +625,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
                 {profiles.connectionTitle(agent.connection)}
                 {agent.profile ? ` · ${profiles.titleOf(agent.profile, agent.connection)}` : ""}
               </span>
-              {/* Свёрнуто, а в нём идёт ход — крутилка, как у строки сессии. */}
+              {/* Свёрнуто, а в нём идёт ход: крутилка, как у строки сессии. */}
               {connHidden === "working" ? (
                 <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin" data-hermes-conn-status="working" />
               ) : (
@@ -674,9 +674,9 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
                   const open = searching || !collapsed.has(key)
                   const place = g.project && !searching ? { index: shown.indexOf(g.project.id), shown } : null
                   const full = showAll || expanded.has(key)
-                  // Свёрнутый проект: последние сессии, а закреплённые, работающие и открытые — всегда.
+                  // Свёрнутый проект: последние сессии, а закреплённые, работающие и открытые всегда.
                   // …и те, что ждут ответа или с новым ответом.
-                  // Ветки — под родителем; группа «родитель + ветки» поднимается по самой свежей.
+                  // Ветки под родителем; группа «родитель + ветки» поднимается по самой свежей.
                   const ordered = nestBranches(g.sessions, agent.branchParent)
                   const preview = previewSessions(
                     ordered,
@@ -783,7 +783,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     const anyProjects = agents.some((a) => a.projects)
     const hidden = agent.hiddenSources()
     const setHidden = (list: string[]) => agents.forEach((a) => a.setHiddenSources(list))
-    // Источники — из сессий всех показанных подключений (и скрытые, чтобы их вернуть).
+    // Источники из сессий всех показанных подключений (и скрытые, чтобы их вернуть).
     const sources = knownSources(
       agents.flatMap((a) => a.sessions),
       hidden,
@@ -834,7 +834,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
         ? ([{ type: "separator" }, { label: t("project.unhideAll"), icon: EyeIcon, onSelect: () => hiddenOf.forEach(({ a, p }) => a.setProjectHidden(p.id, false)) }] as MenuItem[])
         : []),
     ]
-    // «Вид» и поиск — у всех показанных подключений сразу.
+    // «Вид» и поиск у всех показанных подключений сразу.
     const viewMenu = (e: MouseEvent) =>
       ctx.ui.contextMenu(e, [
         { label: t("sources"), icon: RadioTowerIcon, items: sourceItems },

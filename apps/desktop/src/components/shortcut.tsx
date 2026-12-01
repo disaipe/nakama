@@ -4,10 +4,10 @@ import { Kbd, KbdGroup } from "@/components/ui/kbd"
 
 /**
  * Сочетание клавиш компонентом shadcn Kbd: `"Ctrl+1"` → [Ctrl] [1]. В пункте меню прижато
- * вправо, а у выделенного пункта клавиши светлеют до фона — иначе `bg-muted` сливается с `bg-accent`.
+ * вправо, а у выделенного пункта клавиши светлеют до фона, иначе `bg-muted` сливается с `bg-accent`.
  */
 export function Shortcut({ keys, className }: { keys: string; className?: string }) {
-  // «Ctrl++» — последняя клавиша сама «+».
+  // «Ctrl++»: последняя клавиша сама «+».
   const parts = keys.endsWith("++") ? [...keys.slice(0, -2).split("+"), "+"] : keys.split("+")
   return (
     <KbdGroup className={cn("ml-auto", className)} aria-label={keys}>

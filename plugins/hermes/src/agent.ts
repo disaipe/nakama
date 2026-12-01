@@ -1,6 +1,6 @@
 /**
  * Состояние плагина: соединение с Hermes (через `ctx.hermes`), список сессий и открытые чаты.
- * Hermes — источник истины: сессии и история живут в нём, плагин держит только то, что видно.
+ * Hermes это источник истины: сессии и история живут в нём, плагин держит только то, что видно.
  */
 import { HermesError, type HermesEvent, type HermesRequest, type HermesStatus, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
@@ -55,9 +55,9 @@ export const DRAFT = "new:"
 export const LOCAL = "local"
 
 /**
- * Ресурс вкладки: id сессии (или черновика) с подключением и профилем. Этот компьютер — как раньше:
- * профиль по умолчанию без префикса, другой — `@<профиль>/<id>`; удалённое подключение —
- * `~<подключение>/<профиль или пусто>/<id>`. Имена профилей Hermes — `[a-z0-9_.-]`, id подключений —
+ * Ресурс вкладки: id сессии (или черновика) с подключением и профилем. Этот компьютер как раньше:
+ * профиль по умолчанию без префикса, другой: `@<профиль>/<id>`; удалённое подключение:
+ * `~<подключение>/<профиль или пусто>/<id>`. Имена профилей Hermes: `[a-z0-9_.-]`, id подключений:
  * буквы и цифры: косой черты в них нет.
  */
 export function tabResource(connection: string, profile: string | null, id: string): string
@@ -120,7 +120,7 @@ export interface Chat {
   state: ChatState
   loading: boolean
   error: string | null
-  /** Курсор более старой истории (`null` — история загружена целиком). */
+  /** Курсор более старой истории (`null`: история загружена целиком). */
   olderCursor: string | null
   loadingOlder: boolean
   /** Подписка этого сокета (`session.detach`). */
@@ -159,7 +159,7 @@ export function toRow(raw: unknown): SessionRow | null {
   }
 }
 
-/** Живые и сохранённые сессии одним списком: без повторов, пустые — только открытые; закреплённые сверху. */
+/** Живые и сохранённые сессии одним списком: без повторов, пустые только открытые; закреплённые сверху. */
 export function mergeSessions(live: SessionRow[], stored: SessionRow[], keep: Set<string>): SessionRow[] {
   const byId = new Map<string, SessionRow>()
   for (const row of [...stored, ...live]) byId.set(row.id, row)
@@ -188,7 +188,7 @@ const LIST_QUIET_MISSES = 3
 const COMPRESS_TIMEOUT_MS = 600_000
 const COMPRESS_RETRIES = 3
 
-/** Первая строка без Markdown-шума — для уведомления. */
+/** Первая строка без Markdown-шума, для уведомления. */
 const oneLine = (text: string) => {
   const line = text.replace(/[`*_#>]/g, "").split("\n").map((l) => l.trim()).find(Boolean) ?? ""
   return line.length > 140 ? `${line.slice(0, 139)}…` : line
@@ -199,9 +199,9 @@ export const describeError = (e: unknown) =>
 
 export class Agent {
   readonly ctx: PluginContext
-  /** Подключение (`local` — этот компьютер): соединение ядра, ресурсы вкладок. */
+  /** Подключение (`local`: этот компьютер): соединение ядра, ресурсы вкладок. */
   readonly connection: string
-  /** Профиль Hermes (`null` — по умолчанию): соединение ядра, ресурсы вкладок. */
+  /** Профиль Hermes (`null`: по умолчанию): соединение ядра, ресурсы вкладок. */
   readonly profile: string | null
   status: HermesStatus | null = null
   /** Подключиться не удалось (нет Hermes, отказ пользователя). */
@@ -216,7 +216,7 @@ export class Agent {
   readonly chats = new Map<string, Chat>()
   /** Строка списка в режиме переименования. */
   renaming: string | null = null
-  /** Проекты Hermes профиля и проект каждой сессии (`projects.tree`); `null` — gateway без проектов. */
+  /** Проекты Hermes профиля и проект каждой сессии (`projects.tree`); `null`: gateway без проектов. */
   projects: Project[] | null = null
   sessionProject = new Map<string, string>()
   /** Полосы проектов (основной каталог и worktree) из `projects.tree`. */
@@ -230,15 +230,15 @@ export class Agent {
   private listeners = new Set<() => void>()
   private live: SessionRow[] = []
   private stored: SessionRow[] = []
-  /** Сессии, которых gateway сейчас не отдаёт ни в одном списке (`kept.ts`); `null` — ещё не прочитаны из настроек. */
+  /** Сессии, которых gateway сейчас не отдаёт ни в одном списке (`kept.ts`); `null`: ещё не прочитаны из настроек. */
   private keptRows: SessionRow[] | null = null
-  /** Прошлые списки gateway без поиска — из них берутся пропавшие. */
+  /** Прошлые списки gateway без поиска: из них берутся пропавшие. */
   private lastFeed: SessionRow[] = []
   private listTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
   private openTabs = new Set<string>()
   private tabTitles = new Map<string, string>()
-  /** Вложения, ещё не отправленные, — по сессиям (переживают переключение вкладок). */
+  /** Вложения, ещё не отправленные, по сессиям (переживают переключение вкладок). */
   private pendingAttachments = new Map<string, Attachment[]>()
   private unsubscribe: (() => void)[] = []
   /** Индикатор работы на вкладках сессий: что уже выставлено (`tabs.setBusy`). */
@@ -246,15 +246,15 @@ export class Agent {
   /** Сессии, где после хода работают субагенты и фоновые процессы (`subagent.roster`). */
   roster = new Map<string, LiveWork>()
   private rosterTimer: ReturnType<typeof setInterval> | null = null
-  /** Метод недоступен (старое ядро или Hermes) — не опрашивать до переподключения. */
+  /** Метод недоступен (старое ядро или Hermes): не опрашивать до переподключения. */
   private rosterOff = false
   /** Субагенты и фоновые процессы открытых сессий (`subagent.list` + `process.list`). */
   private work = new Map<string, SessionWork>()
   private workOff = false
-  /** `session.stats` по сессиям (правая панель); `statsOff` — ядро или gateway метода не знает. */
+  /** `session.stats` по сессиям (правая панель); `statsOff`: ядро или gateway метода не знает. */
   private stats = new Map<string, SessionStats>()
   private statsOff = false
-  /** Файл агента в окне просмотра (картинка, HTML) — рисует страница чата. */
+  /** Файл агента в окне просмотра (картинка, HTML): рисует страница чата. */
   viewing: { id: string; path: string } | null = null
   /** Команды Hermes (`commands.catalog`): синонимы и где команда выполняется. */
   slashCatalog: SlashCatalog = EMPTY_CATALOG
@@ -281,12 +281,12 @@ export class Agent {
     return { connection: this.connection, profile: this.profile }
   }
 
-  /** Hermes на другой машине: пути этого компьютера ему не видны, папки — на хосте. */
+  /** Hermes на другой машине: пути этого компьютера ему не видны, папки на хосте. */
   get remote(): boolean {
     return this.connection !== LOCAL
   }
 
-  /** Папка на машине Hermes: на хосте — окно выбора плагина, здесь — системный диалог. */
+  /** Папка на машине Hermes: на хосте: окно выбора плагина, здесь: системный диалог. */
   pickFolder: (title: string) => Promise<string | null> = (title) => this.ctx.hermes.pickFolder({ title })
 
   /** Отметки «прочитано» (общие для профилей: id сессий разные). */
@@ -333,7 +333,7 @@ export class Agent {
     return this.work.get(id) ?? EMPTY_WORK
   }
 
-  /** Перечитать работу сессии: `subagent.list` и `process.list` (нужна живая сессия — открытый чат). */
+  /** Перечитать работу сессии: `subagent.list` и `process.list` (нужна живая сессия: открытый чат). */
   async refreshWork(id: string) {
     if (this.workOff || this.disposed || !this.connected) return
     const ask = (method: "subagent.list" | "process.list") =>
@@ -349,7 +349,7 @@ export class Agent {
     this.changed()
   }
 
-  /** Сведения `/status` о сессии для правой панели; `null` — ещё не прочитаны или недоступны. */
+  /** Сведения `/status` о сессии для правой панели; `null`: ещё не прочитаны или недоступны. */
   statsOf(id: string): SessionStats | null {
     return this.stats.get(id) ?? null
   }
@@ -365,7 +365,7 @@ export class Agent {
     try {
       next = parseStats(await this.hermes.request("session.stats", { session_id: id }, { timeoutMs: 10_000 }))
     } catch (e) {
-      // Старый бинарник (метода нет в списке ядра) или старый Hermes — дальше не спрашивать.
+      // Старый бинарник (метода нет в списке ядра) или старый Hermes: дальше не спрашивать.
       if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) {
         this.statsOff = true
         this.changed()
@@ -378,8 +378,8 @@ export class Agent {
   }
 
   /**
-   * Открыть файл агента: картинку и HTML — в окне просмотра, markdown — в библиотеке (если он в её
-   * папке), остальное — программой по умолчанию. У удалённого подключения — только просмотр.
+   * Открыть файл агента: картинку и HTML в окне просмотра, markdown в библиотеке (если он в её
+   * папке), остальное программой по умолчанию. У удалённого подключения: только просмотр.
    */
   async openAgentFile(id: string, path: string) {
     const t = this.ctx.i18n.t
@@ -468,7 +468,7 @@ export class Agent {
   /** Изменилось состояние сессий: пересчитать отметку пространства (ставит `Profiles`). */
   onWork: (() => void) | null = null
 
-  /** Сессии этого профиля в работе и ждущие ответа — для отметки пространства (без учёта поиска). */
+  /** Сессии этого профиля в работе и ждущие ответа, для отметки пространства (без учёта поиска). */
   workCounts(): WorkCounts {
     const ids = new Set([...this.live.map((s) => s.id), ...this.sessions.map((s) => s.id), ...this.chats.keys(), ...this.roster.keys()])
     const running = new Set([...this.live, ...this.sessions].filter((s) => s.running).map((s) => s.id))
@@ -539,7 +539,7 @@ export class Agent {
       void this.refreshRoster()
       void this.refreshCatalog()
       this.rosterTimer ??= setInterval(() => void this.refreshRoster(), ROSTER_POLL_MS)
-      // После переподключения — дочитать пропущенное в открытых чатах; первый раз — загрузить.
+      // После переподключения: дочитать пропущенное в открытых чатах; первый раз: загрузить.
       for (const id of this.chats.keys()) {
         if (was === "reconnecting" && s.resumed.includes(id)) void this.catchUp(id)
         else void this.load(id)
@@ -562,7 +562,7 @@ export class Agent {
       else chat.state = applyEvent(chat.state, e)
       if (e.type === "message.complete") {
         this.scheduleList()
-        // Ход кончился, а субагенты и фоновые процессы могли остаться — не ждать опроса.
+        // Ход кончился, а субагенты и фоновые процессы могли остаться: не ждать опроса.
         void this.refreshRoster()
         if (this.stats.has(id)) void this.refreshStats(id)
         this.notifyDone(id)
@@ -579,7 +579,7 @@ export class Agent {
     const id = str(r.params.session_id)
     const chat = id ? this.chats.get(id) : undefined
     if (!chat) {
-      // Вопрос в сессии без открытой вкладки. С вкладками для сессий — открыть её; без них —
+      // Вопрос в сессии без открытой вкладки. С вкладками для сессий: открыть её; без них:
       // вкладку не открывать и не заменять текущую: чат без вкладки, точка «ждёт ответа» и уведомление.
       if (!id) return
       const tabs = this.ctx.settings.get("sessionTabs", true)
@@ -602,7 +602,7 @@ export class Agent {
     return !!page && page.offsetParent !== null
   }
 
-  /** Сообщить о событии в сессии не на экране: окно в фокусе — всплывашка, иначе — рабочий стол. */
+  /** Сообщить о событии в сессии не на экране: окно в фокусе: всплывашка, иначе: рабочий стол. */
   private notify(id: string, title: string, body: string, kind: "success" | "error" | "info") {
     if (!this.ctx.settings.get("notify", true) || this.watched(id)) return
     const t = this.ctx.i18n.t
@@ -653,7 +653,7 @@ export class Agent {
     if (this.disposed) return
     const query = this.query.trim() || null
     try {
-      // Старый Hermes (до канонического gateway) не знает `scope`/`picker`: один список, поиск — здесь.
+      // Старый Hermes (до канонического gateway) не знает `scope`/`picker`: один список, поиск здесь.
       const old = this.status?.outdated === true
       const [live, stored] = old
         ? await this.hermes.request<{ sessions: unknown[] }>("session.list", { limit: LIST_LIMIT }).then((r) => {
@@ -677,8 +677,8 @@ export class Agent {
       this.listMisses = 0
       for (const id of this.chats.keys()) this.retitle(id)
     } catch (e) {
-      // Gateway занят (сжатие пишет базу — чтение ждёт записи): старый список верен, повторить тихо.
-      // Ошибка — если списка ещё нет, это не задержка или задержки идут подряд.
+      // Gateway занят (сжатие пишет базу, чтение ждёт записи): старый список верен, повторить тихо.
+      // Ошибка: если списка ещё нет, это не задержка или задержки идут подряд.
       const late = e instanceof HermesError && e.code === "timeout"
       this.listMisses = late ? this.listMisses + 1 : 0
       if (late && this.listLoaded && this.listMisses < LIST_QUIET_MISSES) {
@@ -690,12 +690,12 @@ export class Agent {
     this.changed()
   }
 
-  /** Проекты и раскладка сессий по ним; старый Hermes без проектов — плоский список. */
+  /** Проекты и раскладка сессий по ним; старый Hermes без проектов: плоский список. */
   async refreshProjects() {
     try {
       const [list, tree] = await Promise.all([
         this.hermes.request<{ projects?: unknown[] }>("projects.list", {}),
-        // Строки всех сессий (`preview_limit` = `session_limit`; 0 Hermes читает как 3) — ради связей веток:
+        // Строки всех сессий (`preview_limit` = `session_limit`; 0 Hermes читает как 3) ради связей веток:
         // `session.list` их не отдаёт. Строка ~0,8 КиБ.
         this.hermes.request<unknown>("projects.tree", { preview_limit: TREE_SESSIONS, session_limit: TREE_SESSIONS }),
       ])
@@ -712,7 +712,7 @@ export class Agent {
     return this.projects?.find((p) => p.id === id) ?? null
   }
 
-  /** Новый проект: папка — в системном диалоге, имя — по имени папки (сразу можно переименовать). */
+  /** Новый проект: папка в системном диалоге, имя по имени папки (сразу можно переименовать). */
   async createProject() {
     const t = this.ctx.i18n.t
     const path = await this.pickFolder(t("project.pickFolder"))
@@ -742,7 +742,7 @@ export class Agent {
     await this.projectCall("errors.project", () => this.hermes.request("projects.update", { id, name: n }))
   }
 
-  /** Цвет и значок проекта (`null` — сбросить); хранит Hermes, как Hermes desktop. */
+  /** Цвет и значок проекта (`null`: сбросить); хранит Hermes, как Hermes desktop. */
   async setProjectLook(id: string, look: { color?: string | null; icon?: string | null }) {
     const params: Record<string, unknown> = { id }
     if (look.color !== undefined) params.color = look.color ?? ""
@@ -787,7 +787,7 @@ export class Agent {
     if (ok) await this.projectCall("errors.project", () => this.hermes.request("projects.delete", { id }))
   }
 
-  /** Перенести сессию в проект: её папка — основная папка проекта (агент работает дальше там). */
+  /** Перенести сессию в проект: её папка: основная папка проекта (агент работает дальше там). */
   async moveToProject(sessionId: string, projectId: string) {
     const cwd = this.project(projectId)?.primaryPath
     if (!cwd) return
@@ -825,7 +825,7 @@ export class Agent {
     }
   }
 
-  /** Сессии других источников (Telegram, cron…) — своими группами под проектами. */
+  /** Сессии других источников (Telegram, cron…): своими группами под проектами. */
   splitSources(): boolean {
     return this.ctx.settings.get<boolean>("splitSources", true) !== false
   }
@@ -835,7 +835,7 @@ export class Agent {
     this.changed()
   }
 
-  /** Сессии проекта — по worktree (полосам Hermes), у каждой полосы своя «Новая сессия». */
+  /** Сессии проекта по worktree (полосам Hermes), у каждой полосы своя «Новая сессия». */
   groupByWorktree(): boolean {
     return this.ctx.settings.get<boolean>("groupByWorktree", false) === true
   }
@@ -898,7 +898,7 @@ export class Agent {
     this.changed()
   }
 
-  /** Какие сессии видны в проекте (`SessionsShown`); без своей записи — по прежней «Показывать все сессии». */
+  /** Какие сессии видны в проекте (`SessionsShown`); без своей записи: по прежней «Показывать все сессии». */
   sessionsShown(): SessionsShown {
     return sessionsShown(this.ctx.settings.get<unknown>("sessionsShown", null), this.ctx.settings.get("showAllSessions", false))
   }
@@ -992,7 +992,7 @@ export class Agent {
   }
 
   /**
-   * Пришли списки gateway (без поиска): сессии, пропавшие из обоих, запомнить, вернувшиеся — забыть.
+   * Пришли списки gateway (без поиска): сессии, пропавшие из обоих, запомнить, вернувшиеся: забыть.
    * Gateway не отдаёт локальную сессию, закрытую по простою, пока к ней не обратятся (`kept.ts`).
    */
   private updateKept(exhausted: boolean) {
@@ -1025,7 +1025,7 @@ export class Agent {
     return chat?.state.title || row?.title || row?.preview || (first?.kind === "user" ? first.text.slice(0, 60) : "") || this.ctx.i18n.t("untitled")
   }
 
-  /** Заголовок вкладки сессии — по названию (меняется после первого ответа и переименования). */
+  /** Заголовок вкладки сессии по названию (меняется после первого ответа и переименования). */
   private retitle(id: string) {
     if (!this.ownTabs().includes(id)) return
     const title = this.titleOf(id)
@@ -1039,7 +1039,7 @@ export class Agent {
     return this.ctx.settings.get("sessionTabs", true) ? "keep" : "replace"
   }
 
-  /** Новая сессия или форма: новая вкладка, а без вкладок для сессий — текущая вкладка чата. */
+  /** Новая сессия или форма: новая вкладка, а без вкладок для сессий: текущая вкладка чата. */
   private get freshHow(): TabOpenMode {
     return this.ctx.settings.get("sessionTabs", true) ? "new" : "replace"
   }
@@ -1099,7 +1099,7 @@ export class Agent {
     this.changed()
   }
 
-  /** После переподключения: события, пропущенные без соединения; разрыв в истории — загрузить заново. */
+  /** После переподключения: события, пропущенные без соединения; разрыв в истории: загрузить заново. */
   async catchUp(id: string) {
     const chat = this.chats.get(id)
     if (!chat) return
@@ -1112,7 +1112,7 @@ export class Agent {
       if (r.snapshot_required || r.truncated) return void this.load(id)
       for (const raw of r.events) {
         const e = obj(raw)
-        // Кадр события как в потоке (`{type, payload, seq…}`), иногда — обёрнутый в `params`.
+        // Кадр события как в потоке (`{type, payload, seq…}`), иногда обёрнутый в `params`.
         const frame = (e.params && typeof e.params === "object" ? e.params : e) as unknown as HermesEvent
         if (frame.type) chat.state = applyEvent(chat.state, frame)
       }
@@ -1143,12 +1143,12 @@ export class Agent {
     this.changed()
   }
 
-  /** Отправить сообщение; `/команда` — слэш-команда Hermes (в очередь не встаёт). */
+  /** Отправить сообщение; `/команда`: слэш-команда Hermes (в очередь не встаёт). */
   /**
    * Отправить из поля ввода. Во время хода текст (без вложений и не команда) идёт по настройке
-   * Hermes `display.busy_input_mode`, как в Hermes desktop: `interrupt` — идущему ходу
-   * (`session.redirect`), `steer` — поправкой (`session.steer`), `queue` — в очередь.
-   * `how: "queue"` — в очередь явно (кнопка «Поставить в очередь»).
+   * Hermes `display.busy_input_mode`, как в Hermes desktop: `interrupt`: идущему ходу
+   * (`session.redirect`), `steer`: поправкой (`session.steer`), `queue`: в очередь.
+   * `how: "queue"`: в очередь явно (кнопка «Поставить в очередь»).
    */
   async submit(id: string, text: string, attachments: Attachment[] = [], how?: "queue") {
     const trimmed = text.trim()
@@ -1164,12 +1164,12 @@ export class Agent {
     return this.sendPrompt(id, text, text, attachments)
   }
 
-  /** Что делать с сообщением во время хода (последнее прочитанное; до чтения — очередь). */
+  /** Что делать с сообщением во время хода (последнее прочитанное; до чтения: очередь). */
   busyModeOf(id: string): BusyMode {
     return this.busyModes.get(id) ?? "queue"
   }
 
-  /** Прочитать `busy` у Hermes (настройку могли поменять); не вышло — последнее известное. */
+  /** Прочитать `busy` у Hermes (настройку могли поменять); не вышло: последнее известное. */
   private async readBusyMode(id: string): Promise<BusyMode> {
     try {
       const r = await this.hermes.request<{ value?: unknown }>("config.get", { session_id: id, key: "busy" }, { timeoutMs: 10_000 })
@@ -1180,7 +1180,7 @@ export class Agent {
       }
       return mode
     } catch {
-      // Старый бинарник (`denied`) или gateway без ключа: как раньше — очередь.
+      // Старый бинарник (`denied`) или gateway без ключа: как раньше: очередь.
       return this.busyModeOf(id)
     }
   }
@@ -1188,7 +1188,7 @@ export class Agent {
   /**
    * Сообщение идущему ходу: пузырь сразу; Hermes передаст его агенту на ближайшей границе
    * инструмента (`redirect`) или поправкой после инструмента (`steer`). Хода уже нет или
-   * Hermes его не увидел — то же сообщение следующим ходом.
+   * Hermes его не увидел: то же сообщение следующим ходом.
    */
   private async correct(id: string, mode: Exclude<BusyMode, "queue">, text: string) {
     let chat = this.chat(id)
@@ -1213,7 +1213,7 @@ export class Agent {
         return this.changed()
       }
     } catch (e) {
-      // Отказ до того, как агент увидел текст (ход уже кончился и т. п.), — как у Hermes desktop.
+      // Отказ до того, как агент увидел текст (ход уже кончился и т. п.), как у Hermes desktop.
       if (!(e instanceof HermesError && UNDELIVERED.has(e.reason ?? ""))) {
         chat = this.chat(id)
         chat.state = settleInput(chat.state, inputId, { error: describeError(e) })
@@ -1225,18 +1225,18 @@ export class Agent {
     return this.sendPrompt(id, text, text)
   }
 
-  /** Ход агента: `shown` — в пузыре, `body` — агенту (у команд и навыков они разные). */
+  /** Ход агента: `shown`: в пузыре, `body`: агенту (у команд и навыков они разные). */
   private async sendPrompt(id: string, shown: string, body: string, attachments: Attachment[] = []) {
     let chat = this.chat(id)
     const text = body
     const inputId = crypto.randomUUID()
-    // Картинки видны сразу: вставленная — своими байтами, выбранная — по пути (ядро прочитает).
+    // Картинки видны сразу: вставленная своими байтами, выбранная по пути (ядро прочитает).
     const files = attachments.filter((a) => a.kind !== "image").map((a) => a.name)
     const pictures = attachments.filter((a) => a.kind === "image").map((a) => (a.base64 ? `data:${imageMime(a.name)};base64,${a.base64}` : (a.path ?? "")))
     chat.state = addUserInput(chat.state, shown, inputId, files, pictures.filter(Boolean))
     this.changed()
     try {
-      // Вложения — до хода: картинка ложится в папку gateway (путь — в `attachments`), файл — в папку сессии (ссылка в тексте).
+      // Вложения отправляются до хода: картинка ложится в папку gateway (путь в `attachments`), файл в папку сессии (ссылка в тексте).
       const refs: string[] = []
       const images: { path: string; mime: string }[] = []
       for (const a of attachments) {
@@ -1268,7 +1268,7 @@ export class Agent {
     this.addNotice(id, text, tone)
   }
 
-  /** Строка в чате; ключ — чтобы потом заменить её ответом (`setNotice`). */
+  /** Строка в чате; ключ: чтобы потом заменить её ответом (`setNotice`). */
   private addNotice(id: string, text: string, tone: "info" | "error" = "info"): string {
     const chat = this.chat(id)
     const key = crypto.randomUUID()
@@ -1277,7 +1277,7 @@ export class Agent {
     return key
   }
 
-  /** Заменить строку ответа команды (ответ `/btw`, `/bg` на месте «отвечаю…»); нет её — добавить. */
+  /** Заменить строку ответа команды (ответ `/btw`, `/bg` на месте «отвечаю…»); нет её: добавить. */
   private setNotice(id: string, key: string, text: string, tone: "info" | "error" = "info") {
     const chat = this.chats.get(id)
     if (!chat) return
@@ -1299,7 +1299,7 @@ export class Agent {
     const command = task?.command ?? (bg ? "/bg" : `/btw ${str(p.question)}`.trim())
     const text = str(p.text)
     const failed = text.startsWith("error:")
-    if (bg) this.notify(id, `${this.ctx.i18n.t("slash.bgDone")} — ${this.titleOf(id)}`, oneLine(text), failed ? "error" : "success")
+    if (bg) this.notify(id, `${this.ctx.i18n.t("slash.bgDone")}: ${this.titleOf(id)}`, oneLine(text), failed ? "error" : "success")
     if (this.chats.has(id)) this.setNotice(id, task?.notice ?? "", `${command}\n${text}`, failed ? "error" : "info")
   }
 
@@ -1368,7 +1368,7 @@ export class Agent {
         return
       case "stop": {
         await this.interrupt(id)
-        // Как у Hermes: /stop останавливает и фоновые процессы этой сессии (кнопка «Остановить» — только ход).
+        // Как у Hermes: /stop останавливает и фоновые процессы этой сессии (кнопка «Остановить»: только ход).
         try {
           const r = await this.hermes.request<{ killed?: number }>("process.stop", { session_id: id })
           if (r.killed) this.notice(id, `${command}\n${t("slash.killed", { count: r.killed })}`)
@@ -1416,7 +1416,7 @@ export class Agent {
     }
   }
 
-  /** Отказ команды: «сессия занята» — что сделать, остальное — как есть. */
+  /** Отказ команды: «сессия занята»: что сделать, остальное: как есть. */
   private commandError(e: unknown): string {
     if (!(e instanceof HermesError) || e.reason !== "session_busy") return describeError(e)
     return this.ctx.i18n.t(e.gateway?.data?.field === "compression" ? "slash.busyCompressing" : "slash.busy")
@@ -1427,8 +1427,8 @@ export class Agent {
   }
 
   /**
-   * `/compress [тема | --preview | here N]`: сжать контекст (вызов модели — долго); аргумент разбирает
-   * Hermes. История — заново: сжатое уходит в пересказ.
+   * `/compress [тема | --preview | here N]`: сжать контекст (вызов модели: долго); аргумент разбирает
+   * Hermes. История заново: сжатое уходит в пересказ.
    */
   private async compress(id: string, command: string, focus: string) {
     const t = this.ctx.i18n.t
@@ -1446,13 +1446,13 @@ export class Agent {
     const sum = obj(r.summary)
     const lines = [str(sum.headline), str(sum.token_line), str(sum.note)].filter(Boolean)
     if (str(r.status) === "noop") return this.setNotice(id, wait, `${command}\n${lines.join("\n")}`)
-    // Сжатое уходит в пересказ: история — заново (строка «сжимаю…» при этом исчезает).
+    // Сжатое уходит в пересказ: история: заново (строка «сжимаю…» при этом исчезает).
     await this.load(id)
     this.notice(id, `${command}\n${lines.join("\n")}`)
   }
 
   /**
-   * Сжатие с повтором: ответа нет в срок или соединение пропало — тот же запрос (тот же
+   * Сжатие с повтором: ответа нет в срок или соединение пропало: тот же запрос (тот же
    * `request_id`) ещё раз. Gateway не сожмёт дважды: повтор ждёт идущее сжатие и возвращает его итог.
    */
   private async compressRequest(id: string, focus: string, onWait: () => void): Promise<Record<string, unknown>> {
@@ -1526,7 +1526,7 @@ export class Agent {
 
   /**
    * Откат к сообщению человека (кнопка у сообщения): всё после него уходит из разговора;
-   * `rerun` — сообщение отправляется заново, `edit` — его текст в поле ввода. С ответа агента — то же
+   * `rerun`: сообщение отправляется заново, `edit`: его текст в поле ввода. С ответа агента то же
    * от ответа агента («Ответить заново»): откат к вопросу, на который он отвечал.
    */
   async rewindTo(id: string, itemId: string, mode: "rerun" | "edit") {
@@ -1569,7 +1569,7 @@ export class Agent {
     }
   }
 
-  /** Ветка от ответа агента (кнопка у сообщения): разговор до этого ответа — новой сессией в новой вкладке. */
+  /** Ветка от ответа агента (кнопка у сообщения): разговор до этого ответа новой сессией в новой вкладке. */
   async branchFrom(id: string, itemId: string) {
     const t = this.ctx.i18n.t
     const label = t("msg.branch")
@@ -1604,7 +1604,7 @@ export class Agent {
     return listed?.undo_hint?.text ?? ""
   }
 
-  /** `/steer <текст>`: поправка идущему ходу; хода нет — следующим сообщением. */
+  /** `/steer <текст>`: поправка идущему ходу; хода нет, следующим сообщением. */
   private async steer(id: string, command: string, text: string) {
     const t = this.ctx.i18n.t
     if (!text) return void this.notice(id, `${command}\n${t("slash.steerUsage")}`)
@@ -1619,7 +1619,7 @@ export class Agent {
     } catch (e) {
       if (!(e instanceof HermesError && e.reason === "stale_generation")) return this.failed(id, command, e)
     }
-    // Ход кончился раньше, чем поправка дошла: слова — следующим сообщением.
+    // Ход кончился раньше, чем поправка дошла: слова следующим сообщением.
     this.notice(id, `${command}\n${t("slash.steerNext")}`)
     return this.sendPrompt(id, text, text)
   }
@@ -1637,7 +1637,7 @@ export class Agent {
     }
   }
 
-  /** `/rollback`: точки отката файлов папки сессии — список, разница, восстановление. */
+  /** `/rollback`: точки отката файлов папки сессии: список, разница, восстановление. */
   private async rollback(id: string, command: string, arg: string) {
     const t = this.ctx.i18n.t
     const req = rollbackRequest(arg)
@@ -1658,7 +1658,7 @@ export class Agent {
       if (!r.success) return void this.notice(id, `${command}\n${t("slash.rollbackFailed", { error: str(r.error) || str(r.reason) || "?" })}`, "error")
       const lines = [t("slash.restored", { hash: str(r.restored_to) }), str(r.reason)]
       if (r.history_removed) lines.push(t("slash.rewound", { count: r.history_removed }))
-      // Полный откат убирает и ходы разговора: история — заново.
+      // Полный откат убирает и ходы разговора: история: заново.
       if (r.history_removed && !req.params.file_path) await this.load(id)
       this.notice(id, [command, ...lines.filter(Boolean)].join("\n"))
     } catch (e) {
@@ -1696,7 +1696,7 @@ export class Agent {
     }
   }
 
-  /** Команда в форме новой сессии: выполнить без сессии, если можно (`false` — нужна сессия). */
+  /** Команда в форме новой сессии: выполнить без сессии, если можно (`false`: нужна сессия). */
   draftCommand(text: string): boolean {
     const plan = planSlash(text, this.slashCatalog)
     if (plan?.kind !== "local") return false
@@ -1734,7 +1734,7 @@ export class Agent {
     }
   }
 
-  /** Ответ на подтверждение команды: каноническим методом, если есть `prompt_id`, иначе — ответом на запрос gateway. */
+  /** Ответ на подтверждение команды: каноническим методом, если есть `prompt_id`, иначе ответом на запрос gateway. */
   async answer(id: string, q: Question, value: string) {
     await this.reply(id, q, async () => {
       if (q.promptId && q.generation != null) {
@@ -1744,9 +1744,9 @@ export class Agent {
   }
 
   /**
-   * Ответ на вопросы агента (clarify): `qid` → ответ или `null` (пропущен); `null` целиком — отказ
-   * от всех. Запрос gateway получает весь пакет (`{answers}`, отказ — `{}`), канонический вопрос
-   * с `prompt_id` — один ответ (`clarify.respond`).
+   * Ответ на вопросы агента (clarify): `qid` → ответ или `null` (пропущен); `null` целиком: отказ
+   * от всех. Запрос gateway получает весь пакет (`{answers}`, отказ: `{}`), канонический вопрос
+   * с `prompt_id`: один ответ (`clarify.respond`).
    */
   async answerClarify(id: string, q: Question, answers: Record<string, string | null> | null) {
     await this.reply(id, q, async () => {
@@ -1772,8 +1772,8 @@ export class Agent {
   }
 
   /**
-   * Вкладка новой сессии: форма с папкой и первым сообщением (сессия — при отправке). `cwd` — папка
-   * формы (проект, текущая сессия); без неё — последняя использованная или папка по умолчанию.
+   * Вкладка новой сессии: форма с папкой и первым сообщением (сессия создаётся при отправке). `cwd`: папка
+   * формы (проект, текущая сессия); без неё: последняя использованная или папка по умолчанию.
    */
   newDraft(cwd?: string) {
     const resource = this.resource(`${DRAFT}${crypto.randomUUID()}`)
@@ -1796,7 +1796,7 @@ export class Agent {
   ) {
     try {
       const params: Record<string, unknown> = {}
-      // Модель и рассуждения, выбранные в форме; не выбраны — как в профиле.
+      // Модель и рассуждения, выбранные в форме; не выбраны: как в профиле.
       if (options.route?.model) {
         params.model = options.route.model
         if (options.route.provider) params.provider = options.route.provider
@@ -1804,7 +1804,7 @@ export class Agent {
       if (options.route?.reasoning) params.reasoning = options.route.reasoning
       if (options.cwd?.trim()) params.cwd = options.cwd.trim()
       if (options.title?.trim()) params.title = options.title.trim()
-      // Новая сессия в папке скрытого проекта возвращает его в список — иначе она пропадёт из вида.
+      // Новая сессия в папке скрытого проекта возвращает его в список, иначе она пропадёт из вида.
       const into = params.cwd && this.projects ? projectForCwd(this.projects.filter((p) => !p.archived), String(params.cwd), this.projectLanes) : null
       if (into && this.hiddenProjects().includes(into.id)) this.setProjectHidden(into.id, false)
       const r = await this.hermes.request<Record<string, unknown>>("session.create", params, { timeoutMs: 60_000 })
@@ -1827,7 +1827,7 @@ export class Agent {
     }
   }
 
-  /** Правка сессии со свежими ревизией и поколением; устаревшие — один повтор с теми, что вернул gateway. */
+  /** Правка сессии со свежими ревизией и поколением; устаревшие: один повтор с теми, что вернул gateway. */
   private async mutate(id: string, operation: string, payload: Record<string, unknown>) {
     const snap = await this.hermes.request<Record<string, unknown>>("session.resume", { session_id: id, omit_messages: true })
     const send = (revision: unknown, generation: unknown) =>
@@ -1897,7 +1897,7 @@ export class Agent {
 
   /**
    * Показывать рассуждения во всех чатах. Gateway шлёт их потоком, только если зритель попросил
-   * (флаг сессии `show_reasoning`) — открытым чатам флаг меняется сразу, новым — при загрузке.
+   * (флаг сессии `show_reasoning`): открытым чатам флаг меняется сразу, новым при загрузке.
    * Вызывается при смене настройки (кнопка над полем или «Настройки»).
    */
   syncReasoning(on: boolean) {
@@ -1916,7 +1916,7 @@ export class Agent {
     this.changed()
   }
 
-  /** Варианты автодополнения у курсора; путь — только в открытой сессии (корень — её папка). */
+  /** Варианты автодополнения у курсора; путь только в открытой сессии (корень: её папка). */
   async complete(id: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
     const none = { items: [], replaceFrom: null }
     if (!this.connected) return none
@@ -1927,7 +1927,7 @@ export class Agent {
           { text: token.query, ...(id ? { session_id: id } : {}) },
           { timeoutMs: 10_000 },
         )
-        // Внешние функции Hermes desktop — не предлагать; команды следующих этапов — с пометкой.
+        // Внешние функции Hermes desktop: не предлагать; команды следующих этапов с пометкой.
         const items = toCompletions(r.items).flatMap((item) => {
           const kind = completionKind(item.display, this.slashCatalog)
           return kind === "hide" ? [] : kind === "later" ? [{ ...item, meta: `${this.ctx.i18n.t("slash.later.meta")} · ${item.meta}` }] : [item]
@@ -1943,7 +1943,7 @@ export class Agent {
   }
 
   /**
-   * Провайдеры с ключами и их модели; с сессией — её модель, без — модель профиля по умолчанию
+   * Провайдеры с ключами и их модели; с сессией: её модель, без: модель профиля по умолчанию
    * (запоминается для формы новой сессии).
    */
   async modelOptions(id: string | null): Promise<{ providers: ModelProvider[]; model: string; provider: string }> {
@@ -1998,11 +1998,11 @@ export class Agent {
     }
   }
 
-  /** Уровень рассуждений сессии; `null` — как в профиле. */
+  /** Уровень рассуждений сессии; `null`: как в профиле. */
   async setReasoning(id: string, effort: string | null) {
     try {
       const r = await this.mutate(id, "reasoning", { effort })
-      // Сброс возвращает уровень профиля — его пришлёт session.info; до него — без отметки.
+      // Сброс возвращает уровень профиля: его пришлёт session.info; до него: без отметки.
       this.patchChat(id, { reasoning: typeof r.effort === "string" ? r.effort : null })
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.reasoning"), { kind: "error", description: describeError(e) })
@@ -2055,7 +2055,7 @@ export class Agent {
     this.changed()
   }
 
-  /** Закрыли вкладку — отписаться от сессии (она продолжает жить в Hermes). */
+  /** Закрыли вкладку: отписаться от сессии (она продолжает жить в Hermes). */
   private onTabs() {
     const now = new Set(this.ownTabs())
     for (const id of this.openTabs) {

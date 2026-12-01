@@ -5,7 +5,7 @@ import { isDraft, parseResource, tabResource } from "../src/agent.ts"
 import { chosenProfile, toProfiles } from "../src/profiles.ts"
 import { parentDir } from "../src/folder-ask.ts"
 
-test("ресурс вкладки: профиль по умолчанию без префикса, другой — @профиль/", () => {
+test("ресурс вкладки: профиль по умолчанию без префикса, другой: @профиль/", () => {
   assert.equal(tabResource(null, "s1"), "s1")
   assert.equal(tabResource("work", "s1"), "@work/s1")
   assert.deepEqual(parseResource("@work/s1"), { connection: "local", profile: "work", id: "s1" })
@@ -35,7 +35,7 @@ test("список профилей: по умолчанию первым и к�
   assert.deepEqual(toProfiles(null), [])
 })
 
-test("ресурс вкладки удалённого подключения: ~подключение/профиль/id, этот компьютер — как раньше", () => {
+test("ресурс вкладки удалённого подключения: ~подключение/профиль/id, этот компьютер как раньше", () => {
   assert.equal(tabResource("local", null, "s1"), "s1")
   assert.equal(tabResource("local", "work", "s1"), "@work/s1")
   assert.equal(tabResource("c1a2", null, "s1"), "~c1a2//s1")
@@ -46,7 +46,7 @@ test("ресурс вкладки удалённого подключения: ~
   assert.ok(!isDraft("~c1a2//s1"))
 })
 
-test("выбранный профиль подключения: своя запись, у этого компьютера — прежняя настройка", () => {
+test("выбранный профиль подключения: своя запись, у этого компьютера прежняя настройка", () => {
   assert.equal(chosenProfile({}, "work", "local"), "work")
   assert.equal(chosenProfile({ local: "" }, "work", "local"), null)
   assert.equal(chosenProfile({ c1: "rev" }, "work", "c1"), "rev")

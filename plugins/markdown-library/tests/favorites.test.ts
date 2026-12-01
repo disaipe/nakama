@@ -14,7 +14,7 @@ test("toggleFavorite: в конец и обратно, корни различа
   assert.deepEqual(toggleFavorite(added, f("/n", "a.md")), [f("/w", "a.md")])
 })
 
-test("movedFavorites: папка и всё внутри, соседняя папка с общим началом имени — нет", () => {
+test("movedFavorites: папка и всё внутри, соседняя папка с общим началом имени нет", () => {
   assert.deepEqual(movedFavorites(LIST, "/n", "Папка", "Новая"), [
     f("/n", "a.md"),
     f("/n", "Новая", "dir"),

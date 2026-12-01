@@ -2,7 +2,7 @@
  * Операции над историей (merge, rebase, cherry-pick, revert, reset, отмена, удаление и
  * смена сообщения неотправленного коммита), незавершённая операция
  * (продолжить, пропустить, прервать), конфликты, stash и частичное индексирование.
- * Подтверждения и уведомления — здесь; UI только вызывает методы.
+ * Подтверждения и уведомления здесь; UI только вызывает методы.
  */
 import {
   GitError,
@@ -26,11 +26,11 @@ export const MERGE_MODE_DEFAULT: GitMergeMode = "ff"
 export interface MergeForm {
   path: string
   rev: string
-  /** Что сливаем — для подписей. */
+  /** Что сливаем: для подписей. */
   label: string
   into: string
   mode: GitMergeMode
-  /** Остановиться перед коммитом слияния; у squash не показывается — коммита нет и так. */
+  /** Остановиться перед коммитом слияния; у squash не показывается: коммита нет и так. */
   noCommit: boolean
 }
 
@@ -39,7 +39,7 @@ export interface RewordForm {
   path: string
   oid: string
   message: string
-  /** Сообщение до правки: не изменилось — сохранять нечего. */
+  /** Сообщение до правки: не изменилось: сохранять нечего. */
   original: string
 }
 
@@ -70,7 +70,7 @@ export class Sequence extends Observable {
   mergeForm: MergeForm | null = null
   /** Открытый диалог «Изменить сообщение». */
   rewordForm: RewordForm | null = null
-  /** Сообщение коммита изменено — у него новый хеш; задаёт main.tsx (выбрать его в истории). */
+  /** Сообщение коммита изменено: у него новый хеш; задаёт main.tsx (выбрать его в истории). */
   onReworded: (path: string, oid: string, created: string) => void = () => {}
   /** Предложить текст черновика коммита (squash, отменённый коммит); задаёт main.tsx. */
   suggestDraft: (path: string, message: string) => void = () => {}
@@ -116,8 +116,8 @@ export class Sequence extends Observable {
   }
 
   /**
-   * Запустить шаг: остановка — предупреждение и переход к «Изменениям», ошибка — уведомление.
-   * `handle` — свой разбор итога; вернул `true` — обычные уведомления не нужны.
+   * Запустить шаг: остановка: предупреждение и переход к «Изменениям», ошибка: уведомление.
+   * `handle`: свой разбор итога; вернул `true`, обычные уведомления не нужны.
    */
   private async run(
     path: string,
@@ -202,7 +202,7 @@ export class Sequence extends Observable {
         return true
       }
       if (r.stopped !== "merge" || !noCommit) return false
-      // Остановился сам (`--no-commit`) или из-за конфликтов — разные подсказки.
+      // Остановился сам (`--no-commit`) или из-за конфликтов: разные подсказки.
       const status = await this.ctx.git.status(path).catch(() => null)
       if (status?.files.some((file) => file.kind === "unmerged")) return false
       this.ctx.ui.toast(this.t("done.mergePrepared", vars), { kind: "success", description: this.t("done.mergePreparedHint") })
@@ -211,7 +211,7 @@ export class Sequence extends Observable {
     })
   }
 
-  /** Перенести текущую ветку на `onto`: переписывает коммиты ветки — спросить. */
+  /** Перенести текущую ветку на `onto`: переписывает коммиты ветки: спросить. */
   async rebase(path: string, onto: string, label = onto) {
     const branch = this.branchOf(path)
     if (!branch) return
@@ -252,7 +252,7 @@ export class Sequence extends Observable {
 
   // ---------- отмена неотправленного коммита ----------
 
-  /** Последний коммит уходит из ветки, его изменения — снова подготовлены, сообщение — в черновик. */
+  /** Последний коммит уходит из ветки, его изменения снова подготовлены, сообщение в черновик. */
   async undoCommit(path: string, oid: string, parent: string) {
     const branch = this.branchOf(path) ?? "HEAD"
     const ok = await this.ctx.ui.confirm({
@@ -273,7 +273,7 @@ export class Sequence extends Observable {
     await this.refresh(path)
   }
 
-  /** Удалить коммит вместе с изменениями (красное подтверждение со списком файлов); `later` — сколько коммитов после него. */
+  /** Удалить коммит вместе с изменениями (красное подтверждение со списком файлов); `later`: сколько коммитов после него. */
   async dropCommit(path: string, oid: string, later: number) {
     const branch = this.branchOf(path) ?? "HEAD"
     let commit: GitCommitDetails
@@ -338,7 +338,7 @@ export class Sequence extends Observable {
       this.ctx.ui.toast(this.t("done.reword", { oid: shortOid(f.oid), created: shortOid(created) }), { kind: "success" })
       this.onReworded(f.path, f.oid, created)
     } catch (e) {
-      // Ошибка — диалог с введённым текстом возвращается, чтобы его не набирать заново.
+      // Ошибка: диалог с введённым текстом возвращается, чтобы его не набирать заново.
       this.rewordForm = f
       if (e instanceof GitError && e.code === "busy") this.ctx.ui.toast(this.t("error.reword"), { kind: "error", description: this.t("seq.busy") })
       else this.toastError("error.reword", e)
@@ -349,7 +349,7 @@ export class Sequence extends Observable {
     }
   }
 
-  /** Продолжить, пропустить, прервать (прервать — с подтверждением). */
+  /** Продолжить, пропустить, прервать (прервать с подтверждением). */
   async control(path: string, action: "continue" | "skip" | "abort") {
     const op = this.operationOf(path)
     if (!op) return
@@ -386,7 +386,7 @@ export class Sequence extends Observable {
     this.notify()
   }
 
-  /** Показать запись stash: страница рабочего каталога, вкладка «Изменения» (diff файла — справа). */
+  /** Показать запись stash: страница рабочего каталога, вкладка «Изменения» (diff файла справа). */
   revealStash(path: string) {
     this.repos.select(path)
     this.showChanges()

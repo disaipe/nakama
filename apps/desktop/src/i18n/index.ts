@@ -1,5 +1,5 @@
 /**
- * Локализация (i18next + react-i18next). Строки приложения — namespace `translation`
+ * Локализация (i18next + react-i18next). Строки приложения: namespace `translation`
  * в src/i18n/locales/<язык>.json; плагины добавляют свои namespace через ctx.i18n.
  */
 import i18n from "i18next"
@@ -29,7 +29,7 @@ void i18n.use(initReactI18next).init({
   lng: initialLanguage(),
   fallbackLng: "en",
   interpolation: { escapeValue: false }, // React сам экранирует
-  initAsync: false, // ресурсы встроены — инициализируемся синхронно, до первого рендера
+  initAsync: false, // ресурсы встроены, инициализируемся синхронно, до первого рендера
 })
 
 document.documentElement.lang = i18n.language

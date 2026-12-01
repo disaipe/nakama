@@ -2,7 +2,7 @@
 //! или прервать незавершённую операцию; разрешение конфликтов (взять свою или их версию,
 //! отметить решённым); stash; частичное индексирование (применить патч ханков и строк).
 //!
-//! Конфликт — не ошибка: операция останавливается, и ответ говорит, какая (`stopped`).
+//! Конфликт не ошибка: операция останавливается, и ответ говорит, какая (`stopped`).
 //! Ошибкой остаётся то, что git сделать не дал (изменения мешают и т. п.).
 
 use std::collections::HashMap;
@@ -23,11 +23,11 @@ const MAX_PATCH: usize = 16 * 1024 * 1024;
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StepResult {
-    /// Операция остановилась (конфликт, пустой коммит) — нужно продолжить, пропустить или прервать.
+    /// Операция остановилась (конфликт, пустой коммит): нужно продолжить, пропустить или прервать.
     stopped: Option<Operation>,
     /// Вывод git.
     output: String,
-    /// Squash: сообщение для коммита из `SQUASH_MSG`; нет — сливать было нечего.
+    /// Squash: сообщение для коммита из `SQUASH_MSG`; нет: сливать было нечего.
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
 }
@@ -49,7 +49,7 @@ fn joined(stdout: &[u8], stderr: &str) -> String {
     .join("\n")
 }
 
-/// Запустить шаг; git остановился посреди операции — не ошибка, а `stopped`.
+/// Запустить шаг; git остановился посреди операции: не ошибка, а `stopped`.
 fn step(path: &Path, args: &[&str]) -> Result<StepResult> {
     ensure_git()?;
     let opts = Exec {
@@ -139,7 +139,7 @@ pub struct MergeOptions {
     rev: String,
     #[serde(default)]
     mode: MergeMode,
-    /// Остановиться перед коммитом слияния (незавершённый merge, дальше — `operation`).
+    /// Остановиться перед коммитом слияния (незавершённый merge, дальше `operation`).
     /// При перемотке нужен `--no-ff`, иначе git просто перемотает ветку; у squash коммита и так нет.
     #[serde(default)]
     no_commit: bool,
@@ -159,7 +159,7 @@ pub(super) fn merge(path: &Path, o: &MergeOptions) -> Result<StepResult> {
     if o.mode != MergeMode::Squash {
         return step(path, &args);
     }
-    // Остался от брошенного squash — иначе «уже слито» вернуло бы чужое сообщение.
+    // Остался от брошенного squash, иначе «уже слито» вернуло бы чужое сообщение.
     let msg = squash_msg_path(path)?;
     let _ = std::fs::remove_file(&msg);
     let mut r = step(path, &args)?;
@@ -169,7 +169,7 @@ pub(super) fn merge(path: &Path, o: &MergeOptions) -> Result<StepResult> {
     Ok(r)
 }
 
-/// `SQUASH_MSG` рабочего каталога (у worktree он свой); после squash нет файла — сливать было нечего.
+/// `SQUASH_MSG` рабочего каталога (у worktree он свой); после squash нет файла: сливать было нечего.
 fn squash_msg_path(path: &Path) -> Result<std::path::PathBuf> {
     let out = run(path, &["rev-parse", "--git-path", "SQUASH_MSG"])?;
     Ok(path.join(String::from_utf8_lossy(&out).trim()))
@@ -178,7 +178,7 @@ fn squash_msg_path(path: &Path) -> Result<std::path::PathBuf> {
 /// Сколько локальных коммитов отдаём (дальше в истории пункт «Удалить коммит» не появится).
 const MAX_LOCAL: &str = "1000";
 
-/// Коммиты текущей ветки, которых нет ни в одной удалённой ветке (ещё не отправлены), — от HEAD вглубь.
+/// Коммиты текущей ветки, которых нет ни в одной удалённой ветке (ещё не отправлены), от HEAD вглубь.
 pub(super) fn local_commits(path: &Path) -> Result<Vec<String>> {
     if run(path, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
         return Ok(Vec::new()); // ещё нет коммитов
@@ -210,8 +210,8 @@ fn rev_parse(path: &Path, rev: &str) -> Option<String> {
 }
 
 /// Убрать локальный коммит текущей ветки вместе с его изменениями, как будто его не было.
-/// HEAD — `reset --keep` (незакоммиченные правки остаются; пересекаются с коммитом — `dirty`);
-/// глубже — `rebase --onto <родитель> <коммит>`: более поздние коммиты пересоздаются, конфликт — `stopped`.
+/// HEAD: `reset --keep` (незакоммиченные правки остаются; пересекаются с коммитом: `dirty`);
+/// глубже: `rebase --onto <родитель> <коммит>`, более поздние коммиты пересоздаются, конфликт: `stopped`.
 pub(super) fn drop_commit(path: &Path, oid: &str) -> Result<StepResult> {
     let invalid = |msg: &str| GitError::new(ErrorCode::Invalid, msg.to_string());
     check_oid(oid)?;
@@ -241,7 +241,7 @@ pub(super) fn drop_commit(path: &Path, oid: &str) -> Result<StepResult> {
             message: None,
         });
     }
-    // rebase выпрямил бы слияния после коммита — такое не удаляем.
+    // rebase выпрямил бы слияния после коммита, такое не удаляем.
     let merges = run(
         path,
         &["rev-list", "--count", "--merges", &format!("{oid}..HEAD")],
@@ -324,7 +324,7 @@ fn rewrite_commit(
 /// Заменить сообщение неотправленного коммита текущей ветки; возвращает его новый хеш.
 /// Без rebase: коммит и более поздние (по пути предков, слияния тоже) пересоздаются с теми же
 /// деревьями, затем HEAD переставляется `update-ref` с проверкой прежнего значения. Деревья
-/// не меняются — рабочий каталог и индекс не трогаются, незакоммиченные правки не мешают.
+/// не меняются: рабочий каталог и индекс не трогаются, незакоммиченные правки не мешают.
 pub(super) fn reword_commit(path: &Path, oid: &str, message: &str) -> Result<String> {
     let invalid = |msg: &str| GitError::new(ErrorCode::Invalid, msg.to_string());
     check_oid(oid)?;
@@ -407,7 +407,7 @@ pub(super) fn rebase(path: &Path, onto: &str) -> Result<StepResult> {
     step(path, &["rebase", "--end-of-options", onto])
 }
 
-/// Перенести коммит в текущую ветку; у коммита слияния — изменения относительно первого родителя.
+/// Перенести коммит в текущую ветку; у коммита слияния: изменения относительно первого родителя.
 pub(super) fn cherry_pick(path: &Path, oid: &str) -> Result<StepResult> {
     check_oid(oid)?;
     check_rev(path, oid)?;
@@ -453,7 +453,7 @@ pub(super) fn reset(path: &Path, oid: &str, mode: ResetMode) -> Result<()> {
         ResetMode::Mixed => "--mixed",
         ResetMode::Hard => "--hard",
     };
-    // `--mixed` пишет «Unstaged changes after reset» в stdout с кодом 0 — это не ошибка.
+    // `--mixed` пишет «Unstaged changes after reset» в stdout с кодом 0, это не ошибка.
     run(path, &["reset", "--quiet", flag, "--end-of-options", oid])?;
     Ok(())
 }
@@ -499,14 +499,14 @@ pub(super) fn control(path: &Path, action: Control) -> Result<StepResult> {
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
-    /// Версия текущей ветки (`--ours`; при rebase — ветка, на которую переносим).
+    /// Версия текущей ветки (`--ours`; при rebase: ветка, на которую переносим).
     Ours,
-    /// Входящая версия (`--theirs`; при rebase — переносимый коммит).
+    /// Входящая версия (`--theirs`; при rebase: переносимый коммит).
     Theirs,
 }
 
 /// Разрешить конфликт файла одной из версий и отметить решённым. Версии нет (файл удалён
-/// на этой стороне) — файл удаляется.
+/// на этой стороне): файл удаляется.
 pub(super) fn resolve(path: &Path, file: &str, side: Side) -> Result<()> {
     check_rel_path(file)?;
     let flag = match side {
@@ -528,7 +528,7 @@ pub(super) fn resolve(path: &Path, file: &str, side: Side) -> Result<()> {
     Ok(())
 }
 
-/// Отметить конфликт решённым (файл правили вручную): удалён — `rm`, иначе — `add`.
+/// Отметить конфликт решённым (файл правили вручную): удалён: `rm`, иначе `add`.
 pub(super) fn mark_resolved(path: &Path, file: &str) -> Result<()> {
     check_rel_path(file)?;
     if path.join(file).symlink_metadata().is_ok() {
@@ -625,7 +625,7 @@ pub(super) fn stash_push(path: &Path, o: &StashOptions) -> Result<bool> {
         args.extend(["--message", m]);
     }
     run_stash(path, &args)?;
-    // Нечего прятать — git отвечает успехом, но записи нет.
+    // Нечего прятать: git отвечает успехом, но записи нет.
     Ok(stashes(path)?.len() != before)
 }
 
@@ -637,7 +637,7 @@ pub enum StashAction {
     Drop,
 }
 
-/// Применить, применить и удалить или удалить запись. `oid` — защита от сдвига номеров:
+/// Применить, применить и удалить или удалить запись. `oid`: защита от сдвига номеров:
 /// запись `index` должна быть той, что видел пользователь.
 pub(super) fn stash_do(path: &Path, index: u32, oid: &str, action: StashAction) -> Result<()> {
     check_oid(oid)?;
@@ -656,11 +656,11 @@ pub(super) fn stash_do(path: &Path, index: u32, oid: &str, action: StashAction) 
     };
     let args: Vec<&str> = match action {
         StashAction::Drop => vec!["stash", cmd, "--quiet", &entry],
-        // `--index` — подготовленное возвращается подготовленным.
+        // `--index`: подготовленное возвращается подготовленным.
         _ => vec!["stash", cmd, "--index", &entry],
     };
     match run_stash(path, &args) {
-        // С `--index` не применяется, если индекс разошёлся, — пробуем без него.
+        // С `--index` не применяется, если индекс разошёлся; пробуем без него.
         Err(e) if action != StashAction::Drop && e.stderr.contains("Conflicts in index") => {
             run_stash(path, &["stash", cmd, &entry])?;
             Ok(())
@@ -947,7 +947,7 @@ mod tests {
         (d, dir)
     }
 
-    /// main: a.txt = "main"; topic: a.txt = "topic" — конфликт при слиянии.
+    /// main: a.txt = "main"; topic: a.txt = "topic": конфликт при слиянии.
     fn diverged(dir: &Path) {
         git(dir, &["branch", "topic"]);
         fs::write(dir.join("a.txt"), "main\n").unwrap();
@@ -971,7 +971,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.stopped, Some(Operation::Merge));
-        // Пока идёт merge — новые операции не начинаются.
+        // Пока идёт merge, новые операции не начинаются.
         assert_eq!(rebase(&dir, "topic").unwrap_err().code, ErrorCode::Busy);
         assert_eq!(
             control(&dir, Control::Skip).unwrap_err().code,
@@ -1039,9 +1039,9 @@ mod tests {
         let r = rebase(&dir, "main").unwrap();
         assert_eq!(r.stopped, Some(Operation::Rebase));
         resolve(&dir, "a.txt", Side::Ours).unwrap();
-        // При rebase «наша» — ветка, на которую переносим.
+        // При rebase «наша» это ветка, на которую переносим.
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "main\n");
-        // Изменений не осталось — коммит пустой, его пропускаем.
+        // Изменений не осталось: коммит пустой, его пропускаем.
         let r = control(&dir, Control::Skip).unwrap();
         assert_eq!(r.stopped, None);
         assert_eq!(
@@ -1072,7 +1072,7 @@ mod tests {
         let (_d, dir) = setup();
         ahead(&dir);
         let base = git(&dir, &["rev-parse", "HEAD"]);
-        // squash: изменения в индексе, HEAD на месте, незавершённого merge нет, сообщение — из SQUASH_MSG.
+        // squash: изменения в индексе, HEAD на месте, незавершённого merge нет, сообщение из SQUASH_MSG.
         let r = merge(&dir, &opts("ahead", MergeMode::Squash, true)).unwrap();
         assert_eq!(r.stopped, None);
         assert!(r.message.as_deref().unwrap().contains("add b"), "{r:?}");
@@ -1120,7 +1120,7 @@ mod tests {
         assert!(!dir.join("d.txt").exists());
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "edited\n");
 
-        // Правка пересекается с удаляемым HEAD — dirty, ничего не меняется.
+        // Правка пересекается с удаляемым HEAD: dirty, ничего не меняется.
         fs::write(dir.join("c.txt"), "mine\n").unwrap();
         assert_eq!(drop_commit(&dir, &c).unwrap_err().code, ErrorCode::Dirty);
         assert_eq!(git(&dir, &["rev-parse", "HEAD"]), c);
@@ -1135,7 +1135,7 @@ mod tests {
         assert!(!dir.join("c.txt").exists());
         assert!(dir.join("e.txt").exists());
 
-        // Не в текущей ветке и detached HEAD — нельзя.
+        // Не в текущей ветке и detached HEAD: нельзя.
         git(&dir, &["switch", "-q", "-c", "side", &b]);
         fs::write(dir.join("s.txt"), "s\n").unwrap();
         git(&dir, &["add", "s.txt"]);
@@ -1245,7 +1245,7 @@ mod tests {
         let two = git(&dir, &["rev-parse", "HEAD"]);
         fs::write(dir.join("a.txt"), "three\n").unwrap();
         git(&dir, &["commit", "-qam", "three"]);
-        // «three» правит ту же строку, что и удаляемый «two», — конфликт, rebase остановился.
+        // «three» правит ту же строку, что и удаляемый «two»: конфликт, rebase остановился.
         let r = drop_commit(&dir, &two).unwrap();
         assert_eq!(r.stopped, Some(Operation::Rebase));
         control(&dir, Control::Abort).unwrap();
@@ -1268,7 +1268,7 @@ mod tests {
         let picked = git(&dir, &["rev-parse", "HEAD"]);
         assert_eq!(revert(&dir, &picked).unwrap().stopped, None);
         assert!(!dir.join("c.txt").exists());
-        // reset: soft — изменения подготовлены; hard — пропали.
+        // reset: soft: изменения подготовлены; hard: пропали.
         reset(&dir, &base, ResetMode::Soft).unwrap();
         assert_eq!(git(&dir, &["rev-parse", "HEAD"]), base);
         assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]), "");
@@ -1304,7 +1304,7 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].index, 0);
         assert!(list[0].message.ends_with("работа"), "{}", list[0].message);
-        // Чужой oid — список изменился, ничего не делаем.
+        // Чужой oid: список изменился, ничего не делаем.
         let other = git(&dir, &["rev-parse", "HEAD"]);
         assert_eq!(
             stash_do(&dir, 0, &other, StashAction::Drop)
@@ -1355,7 +1355,7 @@ mod tests {
             now.contains("line 2\n") && now.contains("line 19 changed\n"),
             "{now}"
         );
-        // Чужой файл, два файла, мусор — отклоняются.
+        // Чужой файл, два файла, мусор: отклоняются.
         assert!(apply_patch(&dir, "b.txt", first_hunk, ApplyTarget::Stage).is_err());
         assert!(
             apply_patch(

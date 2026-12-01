@@ -40,7 +40,7 @@ test("modified file: hunks, line numbers, counts", () => {
       ["ctx", "five", 4, 5],
     ],
   )
-  // `@@ -10 +11,0 @@`: без числа строк — одна строка.
+  // `@@ -10 +11,0 @@`: без числа строк: одна строка.
   assert.deepEqual([h2.oldStart, h2.oldLines, h2.newStart, h2.newLines], [10, 1, 11, 0])
   assert.deepEqual(countLines(f), { added: 3, deleted: 3 })
 })
@@ -173,7 +173,7 @@ test("changed range: common prefix and suffix", () => {
   assert.deepEqual(changedRange("three", "three!"), [5, 5])
   assert.deepEqual(changedRange("three!", "three"), [5, 6])
   assert.equal(changedRange("same", "same"), null)
-  // Строка переписана целиком — не выделяем.
+  // Строка переписана целиком: не выделяем.
   assert.equal(changedRange("abcdef", "xyz"), null)
   assert.equal(changedRange("export const first = 1", "export function f1(a: number): number { return a + 1 } // line 1"), null)
 })

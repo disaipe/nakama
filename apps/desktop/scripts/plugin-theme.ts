@@ -1,5 +1,5 @@
 /**
- * Vite-плагин: генерирует packages/plugin-api/theme.css из apps/desktop/src/index.css —
+ * Vite-плагин: генерирует packages/plugin-api/theme.css из apps/desktop/src/index.css:
  * токены Tailwind (@theme inline) и dark-вариант, чтобы утилиты плагинов
  * (bg-primary, text-muted-foreground, dark:...) совпадали с приложением.
  * Значения переменных (--primary и т. д.) плагин во время работы берёт из :root приложения.
@@ -19,12 +19,12 @@ function extractTheme(src: string): string {
   for (let i = src.indexOf("{", start); i < src.length; i++) {
     if (src[i] === "{") depth++
     if (src[i] === "}" && --depth === 0) {
-      return `/* СГЕНЕРИРОВАНО apps/desktop/scripts/plugin-theme.ts из apps/desktop/src/index.css — не редактировать вручную. */
+      return `/* СГЕНЕРИРОВАНО apps/desktop/scripts/plugin-theme.ts из apps/desktop/src/index.css, не редактировать вручную. */
 ${variants.join("\n")}
 
 ${src.slice(start, i + 1)}
 
-/* Компоненты plugin-api (FindBar и др.) рисуются внутри плагина — их классы попадают в CSS плагина. */
+/* Компоненты plugin-api (FindBar и др.) рисуются внутри плагина, их классы попадают в CSS плагина. */
 @source "./src";
 `
     }
@@ -32,7 +32,7 @@ ${src.slice(start, i + 1)}
   throw new Error("src/index.css: unbalanced @theme inline block")
 }
 
-/** `input` — CSS приложения с блоком @theme inline, `output` — theme.css пакета plugin-api. */
+/** `input`: CSS приложения с блоком @theme inline, `output`: theme.css пакета plugin-api. */
 export function pluginTheme(input: string, output: string): Plugin {
 
   const generate = () => {

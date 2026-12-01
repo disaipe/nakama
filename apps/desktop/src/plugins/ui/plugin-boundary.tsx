@@ -29,7 +29,7 @@ export class PluginBoundary extends Component<
       )
     }
     // Область стилей плагина: его main.css действует только внутри (см. plugins/scope-css.ts).
-    // `contents` — обёртка не создаёт своего блока и не влияет на раскладку.
+    // `contents`: обёртка не создаёт своего блока и не влияет на раскладку.
     return (
       <div className="contents" {...{ [SCOPE_ATTR]: this.props.pluginId }}>
         {this.props.children}

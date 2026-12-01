@@ -7,7 +7,7 @@ import { sidebarReveal } from "../host"
 
 /**
  * Выполняет `ctx.sidebar.reveal`: разворачивает нужную боковую панель и прокручивает к секции.
- * Стоит внутри SidebarProvider — состояние левой панели живёт в его контексте.
+ * Стоит внутри SidebarProvider: состояние левой панели живёт в его контексте.
  */
 export function SidebarRevealer() {
   const request = useStore(sidebarReveal)

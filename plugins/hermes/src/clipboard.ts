@@ -1,6 +1,6 @@
 import type { PluginContext } from "@nakama/plugin-api"
 
-/** Скопировать текст; итог — уведомлением. */
+/** Скопировать текст; итог уведомлением. */
 export async function copyText(ctx: PluginContext, text: string, done = "copied") {
   try {
     await navigator.clipboard.writeText(text)

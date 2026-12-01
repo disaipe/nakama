@@ -46,10 +46,10 @@ const VIEW_DEFAULT: View = "list"
 const LIST_DEFAULT = 320
 const LIST_MIN = 200
 
-/** Какие изменения показывать для файла из группы: конфликт — как есть в рабочем каталоге. */
+/** Какие изменения показывать для файла из группы: конфликт как есть в рабочем каталоге. */
 const DIFF_KIND: Record<Group, GitDiffKind> = { conflicts: "worktree", staged: "staged", unstaged: "worktree", untracked: "untracked" }
 
-/** Изменённые файлы рабочего каталога: группы, список или дерево папок; справа — diff выбранного. */
+/** Изменённые файлы рабочего каталога: группы, список или дерево папок; справа diff выбранного. */
 export function createChangesPanel(
   ctx: PluginContext,
   repos: Repos,
@@ -63,7 +63,7 @@ export function createChangesPanel(
   const StashForm = createStashForm(ctx, seq)
   const collapsedDirs = new CollapsedDirs()
 
-  /** Пути для операции: у переименования в индексе — и прежний путь (иначе удаление останется подготовленным). */
+  /** Пути для операции: у переименования в индексе также и прежний путь (иначе удаление останется подготовленным). */
   const pathsOf = (entries: Entry<GitFileStatus>[]) =>
     entries.flatMap((e) => (e.group === "staged" && e.file.origPath ? [e.file.path, e.file.origPath] : [e.file.path]))
 
@@ -94,7 +94,7 @@ export function createChangesPanel(
       case "untracked":
         return [discard, stage]
       case "conflicts": {
-        // Своя и их версия — по одному файлу (для группы — только «отметить решёнными»).
+        // Своя и их версия: по одному файлу (для группы только «отметить решёнными»).
         const one = entries.length === 1 ? entries[0].file.path : null
         const op = seq.operationOf(root)
         const sides: Action[] = one
@@ -212,7 +212,7 @@ export function createChangesPanel(
 
   /**
    * Дерево папок группы. Папку сворачивают щелчком, Enter/Space или стрелками;
-   * свёрнутые запоминаются на время работы приложения (ключ — каталог, группа и путь).
+   * свёрнутые запоминаются на время работы приложения (ключ: каталог, группа и путь).
    */
   function Tree({ root, group, nodes, depth }: { root: string; group: Group; nodes: TreeNode<GitFileStatus>[]; depth: number }) {
     const tr = useT(ctx)
@@ -272,16 +272,16 @@ export function createChangesPanel(
     const box = useRef<HTMLDivElement>(null)
     const wide = useWide()
     const boxWidth = useWidth(box)
-    // Списку — не больше 60 % ширины, diff остаётся читаемым.
+    // Списку не больше 60 % ширины, diff остаётся читаемым.
     const maxList = Math.max(LIST_MIN, Math.round(boxWidth * 0.6))
     const width = Math.min(Math.max(listWidth, LIST_MIN), maxList)
     const split = open && wide
-    // Колонки — до низа окна от своего места: страница не прокручивается, прокрутка — у каждой колонки своя
+    // Колонки тянутся до низа окна от своего места: страница не прокручивается, прокрутка у каждой колонки своя
     // (иначе низ колонок, с полосой горизонтальной прокрутки diff, уходит за край окна).
     const fitHeight = useFitHeight(box, split)
     return (
-      // Diff открыт на широком окне: список и diff — две колонки высотой в окно под шапкой,
-      // у каждой своя прокрутка; ширина списка — ручкой между ними.
+      // Diff открыт на широком окне: список и diff: две колонки высотой в окно под шапкой,
+      // у каждой своя прокрутка; ширина списка задаётся ручкой между ними.
       <div
         ref={box}
         className={cn("flex min-w-0 flex-col gap-4", split && "grid gap-0")}

@@ -1,4 +1,4 @@
-/** Меню файлов и папок: дерево, «Избранное» и кнопка «⋯» на странице документа — одни и те же пункты. */
+/** Меню файлов и папок: дерево, «Избранное» и кнопка «⋯» на странице документа: одни и те же пункты. */
 import type { MenuItem, PluginContext } from "@nakama/plugin-api"
 import {
   CheckIcon,
@@ -58,7 +58,7 @@ export function createFileMenus(ctx: PluginContext, library: Library) {
     }
   }
 
-  /** Синхронизация папки: диалог рисует страница документа — открыть её, если открыто другое. */
+  /** Синхронизация папки: диалог рисует страница документа: открыть её, если открыто другое. */
   function openSync(root: string) {
     if (ctx.pages.current() !== EDITOR_PAGE) ctx.pages.open(EDITOR_PAGE)
     library.sync.openDialog(root)
@@ -104,7 +104,7 @@ export function createFileMenus(ctx: PluginContext, library: Library) {
     return items
   }
 
-  /** Пункты меню: у корня, папки и файла свои; в «Избранном» и на странице — без лишнего. */
+  /** Пункты меню: у корня, папки и файла свои; в «Избранном» и на странице без лишнего. */
   function menuFor(node: NodeRef, isRoot: boolean, place: MenuPlace = "tree"): MenuItem[] {
     const { root, path, kind } = node
     const resource = `${root}/${path}`
@@ -134,7 +134,7 @@ export function createFileMenus(ctx: PluginContext, library: Library) {
       { label: t("menu.copyPath"), icon: CopyIcon, onSelect: () => void library.copyPath(root, path) },
     ]
     const attachments = library.attachmentDir(root)
-    // Буфер дерева: Ctrl+C / Ctrl+X на элементе, Ctrl+V на папке (на файле — в его папку).
+    // Буфер дерева: Ctrl+C / Ctrl+X на элементе, Ctrl+V на папке (на файле в его папку).
     const clip = library.clipboard
     const paste: MenuItem = {
       label: t("menu.paste"),
@@ -157,7 +157,7 @@ export function createFileMenus(ctx: PluginContext, library: Library) {
         ...(library.sync.enabled ? [{ label: t("sync.menu"), icon: CloudIcon, onSelect: () => openSync(root) }] : []),
         sep,
         ...system,
-        // Вложения сохраняются в другую папку — вернуть в корень.
+        // Вложения сохраняются в другую папку: вернуть в корень.
         ...(attachments
           ? [{ label: t("menu.attachmentsRoot"), icon: PaperclipIcon, onSelect: () => library.setAttachmentDir(root, "") }]
           : []),
@@ -200,7 +200,7 @@ export function createFileMenus(ctx: PluginContext, library: Library) {
       sep,
       fav,
       backlinks,
-      // В «Избранном» Del убирает отметку — переименование и удаление файла там не предлагаем.
+      // В «Избранном» Del убирает отметку: переименование и удаление файла там не предлагаем.
       ...(place === "favorites" ? [showInLibrary] : [rename, del]),
       ...(place === "tree" ? [sep, ...clipboard] : []),
       ...syncPart,

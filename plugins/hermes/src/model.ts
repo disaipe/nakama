@@ -1,6 +1,6 @@
 /**
  * Модель чата одной сессии: кадры gateway → то, что показывает страница. Чистые функции без
- * React и `ctx` (модульные тесты — `tests/model.test.ts`). Состояние не меняется на месте:
+ * React и `ctx` (модульные тесты: `tests/model.test.ts`). Состояние не меняется на месте:
  * каждая функция возвращает новое (или то же, если ничего не изменилось).
  */
 import type { HermesEvent, HermesRequest } from "@nakama/plugin-api"
@@ -14,7 +14,7 @@ export interface UserItem {
   id: string
   text: string
   time?: number
-  /** Ключ отправки (`input_id`) и допуск gateway (`admission_id`) — для сверки с событиями. */
+  /** Ключ отправки (`input_id`) и допуск gateway (`admission_id`) для сверки с событиями. */
   inputId?: string
   admissionId?: string
   /** Ждёт своей очереди за текущим ходом. */
@@ -60,7 +60,7 @@ export interface NoticeItem {
   tone: "info" | "error"
 }
 
-/** Служебное уведомление Hermes из истории (конец процесса, итог субагентов, ответ cron) — не ход человека. */
+/** Служебное уведомление Hermes из истории (конец процесса, итог субагентов, ответ cron), не ход человека. */
 export interface MachineItem {
   kind: "machine"
   id: string
@@ -70,7 +70,7 @@ export interface MachineItem {
 
 export type Item = UserItem | AssistantItem | ToolItem | NoticeItem | MachineItem
 
-/** Один вопрос clarify: `qid` — ключ ответа (у канонического вопроса с `prompt_id` — пусто). */
+/** Один вопрос clarify: `qid`: ключ ответа (у канонического вопроса с `prompt_id` пусто). */
 export interface ClarifyItem {
   qid: string
   question: string
@@ -80,7 +80,7 @@ export interface ClarifyItem {
 
 /** Вопрос агента: подтверждение команды или уточнение. */
 export interface Question {
-  /** Ключ карточки: один вопрос, пришедший и запросом, и событием, — одна карточка. */
+  /** Ключ карточки: один вопрос, пришедший и запросом, и событием, одна карточка. */
   key: string
   kind: "approval" | "clarify"
   command: string
@@ -91,7 +91,7 @@ export interface Question {
   rpcId?: string | number
   promptId?: string
   generation?: number
-  /** clarify: вопросы пакета (один или несколько), у каждого — свои варианты. */
+  /** clarify: вопросы пакета (один или несколько), у каждого свои варианты. */
   questions: ClarifyItem[]
 }
 
@@ -149,7 +149,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 /**
  * Картинки в тексте сообщения пользователя: Hermes сохраняет вложение строкой
  * `[Image attached at: <путь>]` (или `[Image attached: <адрес>]`) и пометкой `[screenshot]`.
- * Только целые строки — упоминание маркера внутри фразы остаётся текстом.
+ * Только целые строки: упоминание маркера внутри фразы остаётся текстом.
  */
 export function splitImageMarkers(text: string): { text: string; images: string[] } {
   if (!text.includes("[")) return { text, images: [] }
@@ -164,7 +164,7 @@ export function splitImageMarkers(text: string): { text: string; images: string[
   return { text: kept.join("\n").trim(), images }
 }
 
-/** Строки `session.transcript` → сообщения (инструменты — без результата: его нет в истории). */
+/** Строки `session.transcript` → сообщения (инструменты без результата: его нет в истории). */
 export function fromTranscript(rows: unknown[]): Item[] {
   const out: Item[] = []
   for (const raw of rows) {
@@ -204,7 +204,7 @@ export function fromTranscript(rows: unknown[]): Item[] {
 /** Итог хода против накопленного потока: дописать недостающий хвост, а не заменить текст. */
 export function reconcileFinal(streamed: string, final: string): string {
   if (!streamed) return final
-  // Итог длиннее потока — дописать хвост; иначе поток — истина (итог бывает только последним
+  // Итог длиннее потока: дописать хвост; иначе поток истина (итог бывает только последним
   // куском, а текст до вызова инструмента уже показан).
   return final.startsWith(streamed) ? final : streamed
 }
@@ -279,7 +279,7 @@ function startTurn(s: ChatState, admissionId: string | undefined): ChatState {
   return { ...s, items, running: true, status: null }
 }
 
-/** Применить событие gateway. Повтор уже учтённого (`seq`) — без изменений. */
+/** Применить событие gateway. Повтор уже учтённого (`seq`): без изменений. */
 export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
   let s = state
   if (typeof ev.seq === "number") {
@@ -307,7 +307,7 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
     }
     case "message.complete": {
       const final = str(p.content) || str(p.text)
-      // Остановка: gateway шлёт outcome "cancelled" и status "interrupted" — показываем «остановлено».
+      // Остановка: gateway шлёт outcome "cancelled" и status "interrupted", показываем «остановлено».
       const outcome = str(p.status) === "interrupted" ? "interrupted" : str(p.outcome) || str(p.status)
       const error = str(p.error) || str(p.failure_reason) || undefined
       const unusual = !!outcome && outcome !== "completed" && outcome !== "complete"
@@ -322,11 +322,11 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
         error,
       })
       if (i >= 0) items = replaceItem(items, i, done(items[i] as AssistantItem))
-      // Ход без текста, но остановленный или упавший — отметка всё равно нужна.
+      // Ход без текста, но остановленный или упавший: отметка всё равно нужна.
       else if (error || unusual || (final && !turnText(items).includes(final.trim()))) {
         items = [...items, done({ kind: "assistant", id: localId("a"), text: "", streaming: true, admissionId: aid })]
       }
-      // Инструменты хода, не дождавшиеся завершения (прерывание), — не «выполняются».
+      // Инструменты хода, не дождавшиеся завершения (прерывание), не «выполняются».
       items = items.map((it) => (it.kind === "tool" && it.state === "running" ? { ...it, state: "error" as const } : it))
       return { ...s, items, status: null }
     }
@@ -344,7 +344,7 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
       const id = str(p.tool_id) || str(p.tool_call_id) || localId("t")
       if (s.items.some((it) => it.kind === "tool" && it.id === id)) return s
       const tool: ToolItem = { kind: "tool", id, name: str(p.name) || str(p.tool_name), context: str(p.context), args: p.args, state: "running" }
-      // Ответ до инструмента — отдельный кусок: следующий текст пойдёт в новый блок.
+      // Ответ до инструмента: отдельный кусок: следующий текст пойдёт в новый блок.
       const items = s.items.map((it) => (it.kind === "assistant" && it.streaming ? { ...it, streaming: false } : it))
       return { ...s, items: [...items, tool], status: null }
     }
@@ -488,7 +488,7 @@ export function addRequest(s: ChatState, req: HermesRequest): ChatState {
 /** Метка рекомендуемого варианта, которую ставит Hermes (`mark_recommended`). */
 export const RECOMMENDED = "(Recommended)"
 
-/** Вариант без метки «(Recommended)» — так его ждёт агент в ответе. */
+/** Вариант без метки «(Recommended)»: так его ждёт агент в ответе. */
 export const bareChoice = (choice: string) => (choice.endsWith(RECOMMENDED) ? choice.slice(0, -RECOMMENDED.length).trim() : choice)
 
 /** Что выбрал пользователь в вопросе: отмеченные варианты и свой текст («Другое»). */
@@ -499,7 +499,7 @@ export interface ClarifyStage {
 
 export const EMPTY_STAGE: ClarifyStage = { choices: [], draft: "" }
 
-/** Щелчок по варианту: один выбор — заменить (и стереть свой текст), несколько — переключить. */
+/** Щелчок по варианту: один выбор: заменить (и стереть свой текст), несколько: переключить. */
 export function toggleChoice(q: ClarifyItem, stage: ClarifyStage, choice: string): ClarifyStage {
   if (!q.multi) return { choices: stage.choices[0] === choice ? [] : [choice], draft: "" }
   const choices = stage.choices.includes(choice) ? stage.choices.filter((c) => c !== choice) : [...stage.choices, choice]
@@ -510,8 +510,8 @@ export function toggleChoice(q: ClarifyItem, stage: ClarifyStage, choice: string
 export const setDraft = (q: ClarifyItem, stage: ClarifyStage, draft: string): ClarifyStage => ({ choices: q.multi ? stage.choices : [], draft })
 
 /**
- * Ответ на вопрос как его ждёт Hermes: один выбор — строка (вариант без метки или свой текст),
- * несколько — JSON-список строк (свой текст — ещё одним пунктом); ничего — `null` (пропущен).
+ * Ответ на вопрос как его ждёт Hermes: один выбор: строка (вариант без метки или свой текст),
+ * несколько: JSON-список строк (свой текст ещё одним пунктом); ничего: `null` (пропущен).
  */
 export function stagedAnswer(q: ClarifyItem, stage: ClarifyStage | undefined): string | null {
   const draft = stage?.draft.trim() ?? ""
@@ -533,7 +533,7 @@ export function dropQuestion(s: ChatState, key: string): ChatState {
   return questions.length === s.questions.length ? s : { ...s, questions }
 }
 
-/** Сообщение пользователя до ответа gateway (оптимистично): файлы — именами, картинки — путём или `data:`. */
+/** Сообщение пользователя до ответа gateway (оптимистично): файлы именами, картинки путём или `data:`. */
 export function addUserInput(s: ChatState, text: string, inputId: string, attachments?: string[], images?: string[]): ChatState {
   const item: UserItem = { kind: "user", id: localId("u"), text, inputId, time: Date.now() / 1000 }
   if (attachments?.length) item.attachments = attachments
@@ -541,7 +541,7 @@ export function addUserInput(s: ChatState, text: string, inputId: string, attach
   return { ...s, items: [...s.items, item] }
 }
 
-/** Модель, провайдер и уровень рассуждений из `session.info` или снимка; чего нет — не трогать. */
+/** Модель, провайдер и уровень рассуждений из `session.info` или снимка; чего нет, не трогать. */
 export function withRoute(s: ChatState, info: Record<string, unknown>): ChatState {
   let next = s
   if (typeof info.model === "string" && info.model) next = { ...next, model: info.model }
@@ -555,7 +555,7 @@ export function withRoute(s: ChatState, info: Record<string, unknown>): ChatStat
 /** Что дополнять у курсора: команда (`/…` в начале) или путь (слово у курсора). */
 export interface CompletionToken {
   kind: "slash" | "path"
-  /** Текст для gateway: для команды — всё до курсора, для пути — слово. */
+  /** Текст для gateway: для команды всё до курсора, для пути слово. */
   query: string
   /** Начало заменяемого слова. */
   start: number
@@ -577,8 +577,8 @@ export function completionToken(text: string, caret: number): CompletionToken | 
 }
 
 /**
- * Подставить вариант: команда — с позиции `replaceFrom` gateway (после «/»), путь — вместо слова.
- * Возвращает новый текст и место курсора. Папка (`…/`) и `@file:` не закрываются пробелом — можно идти дальше.
+ * Подставить вариант: команда: с позиции `replaceFrom` gateway (после «/»), путь: вместо слова.
+ * Возвращает новый текст и место курсора. Папка (`…/`) и `@file:` не закрываются пробелом: можно идти дальше.
  */
 export function applyCompletion(text: string, token: CompletionToken, insert: string, replaceFrom?: number | null): { text: string; caret: number } {
   const from = token.kind === "slash" ? (replaceFrom ?? 1) : token.start
@@ -592,14 +592,14 @@ export function applyCompletion(text: string, token: CompletionToken, insert: st
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i
 export const isImageName = (name: string) => IMAGE_EXT.test(name)
 
-/** Имя картинки из буфера: `pasted-20261126084556.png`; `index` > 0 — `pasted-…-1.png` (несколько сразу). */
+/** Имя картинки из буфера: `pasted-20261126084556.png`; `index` > 0: `pasted-…-1.png` (несколько сразу). */
 export function pastedImageName(now: Date, ext = "png", index = 0): string {
   const p = (n: number) => String(n).padStart(2, "0")
   const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
   return `pasted-${stamp}${index ? `-${index}` : ""}.${ext}`
 }
 
-/** Текст хода: ссылки на файлы (`@file:…`) над сообщением; только картинки без текста — вопрос по умолчанию. */
+/** Текст хода: ссылки на файлы (`@file:…`) над сообщением; только картинки без текста: вопрос по умолчанию. */
 export function promptText(text: string, refs: string[], images: number, defaultImagePrompt: string): string {
   const body = [refs.join("\n"), text.trim()].filter(Boolean).join("\n\n")
   return body || (images > 0 ? defaultImagePrompt : "")
@@ -618,7 +618,7 @@ export function settleInput(s: ChatState, inputId: string, result: { admissionId
     queued: result.error ? false : !!result.queued && s.running && !started,
     failed: result.error,
   })
-  // Ход начался раньше ответа: сообщение уже добавлено из очереди gateway — оставить одно.
+  // Ход начался раньше ответа: сообщение уже добавлено из очереди gateway: оставить одно.
   return { ...s, items: aid ? items.filter((it, k) => k === i || !(it.kind === "user" && it.admissionId === aid)) : items }
 }
 
@@ -659,7 +659,7 @@ export interface ModelGroup {
 
 /**
  * Модели по провайдерам для окна выбора: подстрока в имени модели или провайдера (без учёта
- * регистра; совпало имя провайдера — все его модели). Текущий провайдер — первым, затем как пришли;
+ * регистра; совпало имя провайдера: все его модели). Текущий провайдер первым, затем как пришли;
  * пустые группы при поиске скрыты.
  */
 export function filterModels(providers: { slug: string; name: string; models: string[]; current: boolean }[], query: string, currentProvider: string | null): ModelGroup[] {
@@ -686,8 +686,8 @@ export function highlight(text: string, query: string): string[] {
 export type AnswerPart = { kind: "markdown"; text: string } | { kind: "preview"; file: string; height: number | null } | { kind: "media"; path: string }
 
 /**
- * Разбить ответ на Markdown и превью: директива — отдельной строкой и вне блока кода
- * (внутри ``` она — пример, а не превью). Без директив — один кусок.
+ * Разбить ответ на Markdown и превью: директива отдельной строкой и вне блока кода
+ * (внутри ``` она пример, а не превью). Без директив один кусок.
  */
 export function splitPreviews(text: string): AnswerPart[] {
   if (!text.includes("::preview") && !text.includes("MEDIA:")) return [{ kind: "markdown", text }]
@@ -705,7 +705,7 @@ export function splitPreviews(text: string): AnswerPart[] {
       if (!fence) fence = f
       else if (f[0] === fence[0] && f.length >= fence.length && !line.trim().slice(f.length).trim()) fence = null
     }
-    // Файл агента строкой (`MEDIA:/путь`) — карточкой, как превью.
+    // Файл агента строкой (`MEDIA:/путь`) карточкой, как превью.
     const media = fence ? null : lineMedia(line)
     if (media) {
       flush()
@@ -728,7 +728,7 @@ export function splitPreviews(text: string): AnswerPart[] {
 
 /**
  * Что рисовать в ленте: без скрытых вызовов инструментов и без пустых сообщений ассистента
- * (ход, который только вызывал инструмент, приходит без текста — иначе от него остаётся пустой отступ).
+ * (ход, который только вызывал инструмент, приходит без текста, иначе от него остаётся пустой отступ).
  */
 export function visibleItems(items: Item[], view: { tools: boolean; reasoning: boolean }): Item[] {
   return items.filter((it) => {

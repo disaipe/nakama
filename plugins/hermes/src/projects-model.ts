@@ -1,6 +1,6 @@
 /**
  * Проекты Hermes (общие с Hermes desktop): папки проекта и раскладка сессий по проектам.
- * Чистые функции — без `ctx`, проверяются модульными тестами.
+ * Чистые функции без `ctx`, проверяются модульными тестами.
  */
 
 import { HERMES_SOURCE, sourceKey, sourceLabel } from "./sources.ts"
@@ -22,14 +22,14 @@ export interface GroupableSession {
   cwd: string
   pinned: boolean
   lastActive: number
-  /** Источник сессии; нет — сам Hermes. */
+  /** Источник сессии; нет, значит сам Hermes. */
   source?: string
 }
 
 export interface SessionGroup<S> {
-  /** `null` — сессии без проекта (или группа источника). */
+  /** `null`: сессии без проекта (или группа источника). */
   project: Project | null
-  /** Группа источника (`telegram`, `cron`…): сессии не из самого Hermes; `null` — проект или «без проекта». */
+  /** Группа источника (`telegram`, `cron`…): сессии не из самого Hermes; `null`: проект или «без проекта». */
   source: string | null
   sessions: S[]
 }
@@ -93,7 +93,7 @@ export function projectLanes(tree: unknown): Map<string, Lane[]> {
   return out
 }
 
-/** Полоса сессии: самая глубокая из полос, внутри которой её папка (worktree внутри репозитория — свой). */
+/** Полоса сессии: самая глубокая из полос, внутри которой её папка (worktree внутри репозитория образует свою). */
 export function laneFor(lanes: Lane[], cwd: string): Lane | null {
   let best: Lane | null = null
   for (const l of lanes) if (inside(cwd, l.path) && (!best || l.path.length > best.path.length)) best = l
@@ -102,8 +102,8 @@ export function laneFor(lanes: Lane[], cwd: string): Lane | null {
 
 /**
  * Сессии проекта по полосам: группировать есть смысл только при двух полосах и больше (иначе `null`).
- * Все полосы — и без видимых сессий (в каждой можно начать новую); сессии вне полос — первой
- * группой без заголовка. Порядок сессий внутри полосы — как в списке.
+ * Все полосы, и без видимых сессий (в каждой можно начать новую); сессии вне полос первой
+ * группой без заголовка. Порядок сессий внутри полосы как в списке.
  */
 export function splitByLane<S extends { cwd: string }>(sessions: S[], lanes: Lane[]): { lane: Lane | null; sessions: S[] }[] | null {
   if (lanes.length < 2) return null
@@ -125,7 +125,7 @@ export function sessionProjects(tree: unknown): Map<string, string> {
 }
 
 /**
- * Проект папки: самая глубокая из папок проектов, внутри которой лежит `cwd`. С `lanes` — и папки
+ * Проект папки: самая глубокая из папок проектов, внутри которой лежит `cwd`. С `lanes` и папки
  * полос: worktree рядом с репозиторием (вне папок проекта) Hermes тоже относит к проекту.
  */
 export function projectForCwd(projects: Project[], cwd: string, lanes?: Map<string, Lane[]>): Project | null {
@@ -146,7 +146,7 @@ export interface ProjectView {
   sort: ProjectSort
   /** Ручной порядок: id проектов всех профилей (чужие и удалённые не мешают). */
   order: string[]
-  /** Сессии не из самого Hermes (Telegram, cron…) — своими группами под проектами, а не в проектах. */
+  /** Сессии не из самого Hermes (Telegram, cron…) своими группами под проектами, а не в проектах. */
   splitSources?: boolean
   /** Скрытые проекты: не видны вместе со своими сессиями (и в поиске). */
   hidden?: string[]
@@ -155,9 +155,9 @@ export interface ProjectView {
 const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
 
 /**
- * Дерево секции: «без проекта» первой, затем проекты. Проект сессии — из `projects.tree`, новой (её там
- * ещё нет) — по папке. Проекты — по `view`: по активности (пустые — в конце по имени), по имени или
- * вручную (новые, которых нет в сохранённом порядке, — сверху, по активности). В группе — закреплённые
+ * Дерево секции: «без проекта» первой, затем проекты. Проект сессии из `projects.tree`, новой (её там
+ * ещё нет) по папке. Проекты по `view`: по активности (пустые в конце по имени), по имени или
+ * вручную (новые, которых нет в сохранённом порядке, сверху, по активности). В группе закреплённые
  * сверху, затем по активности. При поиске пустые группы не показываются. С `splitSources` сессии
  * других источников идут не в проекты, а в группы источников после проектов (по активности).
  */
@@ -183,7 +183,7 @@ export function groupSessions<S extends GroupableSession>(
     }
     const pid = assigned.get(s.id)
     const project = (pid && byId.get(pid)) || projectForCwd(live, s.cwd, lanes)
-    // Сессия скрытого проекта не уходит в «Без проекта» — она скрыта вместе с ним.
+    // Сессия скрытого проекта не уходит в «Без проекта»: она скрыта вместе с ним.
     if (project && hidden.has(project.id)) continue
     groups.get(project?.id ?? null)!.push(s)
   }
@@ -198,21 +198,21 @@ export function groupSessions<S extends GroupableSession>(
         ? (a: SessionGroup<S>, b: SessionGroup<S>) => (rank.get(a.project!.id) ?? -1) - (rank.get(b.project!.id) ?? -1) || byActivity(a, b)
         : byActivity
   const inProjects: SessionGroup<S>[] = live.filter((p) => !hidden.has(p.id)).map((p) => ({ project: p as Project | null, source: null, sessions: groups.get(p.id)!.sort(order) })).sort(compare)
-  // «Без проекта» — первой: последние разговоры «на ходу» обычно без папки проекта.
+  // «Без проекта» первой: последние разговоры «на ходу» обычно без папки проекта.
   const result: SessionGroup<S>[] = [{ project: null, source: null, sessions: groups.get(null)!.sort(order) }, ...inProjects]
   const sources = [...bySource].map(([source, list]) => ({ project: null, source, sessions: list.sort(order) }))
   sources.sort((a, b) => latest(b.sessions) - latest(a.sessions) || sourceLabel(a.source).localeCompare(sourceLabel(b.source)))
   return [...result, ...sources].filter((g) => g.sessions.length > 0 || (!searching && g.project !== null))
 }
 
-/** Скрыть проект или вернуть его в список (`on` — скрыть). */
+/** Скрыть проект или вернуть его в список (`on`: скрыть). */
 export function toggleHidden(list: string[], id: string, on: boolean): string[] {
   const rest = list.filter((x) => x !== id)
   return on ? [...rest, id] : rest
 }
 
 /**
- * Ручной порядок после перестановки: `shown` — проекты в том порядке, как они видны сейчас;
+ * Ручной порядок после перестановки: `shown`: проекты в том порядке, как они видны сейчас;
  * `id` встаёт перед `target` (или после, `after`). Проекты, которых сейчас нет (другой профиль),
  * остаются в сохранённом порядке после видимых.
  */
@@ -223,7 +223,7 @@ export function moveProject(saved: string[], shown: string[], id: string, target
   return [...rest, ...saved.filter((x) => !shown.includes(x))]
 }
 
-/** «Выше» / «Ниже»: сдвиг на одну позицию среди видимых; у края — без изменений. */
+/** «Выше» / «Ниже»: сдвиг на одну позицию среди видимых; у края без изменений. */
 export function shiftProject(saved: string[], shown: string[], id: string, delta: -1 | 1): string[] {
   const i = shown.indexOf(id)
   const target = shown[i + delta]
@@ -235,8 +235,8 @@ export function shiftProject(saved: string[], shown: string[], id: string, delta
 export const PREVIEW_COUNT = 3
 
 /**
- * Какие сессии видны в проекте: `recent` — последние `PREVIEW_COUNT` и важные (по умолчанию),
- * `active` — только важные (закреплённые, работающие, открытые, с вопросом или новым ответом), `all` — все.
+ * Какие сессии видны в проекте: `recent`: последние `PREVIEW_COUNT` и важные (по умолчанию),
+ * `active`: только важные (закреплённые, работающие, открытые, с вопросом или новым ответом), `all`: все.
  */
 export type SessionsShown = "recent" | "active" | "all"
 export const SESSIONS_SHOWN: readonly SessionsShown[] = ["recent", "active", "all"]
@@ -253,7 +253,7 @@ export function previewLimit(mode: SessionsShown): number {
 
 /**
  * Свёрнутый список группы: закреплённые и «живые» (работают, открыты во вкладке) видны всегда,
- * из остальных — первые `limit`; порядок списка не меняется. `hidden` — сколько скрыто. Одну
+ * из остальных первые `limit`; порядок списка не меняется. `hidden`: сколько скрыто. Одну
  * сессию не прячем: строка «Показать ещё 1» заняла бы столько же места.
  */
 export function previewSessions<S extends { id: string; pinned: boolean }>(sessions: S[], sticky: (s: S) => boolean, limit = PREVIEW_COUNT): { shown: S[]; hidden: number } {

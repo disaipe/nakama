@@ -1,6 +1,6 @@
 /**
  * Синхронизация папок библиотеки (`ctx.sync`): состояние папок, конфликты, диалоги
- * «Синхронизация» и «История версий», слияние конфликта. Сеть и файлы — в ядре.
+ * «Синхронизация» и «История версий», слияние конфликта. Сеть и файлы в ядре.
  */
 import {
   SyncError,
@@ -14,10 +14,10 @@ import {
 import type { FileRef } from "./document"
 import { Observable } from "./observable"
 
-/** Текст как есть: BOM не срезается (файл пользователя — байт в байт). */
+/** Текст как есть: BOM не срезается (файл пользователя байт в байт). */
 const utf8 = (bytes: Uint8Array) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)
 
-/** Ядро без синхронизации (старый бинарник) — плагин работает без неё. */
+/** Ядро без синхронизации (старый бинарник): плагин работает без неё. */
 const available = (ctx: PluginContext) => typeof ctx.sync?.status === "function"
 
 export interface HistoryState {
@@ -110,10 +110,10 @@ export class SyncModel extends Observable {
   private deviceNames = new Map<string, Map<string, string>>()
   private loadingDevices = new Set<string>()
 
-  /** Имя устройства подключения (загружается один раз); пока не загружено — начало id. */
+  /** Имя устройства подключения (загружается один раз); пока не загружено, начало id. */
   deviceLabel(account: string, device: string): string {
     const names = this.deviceNames.get(account)
-    // Не загрузилось (нет сети) — не повторять на каждой отрисовке.
+    // Не загрузилось (нет сети): не повторять на каждой отрисовке.
     if (!names && !this.loadingDevices.has(account))
       void this.loadDevices(account).catch(() => this.deviceNames.set(account, new Map()))
     return names?.get(device) ?? device.slice(0, 8)

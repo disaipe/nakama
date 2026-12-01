@@ -2,12 +2,12 @@
  * Обновление ссылок после переименования или перемещения файла или папки.
  *
  * Переименование: в ссылке меняется только сегмент с переименованным именем. Перемещение
- * (другая папка) и ссылки внутри перемещённых документов: путь строится заново — от новой
+ * (другая папка) и ссылки внутри перемещённых документов: путь строится заново: от новой
  * папки документа к новому месту файла, в том же стиле (`./`, `<…>`, %-кодирование).
  *
  * Ссылки ищутся синтаксическим разбором (тот же парсер, что у подсветки), поэтому код
  * в блоках и `обратных кавычках` не трогается. В ссылке меняется только сегмент пути,
- * который указывает на переименованный элемент, — остальное остаётся как написано
+ * который указывает на переименованный элемент; остальное остаётся как написано
  * (`./`, `../`, якорь `#раздел`, подпись, стиль кодирования).
  *
  * Поддерживаются: `[текст](путь)`, `![картинка](путь)`, определения `[id]: путь`,
@@ -42,12 +42,12 @@ function safeDecode(s: string): string {
   }
 }
 
-/** Новое имя в стиле исходного сегмента: `<…>` — как есть, %-кодирование — сохраняем. */
+/** Новое имя в стиле исходного сегмента: `<…>` как есть, %-кодирование сохраняем. */
 const pct = (c: string) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
 
 function encodeSegment(name: string, rawOld: string, angle: boolean): string {
   if (angle) return name
-  // encodeURIComponent не трогает скобки — а непарная скобка обрывает ссылку.
+  // encodeURIComponent не трогает скобки, а непарная скобка обрывает ссылку.
   if (/%[89a-f][0-9a-f]/i.test(rawOld)) return encodeURIComponent(name).replace(/[()]/g, pct)
   // CommonMark допускает Unicode как есть; экранировать нужно пробел, скобки и %.
   return name.replace(/[% ()<>]/g, pct)
@@ -55,7 +55,7 @@ function encodeSegment(name: string, rawOld: string, angle: boolean): string {
 
 /**
  * Пройти сегменты ссылки от базовой папки; если какой-то сегмент сам приводит
- * к переименованному элементу — вернуть его индекс.
+ * к переименованному элементу: вернуть его индекс.
  */
 function renamedSegment(base: string[], segs: string[], from: string): number {
   const cur = [...base]
@@ -73,7 +73,7 @@ function renamedSegment(base: string[], segs: string[], from: string): number {
   return -1
 }
 
-/** Путь от корня по сегментам ссылки из папки `base`; `null` — выходит за корень. */
+/** Путь от корня по сегментам ссылки из папки `base`; `null`: выходит за корень. */
 function resolveSegs(base: string[], segs: string[]): string | null {
   const cur = [...base]
   for (const seg of segs) {
@@ -96,7 +96,7 @@ const sameDir = (a: string, b: string) => dirOf(a).join("/") === dirOf(b).join("
 
 /**
  * Ссылка-путь (`[..](X)`, `![..](X)`, `[id]: X`) документа, который был `docPath`, а стал
- * `newDocPath` (переехал вместе с папкой, скопирован — или тот же).
+ * `newDocPath` (переехал вместе с папкой, скопирован или тот же).
  */
 function rewritePathLink(raw: string, docPath: string, r: Rename, newDocPath: string): string | null {
   const angle = raw.startsWith("<") && raw.endsWith(">")
@@ -110,7 +110,7 @@ function rewritePathLink(raw: string, docPath: string, r: Rename, newDocPath: st
   const base = absolute ? [] : dirOf(docPath)
   const docMoved = !absolute && !sameDir(docPath, newDocPath)
   // Переименование на месте не меняет глубину путей (и у документов внутри переименованной
-  // папки тоже): меняется только сегмент с именем, остальное — как написано.
+  // папки тоже): меняется только сегмент с именем, остальное как написано.
   if (sameDir(r.from, r.to) && newDocPath === mappedPath(docPath, r)) {
     const i = renamedSegment(base, rawSegs.map(safeDecode), r.from)
     if (i < 0) return null
@@ -125,7 +125,7 @@ function rewritePathLink(raw: string, docPath: string, r: Rename, newDocPath: st
   if (moved === resolved && !docMoved) return null
   let rel = absolute ? `/${moved}` : relativePath(newDocPath, moved)
   if (!absolute && target.startsWith("./") && !rel.startsWith("../")) rel = `./${rel}`
-  // Путь по смыслу тот же (документ переехал вместе с целью) — не трогать.
+  // Путь по смыслу тот же (документ переехал вместе с целью): не трогать.
   if (rel === decoded.join("/")) return null
   const out = rel
     .split("/")
@@ -134,7 +134,7 @@ function rewritePathLink(raw: string, docPath: string, r: Rename, newDocPath: st
   return angle ? `<${out}>` : out
 }
 
-/** Индекс файлов по имени без расширения — для `[[имя]]` без пути. */
+/** Индекс файлов по имени без расширения, для `[[имя]]` без пути. */
 export type NameIndex = Map<string, string[]>
 
 export function buildNameIndex(files: string[]): NameIndex {
@@ -146,7 +146,7 @@ export function buildNameIndex(files: string[]): NameIndex {
   return index
 }
 
-/** Куда ведёт `[[имя]]` (как в Obsidian): единственный файл с таким именем, иначе — в той же папке, иначе — самый короткий путь. */
+/** Куда ведёт `[[имя]]` (как в Obsidian): единственный файл с таким именем, иначе в той же папке, иначе самый короткий путь. */
 function resolveWikiName(name: string, docPath: string, index: NameIndex): string | null {
   const candidates = index.get(name.toLowerCase()) ?? []
   if (candidates.length <= 1) return candidates[0] ?? null
@@ -161,7 +161,7 @@ function rewriteWikiTarget(target: string, docPath: string, r: Rename, index: Na
   const hasExt = MD_EXT.test(target)
   const segs = target.split("/")
   if (segs.length === 1 && r.kind === "file") {
-    // [[имя]] — по имени файла в любой папке.
+    // [[имя]]: по имени файла в любой папке.
     const name = target.replace(MD_EXT, "")
     if (resolveWikiName(name, docPath, index) !== r.from) return null
     const newName = lastOf(r.to)
@@ -174,11 +174,11 @@ function rewriteWikiTarget(target: string, docPath: string, r: Rename, index: Na
   const fromDoc = resolveSegs(dirOf(docPath), withExt(target).split("/"))
   const hit = [fromRoot, fromDoc].find((p) => p !== null && mappedPath(p, r) !== p)
   if (hit === undefined || hit === null) return null
-  // Новое место — путём от корня, как пишет Obsidian; без расширения, если его не было.
+  // Новое место: путём от корня, как пишет Obsidian; без расширения, если его не было.
   const moved = mappedPath(hit, r)
   const out = !hasExt && r.kind === "file" && moved === r.to ? moved.replace(MD_EXT, "") : moved
   if (hit === fromRoot) return out
-  // Путь был от папки документа — и остаётся таким, если цель всё ещё внутри неё.
+  // Путь был от папки документа и остаётся таким, если цель всё ещё внутри неё.
   const dir = dirOf(docPath).join("/")
   return dir && out.startsWith(`${dir}/`) ? out.slice(dir.length + 1) : out
 }
@@ -188,7 +188,7 @@ const LINKISH = new Set(["Link", "Image", "LinkReference"])
 
 /**
  * Правки текста `text` документа `docPath` (путь документа ДО переименования).
- * Пустой список — ссылок на переименованный элемент нет.
+ * Пустой список: ссылок на переименованный элемент нет.
  */
 export function linkEdits(text: string, docPath: string, r: Rename, index: NameIndex, newDocPath = mappedPath(docPath, r)): Edit[] {
   const edits: Edit[] = []
@@ -206,7 +206,7 @@ export function linkEdits(text: string, docPath: string, r: Rename, index: NameI
       }
     },
   })
-  // Wiki-ссылки парсер markdown не знает — ищем их в тексте вне кода.
+  // Wiki-ссылки парсер markdown не знает, ищем их в тексте вне кода.
   const inCode = (pos: number) => code.some(([a, b]) => pos >= a && pos < b)
   for (const m of text.matchAll(/!?\[\[([^\]\n]+?)\]\]/g)) {
     const start = m.index + m[0].indexOf("[[") + 2

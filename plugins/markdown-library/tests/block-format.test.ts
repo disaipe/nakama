@@ -45,7 +45,7 @@ test("toggleBlock: заголовок ставится и снимается, к
   const s = state(on.doc, on.from)
   assert.equal(activeBlock(s), "h2")
   assert.equal(apply(s, toggleBlock(s, "h2")).doc, doc)
-  // Другой уровень — замена метки, а не вторая метка.
+  // Другой уровень: замена метки, а не вторая метка.
   assert.equal(apply(s, toggleBlock(s, "h1")).doc, "# слово\n")
 })
 
@@ -60,7 +60,7 @@ test("toggleBlock: списки по строкам выделения, пуст
   assert.equal(apply(t, toggleBlock(t, "bullet")).doc, "- a\n\n- b\nc\nхвост")
 })
 
-test("toggleBlock: смешанные строки — сначала включить у всех, повтор снимает", () => {
+test("toggleBlock: смешанные строки: сначала включить у всех, повтор снимает", () => {
   const doc = "- a\nb"
   const s = between(doc, "-", "b")
   assert.equal(activeBlock(s), null)
@@ -74,7 +74,7 @@ test("toggleBlock: смешанные строки — сначала включ
   assert.equal(apply(s3, toggleBlock(s3, "bullet")).doc, "- сделано")
 })
 
-test("toggleBlock: цитата добавляет и снимает `> ` у всех строк, пустые — `>`", () => {
+test("toggleBlock: цитата добавляет и снимает `> ` у всех строк, пустые получают `>`", () => {
   const doc = "a\n\nb"
   const s = state(doc, 0, doc.length)
   const on = apply(s, toggleBlock(s, "quote")).doc
@@ -104,12 +104,12 @@ test("wrapCodeBlock: ограждения вокруг строк, выделе�
   const r = apply(s, wrapCodeBlock(s))
   assert.equal(r.doc, "до\n```\nx = 1\ny = 2\n```\nпосле")
   assert.equal(r.doc.slice(r.from, r.to), "x = 1\ny = 2")
-  // Пустая строка — пустой блок, курсор внутри.
+  // Пустая строка: пустой блок, курсор внутри.
   const e = state("a\n\nb", 2)
   const re = apply(e, wrapCodeBlock(e))
   assert.equal(re.doc, "a\n```\n\n```\nb")
   assert.equal(re.from, 6)
-  // CRLF документа — CRLF у ограждений.
+  // CRLF документа даёт CRLF у ограждений.
   const c = state("q\r\n", 0, 1, true)
   assert.equal(apply(c, wrapCodeBlock(c)).doc, "```\r\nq\r\n```\r\n")
 })

@@ -12,7 +12,7 @@ import {
 export interface NavSecondaryItem {
   title: string
   icon: React.ReactNode
-  /** Действие по клику; без него пункт — ссылка `url`. */
+  /** Действие по клику; без него пункт является ссылкой `url`. */
   onSelect?: () => void
   url?: string
   isActive?: boolean

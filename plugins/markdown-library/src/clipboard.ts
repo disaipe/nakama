@@ -1,4 +1,4 @@
-/** Системный буфер обмена: Clipboard API, а где его нет (или запрещён) — через выделение и `execCommand`. */
+/** Системный буфер обмена: Clipboard API, а где его нет (или запрещён), через выделение и `execCommand`. */
 
 export async function writeClipboard(text: string): Promise<void> {
   try {
@@ -26,7 +26,7 @@ export async function readClipboard(): Promise<{ text: string; html: string | nu
       if (text !== null || html !== null) return { text: text ?? "", html }
     }
   } catch {
-    // Нет `read()` — только текст.
+    // Нет `read()`: только текст.
   }
   return { text: await navigator.clipboard.readText(), html: null }
 }

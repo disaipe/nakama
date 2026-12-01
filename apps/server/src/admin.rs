@@ -1,11 +1,11 @@
 //! Страница управления сервером (`/`): вход по паролю администратора, приглашения,
-//! устройства (переименовать, отключить) и сводка хранилищ — без путей и содержимого.
+//! устройства (переименовать, отключить) и сводка хранилищ без путей и содержимого.
 //!
 //! Пароль задаёт тот, кто первым откроет страницу (`POST /admin/api/setup`, пока пароля нет);
-//! сбросить — `nakama-server reset-admin`. Сессия — cookie `HttpOnly; Secure; SameSite=Strict`,
+//! сбросить: `nakama-server reset-admin`. Сессия: cookie `HttpOnly; Secure; SameSite=Strict`,
 //! на сервере хранится только SHA-256 её токена. Изменяющие запросы дополнительно требуют
 //! заголовок `X-Nakama-Admin: 1`: чужой сайт не может его выставить, CORS сервер не разрешает.
-//! Страница — статические файлы `admin/`, встроенные в бинарник.
+//! Страница: статические файлы `admin/`, встроенные в бинарник.
 
 use std::sync::Arc;
 
@@ -128,7 +128,7 @@ fn denied() -> ApiError {
     )
 }
 
-/// Argon2 занимает процессор десятки миллисекунд — не в потоке обработчиков.
+/// Argon2 занимает процессор десятки миллисекунд: не в потоке обработчиков.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> AdminResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(internal)
 }
@@ -148,10 +148,10 @@ fn cookie(value: &str, max_age_s: i64) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{SESSION_COOKIE}={value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={max_age_s}"
     ))
-    .expect("cookie — ASCII")
+    .expect("cookie только из ASCII")
 }
 
-/// Новая сессия: токен в cookie, на сервере — его хэш.
+/// Новая сессия: токен в cookie, на сервере хранится его хэш.
 fn start_session(state: &AppState) -> AdminResult<Response> {
     let token = URL_SAFE_NO_PAD.encode(random_bytes::<32>());
     let now = now_ms();
@@ -164,7 +164,7 @@ fn start_session(state: &AppState) -> AdminResult<Response> {
     Ok(res)
 }
 
-/// Вошедший администратор. Для изменяющих запросов — ещё и заголовок `X-Nakama-Admin: 1`.
+/// Вошедший администратор. Для изменяющих запросов нужен ещё и заголовок `X-Nakama-Admin: 1`.
 pub struct Admin;
 
 impl FromRequestParts<Arc<AppState>> for Admin {
@@ -260,7 +260,7 @@ async fn setup(
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             ErrorCode::Invalid,
-            format!("пароль — не короче {MIN_PASSWORD} символов"),
+            format!("пароль должен быть не короче {MIN_PASSWORD} символов"),
         ));
     }
     if state.db.admin_password()?.is_some() {

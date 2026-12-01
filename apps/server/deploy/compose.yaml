@@ -1,5 +1,5 @@
-# nakama-server — сервер синхронизации библиотек nakama (docs/sync-server.md).
-# Образ собирается из Containerfile рядом (бинарник nakama-server — из bin/ репозитория), снаружи — только через Traefik.
+# nakama-server: сервер синхронизации библиотек nakama (docs/sync-server.md).
+# Образ собирается из Containerfile рядом (бинарник nakama-server берётся из bin/ репозитория), снаружи только через Traefik.
 services:
   nakama-sync:
     image: localhost/nakama-server:latest

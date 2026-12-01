@@ -20,11 +20,11 @@ pub struct Remote {
     url: String,
     /// Отдельный адрес для push, если задан.
     push_url: Option<String>,
-    /// В адресе были учётные данные — они скрыты.
+    /// В адресе были учётные данные: они скрыты.
     secret: bool,
 }
 
-/// `https://user:token@host/x` → (`https://***@host/x`, true). У ssh имя пользователя — не секрет.
+/// `https://user:token@host/x` → (`https://***@host/x`, true). У ssh имя пользователя не секрет.
 pub(super) fn mask_url(url: &str) -> (String, bool) {
     let Some((scheme, rest)) = url.split_once("://") else {
         return (url.to_string(), false);

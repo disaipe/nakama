@@ -1,6 +1,6 @@
 /**
- * Подсказки ссылок при наборе: `[[` — файлы библиотеки, `](` — путь от документа,
- * `#` после них — заголовки цели.
+ * Подсказки ссылок при наборе: `[[`: файлы библиотеки, `](`: путь от документа,
+ * `#` после них: заголовки цели.
  */
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete"
 
@@ -15,7 +15,7 @@ export interface LinkSources {
   docPath: () => string
   /** Все файлы корня (пути от корня). */
   files: () => Promise<string[]>
-  /** Заголовки файла (`null` — этого документа). */
+  /** Заголовки файла (`null`: этого документа). */
   headings: (path: string | null) => Promise<string[]>
   /** Включены ли wiki-ссылки (настройка). */
   wiki: () => boolean
@@ -31,7 +31,7 @@ export const glyphOf = (path: string) => {
 }
 
 /**
- * Как записать цель `[[…]]`: имя без `.md`, если оно в корне единственное, иначе — путь
+ * Как записать цель `[[…]]`: имя без `.md`, если оно в корне единственное, иначе путь
  * от корня (как Obsidian).
  */
 export function wikiTargets(files: string[]): { path: string; target: string }[] {
@@ -44,7 +44,7 @@ export function wikiTargets(files: string[]): { path: string; target: string }[]
   })
 }
 
-/** Заметки — первыми, потом остальные; внутри — по пути. */
+/** Заметки первыми, потом остальные; внутри по пути. */
 const byKind = (a: string, b: string) => Number(fileKind(b) === "note") - Number(fileKind(a) === "note") || a.localeCompare(b)
 
 export function wikiSource(src: LinkSources) {
@@ -106,7 +106,7 @@ export function pathSource(src: LinkSources) {
     const m = /(!?)\[[^\]\n]*\]\(([^()\s#]*)$/.exec(word.text)!
     const image = m[1] === "!"
     const files = (await src.files()).filter((f) => f !== doc)
-    // В картинке — сначала картинки.
+    // В картинке сначала картинки.
     const rank = (p: string) => (image ? Number(fileKind(p) === "image") : Number(fileKind(p) === "note"))
     files.sort((a, b) => rank(b) - rank(a) || a.localeCompare(b))
     return {

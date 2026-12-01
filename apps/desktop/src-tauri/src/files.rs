@@ -1,8 +1,8 @@
-//! Доступ плагинов к файлам — только внутри каталогов, которые пользователь сам
+//! Доступ плагинов к файлам только внутри каталогов, которые пользователь сам
 //! выбрал в системном диалоге («корни»).
 //!
 //! Корни хранятся по плагинам в `<app_data_dir>/file-roots.json`. Любой путь от
-//! плагина — относительный путь внутри корня: абсолютные пути и `..` отклоняются,
+//! плагина: относительный путь внутри корня, абсолютные пути и `..` отклоняются,
 //! а после разрешения символических ссылок путь обязан остаться внутри корня.
 //!
 //! Плагины не изолированы (см. `plugins.rs`), поэтому это защита от ошибок
@@ -11,10 +11,10 @@
 //! Запись атомарная: временный файл рядом с целевым, `fsync`, `rename`. Права
 //! исходного файла сохраняются. `write_text` только перезаписывает существующие
 //! файлы; новые создаются отдельно (`create_file`, `create_dir`) и никогда не
-//! затирают существующие. Переименование — в пределах той же папки, без перезаписи.
-//! Удаление — только в системную корзину.
+//! затирают существующие. Переименование в пределах той же папки, без перезаписи.
+//! Удаление только в системную корзину.
 //!
-//! Версия файла (`version`) — время изменения и размер. Запись с `expected_version`
+//! Версия файла (`version`): время изменения и размер. Запись с `expected_version`
 //! не выполнится, если файл успели изменить снаружи (ошибка `conflict`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -171,7 +171,7 @@ impl FilesState {
     }
 }
 
-/// Папка внутри корня: `""` — сам корень.
+/// Папка внутри корня: `""` означает сам корень.
 fn resolve_dir(root: &Path, rel: &str) -> Result<PathBuf> {
     let dir = if rel.is_empty() {
         root.to_path_buf()
@@ -215,7 +215,7 @@ fn rel_of(root: &Path, path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// `rel` — относительный путь из обычных компонентов; итог (с учётом symlink) — внутри `root`.
+/// `rel`: относительный путь из обычных компонентов; итог (с учётом symlink) внутри `root`.
 fn resolve_inside(root: &Path, rel: &str) -> Result<PathBuf> {
     let rel_path = Path::new(rel);
     if rel.is_empty()
@@ -270,7 +270,7 @@ pub fn files_roots(state: State<FilesState>, plugin: String) -> Vec<RootInfo> {
 }
 
 /// Системный диалог выбора папки; выбранная папка становится корнем плагина.
-/// `None` — пользователь закрыл диалог.
+/// `None`: пользователь закрыл диалог.
 #[tauri::command]
 pub async fn files_add_root(
     app: AppHandle,
@@ -281,7 +281,7 @@ pub async fn files_add_root(
     if let Some(title) = title {
         dialog = dialog.set_title(title);
     }
-    // Команда async — выполняется не в главном потоке, блокирующий диалог здесь допустим.
+    // Команда async: выполняется не в главном потоке, блокирующий диалог здесь допустим.
     let Some(picked) = dialog.blocking_pick_folder() else {
         return Ok(None);
     };
@@ -347,7 +347,7 @@ pub enum NodeKind {
 
 /// Дерево каталога. Скрытые файлы и папки (`.git`, `.obsidian`, ...), `node_modules`
 /// и символические ссылки пропускаются. С `extensions` остаются только файлы с этими
-/// расширениями; папки без таких файлов — только если `keep_empty_dirs`.
+/// расширениями; папки без таких файлов только если `keep_empty_dirs`.
 fn build_tree(root: &Path, extensions: &[String], keep_empty_dirs: bool) -> Result<Vec<Node>> {
     let exts: Vec<String> = extensions.iter().map(|e| e.to_lowercase()).collect();
     let mut count = 0;
@@ -529,7 +529,7 @@ pub struct WriteResult {
     version: String,
 }
 
-/// Перезаписывает существующий файл. С `expected_version` — только если файл
+/// Перезаписывает существующий файл. С `expected_version` только если файл
 /// с тех пор не менялся на диске.
 #[tauri::command]
 pub fn files_write_text(
@@ -633,7 +633,7 @@ fn create_entry(root: &Path, dir: &str, name: &str, content: Option<&str>) -> Re
     }
 }
 
-/// Новый файл в папке `dir` (`""` — корень). Существующий не перезаписывается.
+/// Новый файл в папке `dir` (`""`: корень). Существующий не перезаписывается.
 #[tauri::command]
 pub fn files_create_file(
     state: State<FilesState>,
@@ -647,8 +647,8 @@ pub fn files_create_file(
     create_entry(&root, &dir, &name, Some(content.as_deref().unwrap_or("")))
 }
 
-/// Аргументы `files_create_binary` — в заголовке `x-nakama-args` (JSON, %-кодирование:
-/// заголовки только ASCII), байты — телом запроса без JSON.
+/// Аргументы `files_create_binary` в заголовке `x-nakama-args` (JSON, %-кодирование:
+/// заголовки только ASCII), байты телом запроса без JSON.
 #[derive(Deserialize)]
 struct BinaryArgs {
     plugin: String,
@@ -657,7 +657,7 @@ struct BinaryArgs {
     name: String,
 }
 
-/// `%D0%9F` → байты UTF-8; `None` — испорченная последовательность.
+/// `%D0%9F` → байты UTF-8; `None`: испорченная последовательность.
 fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -742,7 +742,7 @@ pub struct ImportedFile {
     name: String,
 }
 
-/// Записать новый файл `name` в папку `parent` корня; занятое имя — `имя 1.ext`.
+/// Записать новый файл `name` в папку `parent` корня; занятое имя: `имя 1.ext`.
 fn import_bytes(root: &Path, parent: &Path, name: &str, bytes: &[u8]) -> Result<ImportedFile> {
     for n in 0..1000 {
         let candidate = parent.join(numbered(name, n));
@@ -771,7 +771,7 @@ fn import_bytes(root: &Path, parent: &Path, name: &str, bytes: &[u8]) -> Result<
     ))
 }
 
-/// Скопировать файлы в папку `parent` корня; занятое имя — `имя 1.ext`. Папки пропускаются.
+/// Скопировать файлы в папку `parent` корня; занятое имя: `имя 1.ext`. Папки пропускаются.
 fn import_files(root: &Path, parent: &Path, sources: &[PathBuf]) -> Result<Vec<ImportedFile>> {
     let mut out = Vec::new();
     for source in sources {
@@ -826,10 +826,10 @@ fn import_files(root: &Path, parent: &Path, sources: &[PathBuf]) -> Result<Vec<I
     Ok(out)
 }
 
-/// Файлы, скопированные в файловом менеджере (список путей в системном буфере), — копиями
+/// Файлы, скопированные в файловом менеджере (список путей в системном буфере): копиями
 /// в папку `dir` корня. Буфер читает приложение само: плагин не может подсунуть чужой путь.
-/// Файлов нет, а есть картинка и задано `image_name` — она записывается PNG под этим именем
-/// (занятое — `имя 1.png`). Нет ни того, ни другого (текст) — пустой список.
+/// Файлов нет, а есть картинка и задано `image_name`: она записывается PNG под этим именем
+/// (занятое: `имя 1.png`). Нет ни того, ни другого (текст): пустой список.
 #[tauri::command]
 pub async fn files_paste_files(
     app: AppHandle,
@@ -891,7 +891,7 @@ fn rename_entry(root: &Path, path: &str, new_name: &str) -> Result<PathResult> {
             path: rel_of(root, &target),
         });
     }
-    // Смена только регистра на регистронезависимой ФС — тот же файл, это не «уже есть».
+    // Смена только регистра на регистронезависимой ФС: тот же файл, это не «уже есть».
     let same_file = fs::symlink_metadata(&target).is_ok()
         && target.canonicalize().ok().as_deref() == Some(source.as_path());
     if fs::symlink_metadata(&target).is_ok() && !same_file {
@@ -934,7 +934,7 @@ fn entry_and_dest(
     };
     let source = parent.join(rel.file_name().unwrap_or_default());
     let dest = resolve_dir(dest_root, dest_dir)?;
-    // Папку в саму себя или внутрь себя — нельзя.
+    // Папку в саму себя или внутрь себя нельзя.
     if dest == source || dest.starts_with(&source) {
         return Err(FileError::new(
             ErrorCode::InvalidName,
@@ -1017,7 +1017,7 @@ fn copy_entry(root: &Path, path: &str, dest_root: &Path, dest_dir: &str) -> Resu
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    // Занятое имя (в том числе копия в ту же папку) — «имя 1.ext», «имя 2.ext», …
+    // Занятое имя (в том числе копия в ту же папку): «имя 1.ext», «имя 2.ext», …
     for n in 0..1000 {
         let target = dest.join(numbered(&name, n));
         if fs::symlink_metadata(&target).is_ok() {
@@ -1034,7 +1034,7 @@ fn copy_entry(root: &Path, path: &str, dest_root: &Path, dest_dir: &str) -> Resu
                     && fs::symlink_metadata(&target).is_ok()
                     && n < 999 =>
             {
-                // Имя заняли между проверкой и записью: начатую копию папки не трогаем — следующее имя.
+                // Имя заняли между проверкой и записью: начатую копию папки не трогаем, берём следующее имя.
                 continue;
             }
             Err(e) => {
@@ -1052,7 +1052,7 @@ fn copy_entry(root: &Path, path: &str, dest_root: &Path, dest_dir: &str) -> Resu
 }
 
 /// Переместить файл или папку в папку `dest_dir` корня `dest_root` (может быть другой папкой
-/// библиотеки). Имя сохраняется; занятое — `exists`. Папку внутрь себя — `invalid_name`.
+/// библиотеки). Имя сохраняется; занятое: `exists`. Папку внутрь себя: `invalid_name`.
 #[tauri::command]
 pub async fn files_move(
     app: AppHandle,
@@ -1074,7 +1074,7 @@ pub async fn files_move(
         .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// Скопировать файл или папку в папку `dest_dir` корня `dest_root`; занятое имя — `имя 1.ext`.
+/// Скопировать файл или папку в папку `dest_dir` корня `dest_root`; занятое имя: `имя 1.ext`.
 #[tauri::command]
 pub async fn files_copy(
     app: AppHandle,
@@ -1096,7 +1096,7 @@ pub async fn files_copy(
         .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// Файл или папку — в системную корзину (можно восстановить). Сам корень удалить нельзя.
+/// Файл или папку в системную корзину (можно восстановить). Сам корень удалить нельзя.
 #[tauri::command]
 pub async fn files_trash(app: AppHandle, plugin: String, root: String, path: String) -> Result<()> {
     let target = {
@@ -1112,7 +1112,7 @@ pub async fn files_trash(app: AppHandle, plugin: String, root: String, path: Str
     .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// Показать в файловом менеджере: файл — выделенным в его папке; `""` — сам корень.
+/// Показать в файловом менеджере: файл выделенным в его папке; `""`: сам корень.
 #[tauri::command]
 pub fn files_reveal(app: AppHandle, plugin: String, root: String, path: String) -> Result<()> {
     use tauri_plugin_opener::OpenerExt;
@@ -1129,7 +1129,7 @@ pub fn files_reveal(app: AppHandle, plugin: String, root: String, path: String) 
 }
 
 /// Файл, который нельзя отдавать «программе по умолчанию»: исполняемый (бит `x`) или ярлык
-/// `.desktop` — открытие запустило бы его, а не показало. Папки тоже не открываются.
+/// `.desktop`: открытие запустило бы его, а не показало. Папки тоже не открываются.
 pub(crate) fn launchable(path: &Path) -> std::io::Result<bool> {
     let meta = std::fs::metadata(path)?;
     if !meta.is_file() {
@@ -1150,7 +1150,7 @@ pub(crate) fn launchable(path: &Path) -> std::io::Result<bool> {
     .any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
-/// Открыть файл программой по умолчанию. Исполняемые файлы и папки — `denied`.
+/// Открыть файл программой по умолчанию. Исполняемые файлы и папки: `denied`.
 #[tauri::command]
 pub async fn files_open_external(
     app: AppHandle,
@@ -1264,7 +1264,7 @@ fn sync_watches<R: Runtime>(app: &AppHandle<R>) {
         w.watched.remove(&path);
     }
     for path in wanted.difference(&w.watched).cloned().collect::<Vec<_>>() {
-        // Папки может не быть (диск отключён) — попробуем снова при следующей синхронизации.
+        // Папки может не быть (диск отключён): попробуем снова при следующей синхронизации.
         match w.debouncer.watch(&path, RecursiveMode::Recursive) {
             Ok(()) => {
                 w.watched.insert(path);
@@ -1371,13 +1371,13 @@ mod tests {
         fs::write(root.join("a/sub/y.png"), "y").unwrap();
         fs::write(root.join("b/x.md"), "other").unwrap();
 
-        // Файл: занятое имя — exists, файл на месте.
+        // Файл: занятое имя, exists, файл на месте.
         assert_eq!(
             move_entry(&root, "a/x.md", &root, "b").unwrap_err().code,
             ErrorCode::Exists
         );
         assert!(root.join("a/x.md").exists());
-        // Копия рядом с собой и в занятую папку — с номером.
+        // Копия рядом с собой и в занятую папку: с номером.
         assert_eq!(
             copy_entry(&root, "a/x.md", &root, "a").unwrap().path,
             "a/x 1.md"
@@ -1392,7 +1392,7 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("b/a/sub/y.png")).unwrap(), "y");
         assert_eq!(move_entry(&root, "a/sub", &root, "").unwrap().path, "sub");
         assert!(root.join("sub/y.png").exists() && !root.join("a/sub").exists());
-        // Внутрь себя — нельзя; в корень другой папки библиотеки — можно.
+        // Внутрь себя нельзя; в корень другой папки библиотеки можно.
         assert_eq!(
             move_entry(&root, "b", &root, "b/a").unwrap_err().code,
             ErrorCode::InvalidName
@@ -1582,7 +1582,7 @@ mod tests {
         let err = write_checked(&file, "three", Some(&v2)).unwrap_err();
         assert_eq!(err.code, ErrorCode::Conflict);
         assert_eq!(fs::read_to_string(&file).unwrap(), "external");
-        // Без ожидаемой версии — перезапись.
+        // Без ожидаемой версии: перезапись.
         write_checked(&file, "forced", None).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "forced");
         // Временных файлов не осталось.

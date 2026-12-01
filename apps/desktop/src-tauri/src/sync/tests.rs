@@ -175,11 +175,11 @@ fn basic_flow(encrypted: bool) {
     assert!(b.read(".obsidian/w.json").is_none());
     assert!(b.read("черновики/x.md").is_none());
 
-    // Повторная синхронизация без изменений — ничего не делает.
+    // Повторная синхронизация без изменений ничего не делает.
     assert_eq!(b.sync(), Default::default());
     assert_eq!(a.sync(), Default::default());
 
-    // B правит, переименовывает и удаляет; A получает всё, переименование — без скачивания.
+    // B правит, переименовывает и удаляет; A получает всё, переименование без скачивания.
     b.write("a.md", "правка B".as_bytes());
     fs::create_dir_all(b.root.join("Новая")).unwrap();
     fs::rename(
@@ -224,7 +224,7 @@ fn encrypted_server_sees_no_paths_or_text() {
     let vault = a.vault();
     let page = srv.state.db.changes(&vault, 0, 10).unwrap();
     let e = &page.entries[0];
-    assert!(sync_proto::is_content_hash(&e.key), "ключ — HMAC, не путь");
+    assert!(sync_proto::is_content_hash(&e.key), "ключ: HMAC, не путь");
     let blob = fs::read(srv.state.blobs.path(&vault, e.blob.as_ref().unwrap())).unwrap();
     assert!(!String::from_utf8_lossy(&blob).contains("тайна"));
 
@@ -277,7 +277,7 @@ fn conflict_keeps_local_file_and_resolves() {
     // Пока конфликт не решён, B не отправляет файл.
     assert_eq!(b.sync().uploaded, 0);
 
-    // B сливает вручную и оставляет своё — уходит поверх версии A.
+    // B сливает вручную и оставляет своё, оно уходит поверх версии A.
     b.write("a.md", b"A\nB\n");
     b.m.resolve(&b.binding, "a.md", Choice::Local).unwrap();
     assert_eq!(b.sync().uploaded, 1);
@@ -325,7 +325,7 @@ fn edit_wins_over_delete() {
     a.sync();
     b.sync();
 
-    // A удаляет, B правит — у обоих остаётся правка.
+    // A удаляет, B правит, у обоих остаётся правка.
     fs::remove_file(a.root.join("a.md")).unwrap();
     b.write("a.md", b"edit");
     a.sync();
@@ -334,7 +334,7 @@ fn edit_wins_over_delete() {
     assert_eq!(a.read("a.md").unwrap(), b"edit");
     assert_eq!(b.read("a.md").unwrap(), b"edit");
 
-    // Наоборот: B правит первым, A удаляет поверх старой версии — файл возвращается.
+    // Наоборот: B правит первым, A удаляет поверх старой версии: файл возвращается.
     b.write("a.md", b"edit2");
     b.sync();
     fs::remove_file(a.root.join("a.md")).unwrap();
@@ -389,7 +389,7 @@ fn refuses_to_wipe_server_when_folder_is_empty() {
     b.sync();
     assert_eq!(b.files().len(), 25, "на сервере ничего не удалено");
 
-    // Пропала сама папка — тоже отказ.
+    // Пропала сама папка: тоже отказ.
     fs::remove_dir_all(&b.root).unwrap();
     assert_eq!(
         b.m.sync_now(&b.binding).unwrap_err().code,

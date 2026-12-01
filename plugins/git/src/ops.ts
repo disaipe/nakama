@@ -1,6 +1,6 @@
 /**
  * Изменяющие операции плагина: подготовка, отмена изменений, коммит, fetch/pull/push/sync.
- * Состояние — по рабочим каталогам: идущая операция (прогресс, отмена) и плашка с ошибкой.
+ * Состояние по рабочим каталогам: идущая операция (прогресс, отмена) и плашка с ошибкой.
  */
 import { GitError, type GitPullMode, type PluginContext } from "@nakama/plugin-api"
 
@@ -32,7 +32,7 @@ export interface Problem {
   op: OpKind
   /** Код `GitError` (`rejected`, `auth`, …) или `failed`. */
   code: string
-  /** Вывод git — в раскрывающемся блоке. */
+  /** Вывод git в раскрывающемся блоке. */
   detail: string
   actions: ProblemAction[]
 }
@@ -60,16 +60,16 @@ export function actionsFor(code: string, ctx: { remotes: string[]; branch: strin
 export type RemoteTarget =
   /** По отслеживаемой ветке (`git push` / `git pull` без аргументов). */
   | { kind: "upstream" }
-  /** В ветку с тем же именем на этом удалённом; `setUpstream` — сделать её отслеживаемой. */
+  /** В ветку с тем же именем на этом удалённом; `setUpstream`: сделать её отслеживаемой. */
   | { kind: "remote"; remote: string; setUpstream: boolean }
-  /** Удалённых несколько, а отслеживаемой ветки нет — спросить. */
+  /** Удалённых несколько, а отслеживаемой ветки нет: спросить. */
   | { kind: "choose"; remotes: string[] }
   /** Удалённых нет. */
   | { kind: "none" }
 
 /**
  * Выбор удалённого репозитория для push/pull/sync (чистая логика).
- * `explicit` — пользователь выбрал удалённый сам (стрелка у кнопки).
+ * `explicit`: пользователь выбрал удалённый сам (стрелка у кнопки).
  */
 export function pickTarget(upstream: string | null, remotes: readonly string[], explicit?: string): RemoteTarget {
   const own = upstream ? upstream.slice(0, upstream.indexOf("/")) : null
@@ -87,11 +87,11 @@ export interface Choosing {
   remotes: string[]
   /** Удалённый отслеживаемой ветки (отмечается в списке). */
   current: string | null
-  /** Только у push: отмеченные параметры — с ними уйдёт push в любой выбранный удалённый. */
+  /** Только у push: отмеченные параметры: с ними уйдёт push в любой выбранный удалённый. */
   flags: PushFlags
 }
 
-/** Push с параметрами — флажки под списком удалённых у стрелки ▾ кнопки Push (сочетаются). */
+/** Push с параметрами: флажки под списком удалённых у стрелки ▾ кнопки Push (сочетаются). */
 export const PUSH_VARIANTS = ["forceWithLease", "noVerify", "followTags"] as const
 export type PushVariant = (typeof PUSH_VARIANTS)[number]
 export type PushFlags = Partial<Record<PushVariant, boolean>>
@@ -101,7 +101,7 @@ export const PUSH_FLAG: Record<PushVariant, string> = {
   followTags: "--follow-tags",
 }
 
-/** Переключить флажок; в результате — только включённые, в порядке `PUSH_VARIANTS`. */
+/** Переключить флажок; в результате только включённые, в порядке `PUSH_VARIANTS`. */
 export function togglePushFlag(flags: PushFlags, variant: PushVariant): PushFlags {
   const next: PushFlags = {}
   for (const v of PUSH_VARIANTS) if (v === variant ? !flags[v] : flags[v]) next[v] = true
@@ -125,7 +125,7 @@ export class Ops extends Observable {
   draftRevision = 0
   /** Список «куда / откуда» у кнопки Push, Pull или Sync. */
   choosing: Choosing | null = null
-  /** Открыть настройки репозитория (удалённых нет — предложить добавить). */
+  /** Открыть настройки репозитория (удалённых нет: предложить добавить). */
   openSettings: (path: string) => void = () => {}
 
   private ctx: PluginContext
@@ -174,7 +174,7 @@ export class Ops extends Observable {
     }
   }
 
-  /** Отменить изменения после подтверждения; `untracked` — сколько из них новые (уйдут в корзину). */
+  /** Отменить изменения после подтверждения; `untracked`: сколько из них новые (уйдут в корзину). */
   async discard(path: string, files: string[], untracked: number) {
     const one = files.length === 1
     const ok = await this.ctx.ui.confirm({
@@ -201,7 +201,7 @@ export class Ops extends Observable {
     this.notify()
   }
 
-  /** Последнее сообщение — для amend. */
+  /** Последнее сообщение для amend. */
   async lastMessage(path: string): Promise<string> {
     const oid = this.repos.list.flatMap((r) => r.trees).find((t) => t.wt.path === path)?.info?.head.oid
     if (!oid) return ""
@@ -212,7 +212,7 @@ export class Ops extends Observable {
     }
   }
 
-  /** Коммит подготовленного; `true` — получилось (черновик очищен). */
+  /** Коммит подготовленного; `true`: получилось (черновик очищен). */
   async commit(path: string, message: string, amend: boolean): Promise<boolean> {
     if (this.running.has(path)) return false
     const abort = new AbortController()
@@ -258,7 +258,7 @@ export class Ops extends Observable {
     } finally {
       this.running.delete(path)
       this.notify()
-      // Ветки и счётчики ↑↓ — сразу, не дожидаясь наблюдателя.
+      // Ветки и счётчики ↑↓ сразу, не дожидаясь наблюдателя.
       void this.repos.refreshAll()
     }
   }
@@ -306,7 +306,7 @@ export class Ops extends Observable {
     return pickTarget(upstream, remotes, explicit)
   }
 
-  /** Показать выбор удалённого у кнопки (`explicit` — стрелка ▾: выбор всегда). */
+  /** Показать выбор удалённого у кнопки (`explicit`: стрелка ▾: выбор всегда). */
   async choose(path: string, op: Choosing["op"], flags: PushFlags = {}) {
     const remotes = await this.ctx.git.remotes(path).catch(() => [])
     if (remotes.length === 0) return this.noRemotes(path)
@@ -348,7 +348,7 @@ export class Ops extends Observable {
     })
   }
 
-  /** Цель известна — вернуть её; нет удалённых или их надо выбрать — показать и вернуть `null`. */
+  /** Цель известна: вернуть её; нет удалённых или их надо выбрать: показать и вернуть `null`. */
   private async resolve(path: string, op: Choosing["op"], explicit?: string, flags?: PushFlags) {
     const target = await this.target(path, explicit)
     if (target.kind === "none") {
@@ -405,7 +405,7 @@ export class Ops extends Observable {
 
   /**
    * Sync: fetch → pull (если есть что получать) → push (если есть что отправлять).
-   * Без отслеживаемой ветки — как Push: в выбранный удалённый, и ветка начинает его отслеживать.
+   * Без отслеживаемой ветки, как Push: в выбранный удалённый, и ветка начинает его отслеживать.
    */
   async sync(path: string, remote?: string) {
     const target = await this.resolve(path, "sync", remote)

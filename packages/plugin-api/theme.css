@@ -1,4 +1,4 @@
-/* СГЕНЕРИРОВАНО apps/desktop/scripts/plugin-theme.ts из apps/desktop/src/index.css — не редактировать вручную. */
+/* СГЕНЕРИРОВАНО apps/desktop/scripts/plugin-theme.ts из apps/desktop/src/index.css, не редактировать вручную. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -81,5 +81,5 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Компоненты plugin-api (FindBar и др.) рисуются внутри плагина — их классы попадают в CSS плагина. */
+/* Компоненты plugin-api (FindBar и др.) рисуются внутри плагина, их классы попадают в CSS плагина. */
 @source "./src";

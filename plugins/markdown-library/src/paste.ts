@@ -2,7 +2,7 @@
  * Вставка как в Obsidian: если в буфере есть HTML с разметкой (таблица, списки, ссылки,
  * жирный текст), он превращается в markdown. Простой текст и HTML без разметки
  * (редакторы кода копируют `<div><span style>`) вставляются как есть.
- * Ctrl+Shift+V — всегда простой текст.
+ * Ctrl+Shift+V: всегда простой текст.
  */
 import { gfm } from "@joplin/turndown-plugin-gfm"
 import TurndownService from "turndown"
@@ -41,7 +41,7 @@ function turndown() {
       return prefix + body + (node.nextSibling && !/\n$/.test(body) ? "\n" : "")
     },
   })
-  // Google Docs оборачивает весь фрагмент в <b style="font-weight:normal"> — это не жирный.
+  // Google Docs оборачивает весь фрагмент в <b style="font-weight:normal">, это не жирный.
   service.addRule("not-bold", {
     filter: (node) => node.nodeName === "B" && /font-weight:\s*normal/i.test(node.getAttribute("style") ?? ""),
     replacement: (content) => content,

@@ -3,11 +3,11 @@
  * и не закрываются случайно (Ctrl+W, «Закрыть другие/все» их пропускают). Набор сохраняется
  * между запусками; вкладки выключенного плагина скрыты, но не забыты.
  *
- * Открытая страница (`currentPage`) — страница активной вкладки; вкладок нет — страница
+ * Открытая страница (`currentPage`): страница активной вкладки; вкладок нет: страница
  * пространства по умолчанию (или главная).
  *
- * У закреплённых — общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
- * `space` — закреплённые видны только в своём пространстве, `all` — во всех; переход на
+ * У закреплённых общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
+ * `space`: закреплённые видны только в своём пространстве, `all`: во всех; переход на
  * вкладку другого пространства открывает его.
  */
 import type { TabOpenMode } from "@nakama/plugin-api"
@@ -31,7 +31,7 @@ export interface Tab {
   id: string
   /** Полный ключ страницы: `<pluginId>.<pageId>`, `PLUGINS_PAGE`, `pluginInfoPage(id)`. */
   page: string
-  /** Ресурс плагина (путь файла); `null` — страница без ресурсов, одна вкладка на страницу. */
+  /** Ресурс плагина (путь файла); `null`: страница без ресурсов, одна вкладка на страницу. */
   resource: string | null
   title?: string
   tooltip?: string
@@ -52,13 +52,13 @@ const isTabs = (v: unknown): v is Record<string, SpaceTabs> =>
 
 /** Вкладки всех пространств (сохраняются). */
 export const tabState = persistedStore<Record<string, SpaceTabs>>("nakama.tabs", {}, isTabs)
-/** Общий порядок закреплённых вкладок всех пространств (id); вкладки не из списка — в конце. */
+/** Общий порядок закреплённых вкладок всех пространств (id); вкладки не из списка идут в конце. */
 export const pinOrder = persistedStore<string[]>("nakama.pinned-order", [], (v): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string"),
 )
 /**
  * Ярлыки пространств на полосе вкладок (ключи, в порядке закрепления): щелчок открывает пространство.
- * Ярлык пространства выключенного плагина не виден, но помнится — вернётся вместе с плагином.
+ * Ярлык пространства выключенного плагина не виден, но помнится: вернётся вместе с плагином.
  */
 export const pinnedSpaces = persistedStore<string[]>("nakama.pinned-spaces", [], (v): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string"),
@@ -69,9 +69,9 @@ export function setSpacePinned(key: string, pinned: boolean) {
   pinnedSpaces.set(pinned ? [...list, key] : list)
 }
 
-/** Закрытые вкладки пространств — для Ctrl+Shift+T (только в этом запуске). */
+/** Закрытые вкладки пространств для Ctrl+Shift+T (только в этом запуске). */
 const closedTabs = new Map<string, Closed[]>()
-/** Меняется при любом изменении вкладок — для `ctx.tabs.subscribe`. */
+/** Меняется при любом изменении вкладок: для `ctx.tabs.subscribe`. */
 export const tabsRevision = new Store(0)
 
 /** Занятые вкладки (`<page>\0<resource>`): индикатор работы, не сохраняется между запусками. */
@@ -91,7 +91,7 @@ export function setTabBusy(page: string, resource: string, busy: boolean) {
 export const isTabBusy = (busy: ReadonlySet<string>, tab: { page: string; resource: string | null }) =>
   tab.resource !== null && busy.has(busyKey(tab.page, tab.resource))
 
-/** Плагин выключен — его вкладки больше не «заняты». */
+/** Плагин выключен: его вкладки больше не «заняты». */
 export function clearBusy(pagePrefix: string) {
   const cur = tabBusy.get()
   const next = new Set([...cur].filter((k) => !k.startsWith(pagePrefix)))
@@ -101,15 +101,15 @@ export function clearBusy(pagePrefix: string) {
 let seq = 0
 const newId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 
-/** Страница существует сейчас: ядра — всегда, плагина — пока он включён. */
+/** Страница существует сейчас: ядра всегда, плагина, пока он включён. */
 export const pageExists = (page: string) => page === PLUGINS_PAGE || pluginInfoId(page) !== null || pages.get().some((p) => p.key === page)
 
-/** Пространство страницы; у страниц ядра своего нет — они открываются в текущем. */
+/** Пространство страницы; у страниц ядра своего нет: они открываются в текущем. */
 const spaceOfPage = (page: string) => pages.get().find((p) => p.key === page)?.space ?? null
 
 const setOf = (space: string): SpaceTabs => tabState.get()[space] ?? { tabs: [], active: null }
 
-/** Пространство есть сейчас: «Главная» — всегда, плагина — пока он включён. */
+/** Пространство есть сейчас: «Главная» всегда, плагина, пока он включён. */
 const spaceExists = (space: string) => space === HOME_SPACE || spaces.get().some((s) => s.key === space)
 
 interface Pinned {
@@ -122,7 +122,7 @@ function allPinned(): Pinned[] {
   const rank = new Map(pinOrder.get().map((id, i) => [id, i]))
   const list = Object.entries(tabState.get()).flatMap(([space, set]) => set.tabs.filter((t) => t.pinned).map((tab) => ({ tab, space })))
   const at = (p: Pinned) => rank.get(p.tab.id) ?? Infinity
-  // Вкладки не из списка (до появления общего порядка) — в конце, в прежнем порядке.
+  // Вкладки не из списка (до появления общего порядка) идут в конце, в прежнем порядке.
   return list
     .map((p, i) => ({ p, i }))
     .sort((a, b) => at(a.p) - at(b.p) || a.i - b.i)
@@ -151,10 +151,10 @@ export function activeTab(space = activeSpace()): Tab | null {
   return visibleTabs(space).find((t) => t.id === set.active) ?? null
 }
 
-/** Закреплённые — в начале массива: порядок внутри групп сохраняется. */
+/** Закреплённые стоят в начале массива: порядок внутри групп сохраняется. */
 const ordered = (tabs: Tab[]) => [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)]
 
-/** Порядок недавних активаций (как в VS Code): после закрытия активной — предыдущая из них. */
+/** Порядок недавних активаций (как в VS Code): после закрытия активной выбирается предыдущая из них. */
 const recent = new Map<string, string[]>()
 
 function update(space: string, fn: (set: SpaceTabs) => SpaceTabs) {
@@ -167,7 +167,7 @@ function update(space: string, fn: (set: SpaceTabs) => SpaceTabs) {
   sync()
 }
 
-/** Открытая страница — по активной вкладке открытого пространства. */
+/** Открытая страница определяется по активной вкладке открытого пространства. */
 export function sync() {
   const space = activeSpace()
   const tab = activeTab(space)
@@ -202,7 +202,7 @@ export interface OpenSpec {
 /** Открыть вкладку (или перейти на открытую). Пространство страницы становится открытым. */
 export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
   const resource = spec.resource ?? null
-  // Закреплённая вкладка видна во всех пространствах — переходим на неё, а не открываем вторую.
+  // Закреплённая вкладка видна во всех пространствах: переходим на неё, а не открываем вторую.
   const pinned =
     pinnedTabsScope.get() === "all"
       ? allPinned().find((p) => p.tab.page === spec.page && p.tab.resource === resource && spaceExists(p.space))?.space
@@ -265,7 +265,7 @@ export function keepTab(match: (t: Tab) => boolean) {
 export function setPinned(id: string, pinned: boolean) {
   const space = tabSpace(id)
   if (!space) return
-  // Закреплённая — в конец общего порядка закреплённых, откреплённая — в начало обычных своего пространства.
+  // Закреплённая идёт в конец общего порядка закреплённых, откреплённая в начало обычных своего пространства.
   const order = allPinned()
     .map((p) => p.tab.id)
     .filter((x) => x !== id)
@@ -280,7 +280,7 @@ export function setPinned(id: string, pinned: boolean) {
   })
 }
 
-/** После закрытия активной — недавно активная из оставшихся, иначе соседняя справа или слева. */
+/** После закрытия активной выбирается недавно активная из оставшихся, иначе соседняя справа или слева. */
 function closeIds(space: string, ids: Set<string>) {
   if (ids.size === 0) return
   update(space, (set) => {
@@ -303,7 +303,7 @@ function closeIds(space: string, ids: Set<string>) {
   })
 }
 
-/** Закрыть вкладки; закреплённые — нет (их сначала открепляют). */
+/** Закрыть вкладки; закреплённые не закрываются (их сначала открепляют). */
 export function closeTabs(which: "one" | "others" | "right" | "all", id: string | null) {
   const space = activeSpace()
   const tabs = visibleTabs(space)
@@ -313,11 +313,11 @@ export function closeTabs(which: "one" | "others" | "right" | "all", id: string 
   closeIds(space, new Set(pick.filter((t) => !t.pinned).map((t) => t.id)))
 }
 
-/** Ctrl+Shift+T — вернуть последнюю закрытую вкладку на прежнее место. */
+/** Ctrl+Shift+T: вернуть последнюю закрытую вкладку на прежнее место. */
 export function reopenClosed() {
   const space = activeSpace()
   const closed = closedTabs.get(space) ?? []
-  // Вкладку выключенного плагина вернуть нельзя — берём последнюю доступную.
+  // Вкладку выключенного плагина вернуть нельзя: берём последнюю доступную.
   let k = closed.length - 1
   while (k >= 0 && !pageExists(closed[k].page)) k--
   if (k < 0) return
@@ -333,7 +333,7 @@ export function reopenClosed() {
   })
 }
 
-/** Ctrl+Tab / Ctrl+Shift+Tab — по кругу. */
+/** Ctrl+Tab / Ctrl+Shift+Tab: по кругу. */
 export function cycle(step: 1 | -1) {
   const tabs = visibleTabs()
   if (tabs.length === 0) return
@@ -341,7 +341,7 @@ export function cycle(step: 1 | -1) {
   activate(tabs[(i + step + tabs.length) % tabs.length].id)
 }
 
-/** Перетаскивание: вкладку `id` — на место `to` среди видимых (внутри своей группы). */
+/** Перетаскивание: вкладку `id` на место `to` среди видимых (внутри своей группы). */
 export function moveTab(id: string, to: number) {
   const space = activeSpace()
   const strip = visibleTabs(space)

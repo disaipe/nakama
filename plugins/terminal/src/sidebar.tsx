@@ -37,7 +37,7 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
     terms.startRename(key)
   }
 
-  /** Поле имени вместо строки: Enter — сохранить, Esc — отмена, пустое — автоматическое имя. */
+  /** Поле имени вместо строки: Enter: сохранить, Esc: отмена, пустое: автоматическое имя. */
   function RenameInput({ itemKey, value: initial, placeholder, icon }: { itemKey: string; value: string; placeholder: string; icon: ReactNode }) {
     const t = useT(ctx)
     const [value, setValue] = useState(initial)
@@ -129,7 +129,7 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
                         type="button"
                         className={row}
                         data-term-background={b.name}
-                        title={busyTip(key) ?? (b.title ? `${b.title} — ${b.command} — ${b.path}` : `${b.command} — ${b.path}`)}
+                        title={busyTip(key) ?? (b.title ? `${b.title} · ${b.command} · ${b.path}` : `${b.command} · ${b.path}`)}
                         onClick={() => void terms.openBackground(b.name)}
                         onDoubleClick={() => terms.startRename(key)}
                         onKeyDown={(e) => onF2(e, key)}
@@ -197,7 +197,7 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
   }
 }
 
-/** Секция «Профили»: клик — новый терминал этим профилем. */
+/** Секция «Профили»: клик: новый терминал этим профилем. */
 export function createProfilesSection(ctx: PluginContext, terms: Terminals, edit: (id: string | null) => void) {
   return function Profiles() {
     const t = useT(ctx)

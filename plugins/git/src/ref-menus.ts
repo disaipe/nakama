@@ -1,4 +1,4 @@
-/** Меню веток, удалённых веток, тегов и коммитов — общие для левой панели и истории. */
+/** Меню веток, удалённых веток, тегов и коммитов, общие для левой панели и истории. */
 import type { GitCommit, GitRef, MenuItem, PluginContext } from "@nakama/plugin-api"
 import {
   ArrowRightLeftIcon,
@@ -79,7 +79,7 @@ export function createRefMenus(ctx: PluginContext, repos: Repos, branches: Branc
       },
       { label: t("menu.newBranchFrom", { name }), icon: GitBranchPlusIcon, onSelect: () => ref && branches.openForm("branch", path, ref.oid, name) },
     ]
-    // Ветку, выбранную в каком-то рабочем каталоге, второй раз git не выберет — тогда «Открыть worktree» выше.
+    // Ветку, выбранную в каком-то рабочем каталоге, второй раз git не выберет, тогда «Открыть worktree» выше.
     if (!elsewhere)
       items.push({ label: t("menu.newWorktree"), icon: FolderGit2Icon, onSelect: () => void worktrees.openAdd(path, { kind: "branch", name }) })
     items.push(...integrate(path, name, name, current))
@@ -118,7 +118,7 @@ export function createRefMenus(ctx: PluginContext, repos: Repos, branches: Branc
       {
         label: t("menu.newWorktree"),
         icon: FolderGit2Icon,
-        // Локальная ветка уже есть — worktree для неё (или переход к уже открытому).
+        // Локальная ветка уже есть: worktree для неё (или переход к уже открытому).
         onSelect: () => void worktrees.openAdd(path, hasLocal ? { kind: "branch", name: local } : { kind: "remote", short }),
       },
       { label: t("menu.newBranchFrom", { name: short }), icon: GitBranchPlusIcon, onSelect: () => ref && branches.openForm("branch", path, ref.oid, short) },
@@ -149,7 +149,7 @@ export function createRefMenus(ctx: PluginContext, repos: Repos, branches: Branc
     ]
   }
 
-  /** Пункты для коммита истории (перед копированием); `local` — неотправленные коммиты текущей ветки, от HEAD. */
+  /** Пункты для коммита истории (перед копированием); `local`: неотправленные коммиты текущей ветки, от HEAD. */
   function commitItems(path: string, commit: GitCommit, local: readonly string[]): MenuItem[] {
     const oid = commit.oid
     return [
@@ -191,7 +191,7 @@ export function createRefMenus(ctx: PluginContext, repos: Repos, branches: Branc
     return items
   }
 
-  /** Cherry-pick, revert, reset — для коммита истории. */
+  /** Cherry-pick, revert, reset: для коммита истории. */
   function historyItems(path: string, oid: string): MenuItem[] {
     const busy = seq.operationOf(path) !== null
     const head = repos.repoOf(path)?.trees.find((tr) => tr.wt.path === path)?.info?.head.oid
@@ -203,7 +203,7 @@ export function createRefMenus(ctx: PluginContext, repos: Repos, branches: Branc
       {
         label: t("menu.reset", { branch }),
         icon: RotateCcwIcon,
-        // На HEAD soft и mixed ничего не меняют; hard — сбросить незакоммиченные изменения.
+        // На HEAD soft и mixed ничего не меняют; hard: сбросить незакоммиченные изменения.
         items: [
           { label: t("menu.resetSoft"), disabled: busy || isHead, onSelect: () => void seq.reset(path, oid, "soft") },
           { label: t("menu.resetMixed"), disabled: busy || isHead, onSelect: () => void seq.reset(path, oid, "mixed") },

@@ -7,7 +7,7 @@ import type { Item } from "../src/model.ts"
 const u = (id: string, text: string, extra: Partial<Extract<Item, { kind: "user" }>> = {}): Item => ({ kind: "user", id, text, ...extra })
 const a = (id: string, text = "ok"): Item => ({ kind: "assistant", id, text, streaming: false })
 
-// Снимок как у настоящего Hermes: у инструментов тоже есть row_id, у пересказа сжатия — маркер.
+// Снимок как у настоящего Hermes: у инструментов тоже есть row_id, у пересказа сжатия маркер.
 const rows = [
   { role: "user", content: "first", row_id: 10 },
   { role: "assistant", content: "a1", row_id: 11 },
@@ -38,11 +38,11 @@ test("userOrdinal и соседние вопросы не считают жду�
 test("findUserRow: по номеру из истории, иначе по порядку с проверкой текста", () => {
   assert.equal(findUserRow(rows, [u("r10", "first"), a("r11")], 0)?.row_id, 10)
   assert.equal(findUserRow(rows, [u("r99", "first")], 0), null)
-  // Только что отправленное: номера нет, ход — последний.
+  // Только что отправленное: номера нет, ход последний.
   assert.equal(findUserRow(rows, [u("r10", "first"), a("r13"), u("l1", "second"), a("l2")], 2)?.row_id, 14)
-  // Текст не совпал — история изменилась, не трогать чужой ход.
+  // Текст не совпал: история изменилась, не трогать чужой ход.
   assert.equal(findUserRow(rows, [u("l1", "other")], 0), null)
-  // Навык: в окне — вызов, в снимке — развёрнутый текст.
+  // Навык: в окне вызов, в снимке развёрнутый текст.
   const skill = [{ role: "user", content: '[IMPORTANT: The user has invoked the "plan" skill, …]', row_id: 20 }]
   assert.equal(findUserRow(skill, [u("l1", "/plan")], 0)?.row_id, 20)
 })
@@ -52,7 +52,7 @@ test("branchThrough: свой номер, конец хода или весь р
   assert.equal(branchThrough(rows, [u("r10", "first"), a("r77")], 1), undefined)
   // Только что пришедший ответ первого хода: до строки перед вторым вопросом (с инструментами).
   assert.equal(branchThrough(rows, [u("r10", "first"), a("l1"), u("l2", "second"), a("l3")], 1), 13)
-  // После ответа вопросов нет — весь разговор.
+  // После ответа вопросов нет: весь разговор.
   assert.equal(branchThrough(rows, [u("l2", "second"), a("l3")], 1), null)
 })
 

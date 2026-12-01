@@ -31,7 +31,7 @@ export function SidebarLeft({
     {
       title: t("plugins.manage"),
       icon: <BlocksIcon />,
-      // Описание плагина открывается из менеджера — пункт остаётся подсвеченным.
+      // Описание плагина открывается из менеджера: пункт остаётся подсвеченным.
       isActive: page === PLUGINS_PAGE || pluginInfoId(page) !== null,
       onSelect: () => navigate(PLUGINS_PAGE),
       testId: "open-plugin-manager",
@@ -46,7 +46,7 @@ export function SidebarLeft({
   ]
 
   return (
-    // Панель под верхней полосой (переключатель пространств — в ней, ячейкой шириной с панель).
+    // Панель под верхней полосой (переключатель пространств в ней, ячейкой шириной с панель).
     <Sidebar className="top-(--app-header) h-auto border-r-0" data-app-sidebar="left" {...props}>
       {/* Прокручиваются только секции и пункты; «Плагины» и «Настройки» всегда внизу. */}
       <SidebarContent>
@@ -56,7 +56,7 @@ export function SidebarLeft({
       <SidebarFooter className="p-0">
         <NavSecondary items={navSecondary} data-testid="nav-secondary" />
       </SidebarFooter>
-      {/* Вместо SidebarRail («клик по краю — свернуть»): край тянут; свернуть — кнопкой в шапке или Ctrl+B. */}
+      {/* Вместо SidebarRail («клик по краю: свернуть»): край тянут; свернуть кнопкой в шапке или Ctrl+B. */}
       {!collapsed && (
         <ResizeHandle
           edge="right"

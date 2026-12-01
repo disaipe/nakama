@@ -37,7 +37,7 @@ test("wikiLabel", () => {
   assert.equal(wikiLabel(parseWiki("План|мой план")), "мой план")
 })
 
-test("resolveWiki: по имени — в папке документа, иначе ближе к корню; регистр не важен", () => {
+test("resolveWiki: по имени: в папке документа, иначе ближе к корню; регистр не важен", () => {
   const doc = "Личное/Машина.md"
   assert.equal(resolveWiki("photo_1_.jpg", doc, FILES), "Личное/_attachments/photo_1_.jpg")
   assert.equal(resolveWiki("photo_1_.jpg", "Проекты/x.md", FILES), "Проекты/_attachments/photo_1_.jpg")
@@ -52,14 +52,14 @@ test("resolveWiki: заметки без .md; имя с точкой", () => {
   assert.equal(resolveWiki("v1.2", "x.md", FILES), "notes/v1.2.md")
 })
 
-test("resolveWiki: с путём — от корня, от документа, по концу пути", () => {
+test("resolveWiki: с путём: от корня, от документа, по концу пути", () => {
   assert.equal(resolveWiki("notes/План", "Личное/Машина.md", FILES), "notes/План.md")
   assert.equal(resolveWiki("_attachments/photo_1_.jpg", "Личное/Машина.md", FILES), "Личное/_attachments/photo_1_.jpg")
   assert.equal(resolveWiki("deep/shared.png", "x.md", FILES), "a/deep/shared.png")
   assert.equal(resolveWiki("/План", "notes/y.md", FILES), "План.md")
 })
 
-test("imageRefs: md и wiki, код пропускается, не-картинки — нет", () => {
+test("imageRefs: md и wiki, код пропускается, не-картинки нет", () => {
   const text = [
     "# Заголовок",
     "![[photo_1_.jpg]] и ![[shared.png|200]]",
@@ -82,7 +82,7 @@ test("imageRefs: md и wiki, код пропускается, не-картин�
       ["wiki", "x.png", "подпись", null],
     ],
   )
-  // Позиция — конец своей строки (до \r\n).
+  // Позиция: конец своей строки (до \r\n).
   const line2 = text.split("\r\n").slice(0, 2).join("\r\n").length
   assert.equal(refs[0].lineEnd, line2)
   assert.equal(refs[1].lineEnd, line2)
@@ -98,7 +98,7 @@ const run = (md: string) => {
 }
 const flat = (n: Node): Node[] => [n, ...(n.children ?? []).flatMap(flat)]
 
-test("remarkWiki: настоящий разбор markdown — картинки и ссылки", () => {
+test("remarkWiki: настоящий разбор markdown: картинки и ссылки", () => {
   const nodes = flat(run("Фото ![[photo_1_.jpg|300]] и [[План|план]], [[нет]].\n\n`[[код]]` [ссылка [[x]]](u)"))
   const img = nodes.find((n) => n.type === "image")!
   assert.equal(img.data?.hProperties?.["data-ml-path"], "Личное/_attachments/photo_1_.jpg")

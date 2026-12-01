@@ -43,7 +43,7 @@ function attachText(s: EditSession) {
   return box
 }
 
-test("load: текст с диска, сравнение — индекс; у конфликта — HEAD; у нового — пусто", async () => {
+test("load: текст с диска, сравнение: индекс; у конфликта: HEAD; у нового: пусто", async () => {
   const { git } = fakeGit({ "a.txt": "work\n", "c.txt": "<<<\n", "n.txt": "new\n" }, { "a.txt": "idx\n", "c.txt": null }, { "c.txt": "ours\n" })
   const a = new EditSession(git, { path: "/r", file: "a.txt", base: "index" }, describe)
   await a.load()
@@ -82,7 +82,7 @@ test("правка и сохранение с проверкой версии; �
   await s.dispose()
 })
 
-test("изменение снаружи: без своих правок — подхватить, со своими — конфликт", async () => {
+test("изменение снаружи: без своих правок: подхватить, со своими: конфликт", async () => {
   const { git, disk, external } = fakeGit({ "a.txt": "one\n" }, { "a.txt": "one\n" })
   const s = new EditSession(git, { path: "/r", file: "a.txt", base: "index" }, describe)
   await s.load()
@@ -98,7 +98,7 @@ test("изменение снаружи: без своих правок — по
   external("a.txt", "theirs\n")
   await s.onDiskChange()
   assert.equal(s.problem?.kind, "conflict")
-  // Пока конфликт — не пишем.
+  // Пока конфликт, не пишем.
   await s.flush()
   assert.equal(disk.get("a.txt"), "theirs\n")
   await s.keepMine()
@@ -106,7 +106,7 @@ test("изменение снаружи: без своих правок — по
   assert.equal(s.problem, null)
 })
 
-test("запись поверх изменённого снаружи — конфликт, «взять с диска» возвращает его текст", async () => {
+test("запись поверх изменённого снаружи: конфликт, «взять с диска» возвращает его текст", async () => {
   const { git, disk, external } = fakeGit({ "a.txt": "one\n" })
   const s = new EditSession(git, { path: "/r", file: "a.txt", base: "none" }, describe)
   await s.load()
@@ -122,7 +122,7 @@ test("запись поверх изменённого снаружи — кон
   assert.equal(s.diskText, "theirs\n")
 })
 
-test("индекс изменился — новая версия для сравнения", async () => {
+test("индекс изменился: новая версия для сравнения", async () => {
   const index: Record<string, string | null> = { "a.txt": "one\n" }
   const { git } = fakeGit({ "a.txt": "two\n" }, index)
   const s = new EditSession(git, { path: "/r", file: "a.txt", base: "index" }, describe)

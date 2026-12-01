@@ -38,17 +38,17 @@ test("работа: сравнение и длительность", () => {
   assert.equal(formatUptime(null), "")
 })
 
-test("WorkMemory: давно завершённое не показывается, закончившееся на глазах — до «Скрыть»", () => {
+test("WorkMemory: давно завершённое не показывается, закончившееся на глазах до «Скрыть»", () => {
   const proc = (id: string, state: "running" | "done" | "failed") => ({ id, command: id, state, status: state, exitCode: null, uptime: null, output: "" })
   const w = (...processes: ReturnType<typeof proc>[]): SessionWork => ({ subagents: [], processes })
   const m = new WorkMemory()
-  // Открыли сессию: три старых процесса завершены — блока нет.
+  // Открыли сессию: три старых процесса завершены: блока нет.
   assert.deepEqual(m.visible("s1", w(proc("a", "done"), proc("b", "done"), proc("c", "failed"))).processes, [])
-  // Новый процесс работает — виден; закончился — остаётся видимым (готово).
+  // Новый процесс работает: виден; закончился: остаётся видимым (готово).
   assert.deepEqual(m.visible("s1", w(proc("d", "running"), proc("a", "done"))).processes.map((p) => p.id), ["d"])
   const done = w(proc("d", "done"), proc("a", "done"))
   assert.deepEqual(m.visible("s1", done).processes.map((p) => p.id), ["d"])
-  // Тот же id в другой сессии — своя память.
+  // Тот же id в другой сессии: своя память.
   assert.deepEqual(m.visible("s2", done).processes, [])
   m.hideFinished("s1", done)
   assert.deepEqual(m.visible("s1", done).processes, [])

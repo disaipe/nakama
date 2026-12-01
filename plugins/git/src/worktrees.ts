@@ -1,6 +1,6 @@
 /**
  * Worktree: создать (для ветки, удалённой ветки или коммита), перенести, удалить,
- * заблокировать, убрать записи отсутствующих. Форма — в `worktree-dialog.tsx`.
+ * заблокировать, убрать записи отсутствующих. Форма в `worktree-dialog.tsx`.
  */
 import { GitError, type GitWorktreeTarget, type PluginContext } from "@nakama/plugin-api"
 
@@ -20,7 +20,7 @@ export function dirName(branch: string): string {
   return name.slice(0, 100)
 }
 
-/** Свободное имя: `x`, `x-2`, `x-3`… — среди уже занятых путей базы. */
+/** Свободное имя: `x`, `x-2`, `x-3`… среди уже занятых путей базы. */
 export function freeName(name: string, base: string, taken: readonly string[]): string {
   const used = new Set(taken)
   if (!used.has(`${base}/${name}`)) return name
@@ -43,11 +43,11 @@ export interface WorktreeForm {
   mode: "add" | "move"
   /** Основной рабочий каталог репозитория. */
   repo: string
-  /** add — откуда; move — нет. */
+  /** add: откуда; move: нет. */
   source?: WorktreeSource
-  /** move — переносимый worktree. */
+  /** move: переносимый worktree. */
   path?: string
-  /** Выбранная база; `null` — каталог по умолчанию. */
+  /** Выбранная база; `null`: каталог по умолчанию. */
   base: string | null
   /** Каталог по умолчанию (для подписи). */
   defaultBase: string
@@ -98,7 +98,7 @@ export class Worktrees extends Observable {
     return this.repos.list.find((r) => r.repo.path === repo)?.trees.map((t) => t.wt.path) ?? []
   }
 
-  /** Форма «Новый worktree». Ветка уже выбрана в каком-то рабочем каталоге — открыть его. */
+  /** Форма «Новый worktree». Ветка уже выбрана в каком-то рабочем каталоге: открыть его. */
   async openAdd(path: string, source: WorktreeSource) {
     const state = this.repos.repoOf(path)
     if (!state) return
@@ -133,7 +133,7 @@ export class Worktrees extends Observable {
     this.notify()
   }
 
-  /** Форма «Перенести»: база — текущий каталог worktree, имя — его имя. */
+  /** Форма «Перенести»: база: текущий каталог worktree, имя: его имя. */
   async openMove(path: string) {
     const state = this.repos.repoOf(path)
     if (!state) return
@@ -217,7 +217,7 @@ export class Worktrees extends Observable {
     }
   }
 
-  /** Удалить worktree: с изменениями — красное подтверждение со списком файлов. */
+  /** Удалить worktree: с изменениями: красное подтверждение со списком файлов. */
   async remove(path: string) {
     const state = this.repos.repoOf(path)
     const tree = state?.trees.find((t) => t.wt.path === path)

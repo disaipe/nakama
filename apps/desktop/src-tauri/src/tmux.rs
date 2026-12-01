@@ -2,11 +2,11 @@
 //! запуске вкладка подключается к нему снова.
 //!
 //! Свой сервер tmux на сокете `<app_data_dir>/tmux.sock` (`-S`) со своим конфигом
-//! `tmux.conf` (там же): без статус-строки и префикса — tmux незаметен, клавиши
+//! `tmux.conf` (там же): без статус-строки и префикса: tmux незаметен, клавиши
 //! получает программа. Настройки пользователя (`~/.tmux.conf`) не участвуют, его
 //! собственные сеансы tmux не видны и не трогаются.
 //!
-//! Имена сеансов — `<плагин>_<id>`: плагин видит и закрывает только свои.
+//! Имена сеансов: `<плагин>_<id>`: плагин видит и закрывает только свои.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ set -g default-terminal tmux-256color
 set -as terminal-features ',xterm-256color:RGB:clipboard:title:extkeys'
 set -g set-clipboard on
 set -g set-titles on
-# Заголовок вкладки: что задала программа, а пока это имя компьютера (по умолчанию) — команда.
+# Заголовок вкладки: что задала программа, а пока это имя компьютера (по умолчанию), команда.
 set -g set-titles-string '#{?#{||:#{==:#{pane_title},#{host}},#{==:#{pane_title},#{host_short}}},#{pane_current_command},#{pane_title}}'
 set -g focus-events on
 set -g aggressive-resize on
@@ -39,7 +39,7 @@ const FALLBACK_MENU: &str =
     "if-shell -F -t = \"#{mouse_any_flag}\" { select-pane -t = ; send-keys -M }";
 
 /// Конфиг: общая часть и правая кнопка. В сеансе с `@nakama_app_menu` меню рисует приложение
-/// (клик получает только программа, которая сама ждёт мышь), иначе — привязка tmux как была.
+/// (клик получает только программа, которая сама ждёт мышь), иначе привязка tmux как была.
 fn conf(default_menu: &str) -> String {
     format!(
         "{CONF}bind-key -T root MouseDown3Pane if-shell -F \"#{{@nakama_app_menu}}\" \
@@ -177,7 +177,7 @@ impl Tmux {
             .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
-    /// Записать конфиг; сервер уже работает — перечитать его.
+    /// Записать конфиг; сервер уже работает, перечитать его.
     pub fn prepare(&self) -> std::io::Result<()> {
         let menu = default_menu().unwrap_or_else(|| {
             log::warn!("tmux: default right-click binding not found");
@@ -193,7 +193,7 @@ impl Tmux {
         Ok(())
     }
 
-    /// Сеансы плагина на своём сервере (сервера нет — пусто).
+    /// Сеансы плагина на своём сервере (сервера нет: пусто).
     pub fn list(&self, plugin: &str) -> Vec<TmuxSession> {
         let format = "#{session_name}\t#{session_attached}\t#{session_created}\t#{pane_current_path}\t#{pane_current_command}\t#{@nakama_title}";
         let Some(text) = self.run(&["list-sessions", "-F", format]) else {
@@ -202,7 +202,7 @@ impl Tmux {
         let mut list: Vec<TmuxSession> = text
             .lines()
             .filter_map(|line| {
-                // Имя — последним и целиком: в нём может оказаться что угодно, кроме табуляции.
+                // Имя последним и целиком: в нём может оказаться что угодно, кроме табуляции.
                 let mut f = line.splitn(6, '\t');
                 let name = f.next()?.to_string();
                 Some(TmuxSession {
@@ -226,7 +226,7 @@ impl Tmux {
 
     /// Правый клик в сеансе: меню приложения (`true`) или привязка tmux.
     pub fn set_app_menu(&self, name: &str, on: bool) -> bool {
-        // Цель — панель: `=имя:` — точное имя сеанса, его текущее окно.
+        // Цель: панель; `=имя:` это точное имя сеанса, его текущее окно.
         let target = format!("={name}:");
         self.run(&[
             "set-option",
@@ -238,7 +238,7 @@ impl Tmux {
         .is_some()
     }
 
-    /// Процесс панели каждого сеанса (корень для `activity.rs`); сервера нет — пусто.
+    /// Процесс панели каждого сеанса (корень для `activity.rs`); сервера нет, пусто.
     pub fn pane_pids(&self) -> HashMap<String, u32> {
         if !self.socket.exists() {
             return HashMap::new();
@@ -258,9 +258,9 @@ impl Tmux {
         out
     }
 
-    /// Имя сеанса от пользователя; пустое — снять.
+    /// Имя сеанса от пользователя; пустое: снять.
     pub fn set_title(&self, name: &str, title: &str) -> bool {
-        // `=имя:` — точное имя сеанса (`=имя` без `:` set-option понимает как окно).
+        // `=имя:`: точное имя сеанса (`=имя` без `:` set-option понимает как окно).
         let target = format!("={name}:");
         let title = clean_title(title);
         if title.is_empty() {
@@ -268,20 +268,20 @@ impl Tmux {
                 .run(&["set-option", "-u", "-t", &target, "@nakama_title"])
                 .is_some();
         }
-        // `--`: имя, начинающееся с `-`, — значение, а не флаг.
+        // `--`: имя, начинающееся с `-`, это значение, а не флаг.
         self.run(&["set-option", "-t", &target, "--", "@nakama_title", &title])
             .is_some()
     }
 
     /// Программа активной панели включила мышь (mc, htop, vim с `mouse=a`).
     pub fn mouse_captured(&self, name: &str) -> bool {
-        // Цель — панель: `=имя:` — точное имя сеанса, его текущее окно.
+        // Цель: панель; `=имя:` это точное имя сеанса, его текущее окно.
         let target = format!("={name}:");
         self.run(&["display-message", "-p", "-t", &target, "#{mouse_any_flag}"])
             .is_some_and(|out| out.trim() == "1")
     }
 
-    /// Завершить сеанс (его процессам — SIGHUP).
+    /// Завершить сеанс (его процессам SIGHUP).
     pub fn kill(&self, name: &str) -> bool {
         self.run(&["kill-session", "-t", &format!("={name}")])
             .is_some()
@@ -313,9 +313,9 @@ impl Tmux {
             "-e".into(),
             "TERM_PROGRAM=nakama".into(),
         ]);
-        // Команда несколькими аргументами — tmux запускает её сам, без оболочки (одну
+        // Команда несколькими аргументами: tmux запускает её сам, без оболочки (одну
         // строку он отдал бы `sh -c`, а bash без интерактивности стирает, например, PS1).
-        // Окружение профиля — через `env`: так аргументов всегда больше одного.
+        // Окружение профиля через `env`: так аргументов всегда больше одного.
         out.push("--".into());
         out.push("env".into());
         out.extend(env.iter().map(|(k, v)| format!("{k}={v}")));
@@ -377,7 +377,7 @@ pub(crate) mod tests {
             .expect("new-session");
         assert_eq!(t.list("terminal")[0].title, None);
         assert!(t.set_title("terminal_x", "-n сборка\t#{host} $HOME"));
-        // Форматы и переменные не раскрываются, табуляция — пробел, `-n` — не флаг.
+        // Форматы и переменные не раскрываются, табуляция становится пробелом, `-n` не флаг.
         assert_eq!(
             t.list("terminal")[0].title.as_deref(),
             Some("-n сборка #{host} $HOME")

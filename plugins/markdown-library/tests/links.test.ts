@@ -16,7 +16,7 @@ test("relative markdown links: only the renamed segment changes", () => {
   assert.equal(run("см. [A](notes/a.md?x=1) и ![](../notes/a.md)", "b.md", r), "см. [A](notes/a2.md?x=1) и ![](../notes/a.md)")
   assert.equal(run("[A](../notes/a.md)", "other/c.md", r), "[A](../notes/a2.md)")
   assert.equal(run("[A](/notes/a.md)", "other/c.md", r), "[A](/notes/a2.md)")
-  // a.md рядом с документом в другой папке — это другой файл.
+  // a.md рядом с документом в другой папке, это другой файл.
   assert.equal(run("[A](a.md)", "other/c.md", r), "[A](a.md)")
 })
 
@@ -54,7 +54,7 @@ test("wiki links: by name, with path, alias, heading, embed, extension", () => {
 })
 
 test("wiki links by name follow Obsidian resolution for duplicates", () => {
-  // x.md есть в корне и в dup/: из dup/ — свой, из других мест — самый короткий путь.
+  // x.md есть в корне и в dup/: из dup/ свой, из других мест самый короткий путь.
   const r = file("dup/x.md", "dup/y.md")
   assert.equal(run("[[x]]", "dup/other.md", r), "[[y]]")
   assert.equal(run("[[x]]", "notes/a.md", r), "[[x]]")
@@ -64,7 +64,7 @@ test("wiki links by name follow Obsidian resolution for duplicates", () => {
 test("folder rename: links through the folder, not inside it", () => {
   const r = dir("notes", "заметки")
   assert.equal(run("[A](notes/a.md) ![i](notes/img/p.png) [[notes/a]] [[a]]", "b.md", r), "[A](заметки/a.md) ![i](заметки/img/p.png) [[заметки/a]] [[a]]")
-  // Документ внутри папки: соседние ссылки не меняются, выход наружу и обратно — меняется.
+  // Документ внутри папки: соседние ссылки не меняются, выход наружу и обратно меняется.
   assert.equal(run("[B](b.md) [B](../notes/b.md) [R](../b.md)", "notes/a.md", r), "[B](b.md) [B](../заметки/b.md) [R](../b.md)")
   assert.equal(run("[A](../../notes/a.md)", "notes/a.md", r), "[A](../../notes/a.md)")
 })
@@ -86,7 +86,7 @@ test("перемещение файла: путь строится от доку
     run("![](../Вложения/Pasted%20image%201.png) ![](<../Вложения/Pasted image 1.png>) ![[Pasted image 1.png]]", "Заметки/a.md", r),
     "![](../Личное/Фото/Pasted%20image%201.png) ![](<../Личное/Фото/Pasted image 1.png>) ![[Pasted image 1.png]]",
   )
-  // В ту же папку, что документ, — путь становится коротким.
+  // В ту же папку, что документ, путь становится коротким.
   assert.equal(run("[A](../notes/a.md) [A](/notes/a.md)", "other/c.md", move("notes/a.md", "other/a.md")), "[A](a.md) [A](/other/a.md)")
   // Ссылки на другие файлы не меняются.
   assert.equal(run("[B](../notes/b.md)", "other/c.md", move("notes/a.md", "other/a.md")), "[B](../notes/b.md)")
@@ -103,7 +103,7 @@ test("перемещение документа: его относительны
 test("перемещение папки: ссылки снаружи и внутри", () => {
   const r = move("notes", "archive/notes", "dir")
   assert.equal(run("[A](notes/a.md) [[notes/a]] [[a]]", "b.md", r), "[A](archive/notes/a.md) [[archive/notes/a]] [[a]]")
-  // Документ внутри: соседи переехали вместе с ним — ссылки те же; наружу — длиннее.
+  // Документ внутри: соседи переехали вместе с ним, ссылки те же; наружу длиннее.
   assert.equal(run("[B](b.md) [R](../b.md)", "notes/a.md", r), "[B](b.md) [R](../../b.md)")
 })
 

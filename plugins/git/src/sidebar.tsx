@@ -143,7 +143,7 @@ export function createSidebar(
         const tree = repos.repoOf(path)?.trees.find((tr) => tr.wt.path === path)
         const branch = tree?.info?.head.branch ?? tree?.wt.branch ?? null
         const oid = tree?.info?.head.oid ?? tree?.wt.head ?? null
-        // Другое дерево — история показывает его ветку; повторный клик фильтр не сбрасывает.
+        // Другое дерево: история показывает его ветку; повторный клик фильтр не сбрасывает.
         if (repos.selected !== path) openTree(path, branch, oid)
         else repos.select(path)
       },
@@ -322,8 +322,8 @@ export function createSidebar(
   }
 
   /**
-   * Строка ветки: клик — история ветки, двойной клик — переключиться (с подтверждением), меню, F2, Del.
-   * Звёздочка справа (при наведении; у избранной — всегда) — в избранное и обратно.
+   * Строка ветки: клик: история ветки, двойной клик: переключиться (с подтверждением), меню, F2, Del.
+   * Звёздочка справа (при наведении; у избранной всегда): в избранное и обратно.
    */
   function BranchRow({ repo, path, refItem, current, inWorktree }: { repo: string; path: string; refItem: GitRef; current: boolean; inWorktree: boolean }) {
     const tr = useT(ctx)
@@ -451,7 +451,7 @@ export function createSidebar(
     return files
   }
 
-  /** Diff файла записи stash: «Изменения» рабочего каталога, справа. Без файла — первый. */
+  /** Diff файла записи stash: «Изменения» рабочего каталога, справа. Без файла: первый. */
   async function showStash(path: string, oid: string, file?: GitCommitFile) {
     const f = file ?? (await filesOf(path, oid))[0]
     seq.revealStash(path)
@@ -480,7 +480,7 @@ export function createSidebar(
     const [open, setOpen] = useSetting<string[]>(ctx, "branchGroupsOpen", [])
     const path = repos.workdirOf(state.repo.path)
     const tree = state.trees.find((t) => t.wt.path === path)
-    // Состояние каталога обновилось (stash, checkout, коммит) — список перечитать.
+    // Состояние каталога обновилось (stash, checkout, коммит): список перечитать.
     useEffect(() => {
       void seq.loadStashes(path)
     }, [path, tree?.info, tree?.status])
@@ -514,7 +514,7 @@ export function createSidebar(
     )
   }
 
-  /** Запись stash: щелчок — раскрыть её файлы и показать diff первого; файл — его diff. */
+  /** Запись stash: щелчок: раскрыть её файлы и показать diff первого; файл: его diff. */
   function StashEntry({ path, entry }: { path: string; entry: GitStash }) {
     useObservable(diff)
     const [open, setOpen] = useState(false)

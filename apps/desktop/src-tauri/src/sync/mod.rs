@@ -1,13 +1,13 @@
 //! Синхронизация корней плагинов с сервером `nakama-server` (`docs/plans/sync.md`).
 //!
-//! - `Manager` — без Tauri (его же гоняют тесты): подключения к серверам, привязки
+//! - `Manager`: без Tauri (его же гоняют тесты): подключения к серверам, привязки
 //!   корней, фоновый поток на каждую привязку и поток событий сервера на каждое
 //!   подключение;
-//! - `commands` — команды Tauri поверх `Manager`; корень принимается, только если
+//! - `commands`: команды Tauri поверх `Manager`; корень принимается, только если
 //!   пользователь выбрал его для этого плагина (`files.rs`).
 //!
 //! Поток привязки синхронизирует: при запуске, после изменений на диске (пауза
-//! 1,5 с), по событию сервера, по запросу и раз в 5 минут. Нет сети — повтор через
+//! 1,5 с), по событию сервера, по запросу и раз в 5 минут. Нет сети: повтор через
 //! 30 с. Одновременно с синхронизацией привязки её конфликты и историю не трогают
 //! (общая блокировка `busy`).
 
@@ -58,10 +58,10 @@ pub fn now_ms() -> i64 {
 pub enum State {
     Idle,
     Syncing,
-    /// Сервер недоступен — повтор позже.
+    /// Сервер недоступен: повтор позже.
     Offline,
     Error,
-    /// Нет ключа шифрования на этом устройстве — подключить заново с паролем.
+    /// Нет ключа шифрования на этом устройстве: подключить заново с паролем.
     Locked,
     Paused,
 }
@@ -180,7 +180,7 @@ pub struct Manager {
     busy: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     statuses: Mutex<HashMap<String, Status>>,
     streams: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    /// Фоновые потоки (без них — только `sync_now`, для тестов).
+    /// Фоновые потоки (без них только `sync_now`, для тестов).
     threads: bool,
 }
 
@@ -189,8 +189,8 @@ fn random_id() -> String {
 }
 
 impl Manager {
-    /// `dir` — `<папка данных>/sync`; `remove` — удаление файла (корзина);
-    /// `emit` — уведомление интерфейса о смене состояния.
+    /// `dir`: `<папка данных>/sync`; `remove`: удаление файла (корзина);
+    /// `emit`: уведомление интерфейса о смене состояния.
     pub fn new(
         dir: &Path,
         secrets: Box<dyn Secrets>,
@@ -262,7 +262,7 @@ impl Manager {
             .map_err(|e| Error::new(ErrorCode::Io, e))?
             .ok_or(Error::new(
                 ErrorCode::Unauthorized,
-                "нет токена устройства — подключитесь заново",
+                "нет токена устройства: подключитесь заново",
             ))?;
         Ok(Client::new(&a.url, Some(token))?)
     }
@@ -394,7 +394,7 @@ impl Manager {
         Ok(self.status_of(&binding))
     }
 
-    /// Снять привязку: файлы на диске остаются, состояние и конфликты — удаляются.
+    /// Снять привязку: файлы на диске остаются, состояние и конфликты удаляются.
     pub fn unbind(&self, binding: &str) -> Result<()> {
         if let Some(tx) = self.workers.lock().unwrap().remove(binding) {
             let _ = tx.send(Msg::Stop);
@@ -617,7 +617,7 @@ impl Manager {
                     match rx.recv_timeout(wait) {
                         Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => return,
                         Ok(Msg::Sync) => {
-                            // Правки подряд — одним проходом.
+                            // Правки подряд одним проходом.
                             let until = Instant::now() + DEBOUNCE;
                             loop {
                                 let left = until.saturating_duration_since(Instant::now());

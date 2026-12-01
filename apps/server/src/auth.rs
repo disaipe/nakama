@@ -31,7 +31,7 @@ pub fn normalize_code(code: &str) -> String {
 }
 
 fn new_code() -> String {
-    // 32 символа алфавита — ровно 5 бит: остаток от деления не искажает распределение.
+    // 32 символа алфавита, это ровно 5 бит: остаток от деления не искажает распределение.
     random_bytes::<CODE_LEN>()
         .iter()
         .map(|b| CODE_ALPHABET[(b & 31) as usize] as char)

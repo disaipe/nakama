@@ -11,7 +11,7 @@ const f = (path: string, index: string, worktree: string, kind: FileLike["kind"]
   kind,
 })
 
-test("groupChanges: подготовленное, изменённое, новые, конфликты; MM — в двух группах", () => {
+test("groupChanges: подготовленное, изменённое, новые, конфликты; MM: в двух группах", () => {
   const g = groupChanges([
     f("b.txt", "M", "M"),
     f("a.txt", ".", "M"),

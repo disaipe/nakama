@@ -9,7 +9,7 @@ import { useObservable } from "./observable.ts"
 import type { Ops } from "./ops.ts"
 import type { TreeState } from "./repos.ts"
 
-/** Длиннее — заголовок коммита обрезается в большинстве инструментов. */
+/** Длиннее, и заголовок коммита обрезается в большинстве инструментов. */
 const SUBJECT_LIMIT = 72
 
 /** Поле сообщения и кнопка «Коммит» над списком изменений. */
@@ -21,7 +21,7 @@ export function createCommitBox(ctx: PluginContext, ops: Ops) {
     const [message, setMessage] = useState(() => ops.drafts.get(path) ?? "")
     const [amend, setAmend] = useState(false)
     const revision = ops.draftRevision
-    // Другой рабочий каталог — его черновик; черновик подставили снаружи — перечитать.
+    // Другой рабочий каталог: его черновик; черновик подставили снаружи: перечитать.
     useEffect(() => {
       setMessage(ops.drafts.get(path) ?? "")
       setAmend(false)
@@ -56,7 +56,7 @@ export function createCommitBox(ctx: PluginContext, ops: Ops) {
       setAmend(next)
       if (next && message.trim() === "") change(await ops.lastMessage(path))
     }
-    // Изменений нет вовсе — об этом уже говорит список; подсказка нужна, когда есть что подготовить.
+    // Изменений нет вовсе: об этом уже говорит список; подсказка нужна, когда есть что подготовить.
     const changed = (tree.status?.files.length ?? 0) > 0
     const hint = conflicts ? t("commitBox.conflicts") : nothing && changed ? t("commitBox.nothing") : null
     return (

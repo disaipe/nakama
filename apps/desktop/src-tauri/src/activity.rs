@@ -1,10 +1,10 @@
-//! Выполняется ли в терминале команда: процесс переднего плана его PTY — не сама оболочка.
+//! Выполняется ли в терминале команда: процесс переднего плана его PTY не сама оболочка.
 //!
 //! У каждого терминала есть корневой процесс: оболочка обычного сеанса или процесс панели
-//! tmux (`#{pane_pid}`). Ядро раз в секунду читает `/proc/<корень>/stat`: поле `tpgid` —
-//! группа процессов переднего плана его терминала. Совпадает с корнем (или терминала нет) —
-//! оболочка ждёт ввода; другая группа — выполняется команда, её строка — из
-//! `/proc/<группа>/cmdline`. Настройка оболочки не нужна; SSH без tmux — корень сам `ssh`,
+//! tmux (`#{pane_pid}`). Ядро раз в секунду читает `/proc/<корень>/stat`: поле `tpgid`,
+//! группа процессов переднего плана его терминала. Совпадает с корнем (или терминала нет):
+//! оболочка ждёт ввода; другая группа: выполняется команда, её строка из
+//! `/proc/<группа>/cmdline`. Настройка оболочки не нужна; SSH без tmux: корень сам `ssh`,
 //! поэтому «занят» он не бывает (команд удалённой оболочки отсюда не видно).
 //!
 //! Изменения уходят событием `terminal://activity`; команда, сменившая другую без возврата
@@ -35,7 +35,7 @@ pub struct Activity {
     pub plugin: String,
     pub id: Option<String>,
     pub tmux: Option<String>,
-    /// Сейчас выполняется; `None` — оболочка ждёт ввода.
+    /// Сейчас выполняется; `None`: оболочка ждёт ввода.
     pub running: Option<Running>,
     /// Только что завершилось (в событии перехода «занят → свободен»).
     pub ended: Option<Running>,
@@ -50,7 +50,7 @@ pub struct Root {
     pub pid: u32,
 }
 
-/// Группа переднего плана, если это не корень: (группа, строка команды). Внешний `None` —
+/// Группа переднего плана, если это не корень: (группа, строка команды). Внешний `None`:
 /// процесса уже нет (терминал пропал, а не освободился).
 pub fn probe(root: u32) -> Option<Option<(i32, String)>> {
     let stat = std::fs::read_to_string(format!("/proc/{root}/stat")).ok()?;
@@ -62,7 +62,7 @@ pub fn probe(root: u32) -> Option<Option<(i32, String)>> {
     Some(Some((tpgid, command)))
 }
 
-/// Поле `tpgid` из `/proc/<pid>/stat`: после имени в скобках (в нём могут быть пробелы и `)`) —
+/// Поле `tpgid` из `/proc/<pid>/stat`: после имени в скобках (в нём могут быть пробелы и `)`):
 /// state ppid pgrp session tty_nr tpgid.
 fn parse_tpgid(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
@@ -92,7 +92,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Ключ терминала: сеанс tmux живёт дольше вкладки, поэтому ключ — его имя.
+/// Ключ терминала: сеанс tmux живёт дольше вкладки, поэтому ключ это его имя.
 fn key(r: &Root) -> (String, String) {
     let k = match (&r.tmux, &r.id) {
         (Some(t), _) => format!("t:{t}"),
@@ -106,12 +106,12 @@ fn key(r: &Root) -> (String, String) {
 #[derive(Default)]
 pub struct Tracker {
     busy: HashMap<(String, String), Running>,
-    /// Последняя известная пара (id, tmux) терминала — вкладку могли открыть или закрыть.
+    /// Последняя известная пара (id, tmux) терминала: вкладку могли открыть или закрыть.
     names: HashMap<(String, String), (Option<String>, Option<String>)>,
 }
 
 impl Tracker {
-    /// Учесть опрос; вернуть изменения. Терминал пропал — молча забыть (выход процесса
+    /// Учесть опрос; вернуть изменения. Терминал пропал: молча забыть (выход процесса
     /// показывает плашка, а не уведомление).
     pub fn step(&mut self, now: Vec<(Root, Option<(i32, String)>)>, at: u64) -> Vec<Activity> {
         let mut out = Vec::new();
@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn busy_period_and_end() {
         let mut t = Tracker::default();
-        // Первый опрос: свободен — событие (терминал появился).
+        // Первый опрос: свободен, событие (терминал появился).
         let ev = t.step(vec![(root("s1"), None)], 0);
         assert_eq!(ev.len(), 1);
         assert!(ev[0].running.is_none() && ev[0].ended.is_none());
@@ -202,7 +202,7 @@ mod tests {
         // Началась команда.
         let ev = t.step(vec![(root("s1"), Some((10, "make".into())))], 1000);
         assert_eq!(ev[0].running.as_ref().unwrap().since, 1000);
-        // Сменилась другая (make && make test) — тот же период.
+        // Сменилась другая (make && make test): тот же период.
         let ev = t.step(vec![(root("s1"), Some((11, "make test".into())))], 2000);
         let r = ev[0].running.as_ref().unwrap();
         assert_eq!((r.command.as_str(), r.since), ("make test", 1000));

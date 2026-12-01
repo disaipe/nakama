@@ -1,10 +1,10 @@
 /**
  * Таблица живого просмотра, которую правят прямо в ячейках (как в Obsidian и Notion).
  *
- * Ячейка — `contenteditable="plaintext-only"`: в фокусе в ней разметка ячейки (`**x**`),
- * вне фокуса — оформленный текст. Каждый ввод сразу пишется в документ — меняется только
+ * Ячейка: `contenteditable="plaintext-only"`: в фокусе в ней разметка ячейки (`**x**`),
+ * вне фокуса оформленный текст. Каждый ввод сразу пишется в документ, меняется только
  * текст этой ячейки между `|`; колонки выравниваются пробелами при выходе из ячейки.
- * Ctrl+Z / Ctrl+Y — общая история документа. Разметкой таблица показывается, если её
+ * Ctrl+Z / Ctrl+Y: общая история документа. Разметкой таблица показывается, если её
  * выделили (поиск, выделение мышью) или нажали «Разметка» на панели таблицы.
  */
 import { isolateHistory, redo, undo } from "@codemirror/commands"
@@ -57,7 +57,7 @@ function build(state: EditorState, raw: number[]): Tables {
       if (node.name === "Table") {
         const first = state.doc.lineAt(node.from)
         const last = state.doc.lineAt(node.to)
-        // По кнопке «Разметка» — пока курсор в таблице; выделение — всегда.
+        // По кнопке «Разметка» пока курсор в таблице; выделение всегда.
         if (raw.includes(first.from) && touches(state, first.from, last.to, false)) {
           keep.push(first.from)
           return false
@@ -171,12 +171,12 @@ export function focusCell(view: EditorView, table: number, row: number, col: num
 
 const ctxOf = (view: EditorView, box: HTMLElement): TableContext | null => (box.isConnected ? tableAt(view.state, view.posAtDOM(box)) : null)
 
-/** Текст ячейки для записи: переносы — `<br>`, `|` — `\|`. */
+/** Текст ячейки для записи: переносы как `<br>`, `|` как `\|`. */
 export function cellSource(text: string): string {
   let out = ""
   let slashes = 0
   for (const ch of text.replace(/\r?\n/g, "<br>")) {
-    // `|` после чётного числа `\` — граница ячейки: экранировать.
+    // `|` после чётного числа `\` означает границу ячейки: экранировать.
     if (ch === "|" && slashes % 2 === 0) out += "\\"
     slashes = ch === "\\" ? slashes + 1 : 0
     out += ch
@@ -193,7 +193,7 @@ function writeCell(view: EditorView, box: HTMLElement, row: number, col: number,
   const cells = splitRow(line.text.slice(t.prefix.length))
   const cell = cells[col]
   if (!cell) {
-    // В строке меньше ячеек, чем колонок, — дописать строку целиком.
+    // В строке меньше ячеек, чем колонок, дописать строку целиком.
     const model = { rows: t.model.rows.map((r) => [...r]), aligns: t.model.aligns }
     model.rows[row][col] = value
     writeTable(view, t, model, row, col, false)
@@ -204,7 +204,7 @@ function writeCell(view: EditorView, box: HTMLElement, row: number, col: number,
   view.dispatch({
     changes: { from: base + cell.textFrom, to: base + cell.textTo, insert: value },
     userEvent: "input.type",
-    // Оформление (Ctrl+B) — отдельный шаг отмены.
+    // Оформление (Ctrl+B): отдельный шаг отмены.
     annotations: isolate ? isolateHistory.of("full") : [],
   })
 }
@@ -227,7 +227,7 @@ function align(view: EditorView, box: HTMLElement) {
   if (changes.length) view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) })
 }
 
-/** Выйти из таблицы в текст: `1` — на строку под ней, `-1` — над ней. */
+/** Выйти из таблицы в текст: `1`: на строку под ней, `-1`: над ней. */
 export function leaveTable(view: EditorView, table: number, dir: -1 | 1) {
   const t = tableAt(view.state, table)
   if (!t) return
@@ -259,7 +259,7 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
     const text = cell.textContent ?? ""
     const source = cellSource(text)
     if (source !== text) {
-      // `|` и перенос строки записаны иначе — показать в ячейке так же, каретку сдвинуть.
+      // `|` и перенос строки записаны иначе: показать в ячейке так же, каретку сдвинуть.
       const caret = caretOf(cell)
       cell.textContent = source
       if (caret) setCaret(cell, caret.start + (source.length - text.length))
@@ -270,7 +270,7 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
   }
   cell.addEventListener("focus", () => {
     const value = cell.dataset.raw ?? ""
-    // В фокусе — разметка ячейки; если она совпадает с видимым текстом, каретка остаётся где щёлкнули.
+    // В фокусе разметка ячейки; если она совпадает с видимым текстом, каретка остаётся где щёлкнули.
     if (cell.textContent !== value) {
       cell.textContent = value
       setCaret(cell, value.length)
@@ -282,7 +282,7 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
     cell.innerHTML = inlineHtml(cell.dataset.raw ?? "")
     env()?.onCell(null)
     // Ячейку могли убрать вместе со строкой (это происходит внутри обновления редактора):
-    // выравнивание — после него.
+    // выравнивание после него.
     setTimeout(() => {
       if (box.isConnected) align(view, box)
     })
@@ -319,18 +319,18 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
       } else if (col < cols - 1) go(row, col + 1)
       else if (row < rows - 1) go(row + 1, 0)
       else {
-        // Tab в последней ячейке — новая строка, фокус в её первую ячейку.
+        // Tab в последней ячейке: новая строка, фокус в её первую ячейку.
         e.preventDefault()
         if (runTableOp(view, "rowBelow", { ...t, row, col }, false)) focusCell(view, t.from, row + 1, 0)
       }
     } else if (e.key === "Enter" && !mod && !e.altKey) {
       if (e.shiftKey) {
-        // Перенос строки в ячейке — `<br>`.
+        // Перенос строки в ячейке: `<br>`.
         e.preventDefault()
         document.execCommand("insertText", false, "<br>")
       } else if (row < rows - 1) go(row + 1, col)
       else if (row > 0 && t.model.rows[row].every((c) => !c) && !(cell.textContent ?? "").trim()) {
-        // Пустая последняя строка — убрать и выйти под таблицу.
+        // Пустая последняя строка: убрать и выйти под таблицу.
         e.preventDefault()
         runTableOp(view, "deleteRow", { ...t, row, col }, false)
         leaveTable(view, t.from, 1)
@@ -373,7 +373,7 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
       const clamp = (n: number) => base + Math.max(0, Math.min(c.text.length, n - lead))
       env()?.openLink(view, clamp(caret.start), clamp(caret.end))
     } else if (mod && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY")) {
-      // Отмена и повтор — общей историей документа (правки ячеек в ней).
+      // Отмена и повтор общей историей документа (правки ячеек в ней).
       e.preventDefault()
       if (e.code === "KeyY" || e.shiftKey) redo(view)
       else undo(view)
@@ -412,7 +412,7 @@ class TableWidget extends WidgetType {
     fill(view, box, this.rows, this.aligns)
     return box
   }
-  /** Текст поменялся (набор в ячейке, отмена) — обновить на месте, не сбивая фокус и каретку. */
+  /** Текст поменялся (набор в ячейке, отмена): обновить на месте, не сбивая фокус и каретку. */
   updateDOM(box: HTMLElement, view: EditorView) {
     const cells = [...box.querySelectorAll<HTMLElement>("[data-ml-cell]")]
     const sameShape = box.querySelectorAll("tr").length === this.rows.length && cells.length === this.rows.reduce((n, r) => n + r.length, 0)
@@ -429,7 +429,7 @@ class TableWidget extends WidgetType {
       const raw = this.rows[r][c]
       cell.style.textAlign = this.aligns[c] === "none" ? "" : this.aligns[c]
       if (cell === focused) {
-        // Своя правка — текст уже тот; чужая (отмена, повтор) — заменить, каретку в конец.
+        // Своя правка: текст уже тот; чужая (отмена, повтор): заменить, каретку в конец.
         if ((cell.textContent ?? "").trim() !== raw) {
           cell.textContent = raw
           setCaret(cell, raw.length)
@@ -452,7 +452,7 @@ class TableWidget extends WidgetType {
 
 /**
  * Курсор редактора оказался внутри таблицы-виджета (стрелки из текста, правка ссылки,
- * отмена) — там его не видно: перенести фокус в ячейку.
+ * отмена), там его не видно: перенести фокус в ячейку.
  */
 const cursorIntoCell = EditorView.updateListener.of((u) => {
   if (!(u.docChanged || u.selectionSet || u.focusChanged) || document.activeElement !== u.view.contentDOM) return
@@ -469,7 +469,7 @@ const cursorIntoCell = EditorView.updateListener.of((u) => {
 })
 
 /**
- * ↑ / ↓ из текста: CodeMirror перепрыгивает блочный виджет целиком — если на пути таблица,
+ * ↑ / ↓ из текста: CodeMirror перепрыгивает блочный виджет целиком; если на пути таблица,
  * фокус в её ближнюю строку (первую сверху, последнюю снизу).
  */
 function vertical(dir: -1 | 1) {

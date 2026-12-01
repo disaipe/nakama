@@ -16,7 +16,7 @@ import { activeSpace, openSpace, selectedSpace, spaceBadges } from "@/plugins/ho
 import { BadgePill } from "./space-badge"
 import { useSpaces } from "./use-spaces"
 
-/** Переключатель пространств в шапке левой панели; Ctrl+1…9 — пространство по номеру. */
+/** Переключатель пространств в шапке левой панели; Ctrl+1…9: пространство по номеру. */
 export function SpaceSwitcher() {
   const { t } = useTranslation()
   const list = useSpaces()

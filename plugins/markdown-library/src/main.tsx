@@ -38,7 +38,7 @@ export default definePlugin({
       lib.open(file, "keep")
       return true
     })
-    // Оглавление открытого документа — в правой панели, пока открыт редактор.
+    // Оглавление открытого документа в правой панели, пока открыт редактор.
     ctx.sidebar.addSection({
       id: "outline",
       title: t("outline"),
@@ -50,13 +50,13 @@ export default definePlugin({
     ctx.pages.register({
       id: EDITOR_PAGE,
       space: "notes",
-      // Заголовок страницы — имя открытого файла.
+      // Заголовок страницы: имя открытого файла.
       title: () => lib.session?.name.replace(/\.(md|markdown)$/i, "") ?? ctx.i18n.t("pageTitle"),
       component: createEditorPage(ctx, lib),
       tabMenu: (resource) =>
         resource ? [{ label: t("menu.showInLibrary"), icon: FolderTreeIcon, onSelect: () => lib.showInTree(resource) }] : [],
     })
-    // «Поиск» (слева) и «Ссылки на файл» (справа) — секции, пока они открыты: добавляются и
+    // «Поиск» (слева) и «Ссылки на файл» (справа): секции, пока они открыты: добавляются и
     // убираются по состоянию библиотеки (так панель перерисовывается сразу).
     const { SearchPanel, BacklinksPanel } = createResultPanels(ctx, lib)
     let searchSection: (() => void) | null = null
@@ -99,7 +99,7 @@ export default definePlugin({
       }
     }
     ctx.onDispose(lib.subscribe(syncPanels))
-    // Ctrl+Shift+F — поиск по библиотеке (по физической клавише: и в русской раскладке).
+    // Ctrl+Shift+F: поиск по библиотеке (по физической клавише: и в русской раскладке).
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.code !== "KeyF") return
       if (ctx.pages.current() !== EDITOR_PAGE) return

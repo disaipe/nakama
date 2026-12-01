@@ -69,7 +69,7 @@ export function HeaderControls() {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Недоступна, когда странице нечего показать справа; подсказка — на обёртке (у disabled-кнопки её не видно). */}
+      {/* Недоступна, когда странице нечего показать справа; подсказка на обёртке (у disabled-кнопки её не видно). */}
       <span className="hidden lg:inline-flex" title={rightAvailable ? undefined : t("header.rightSidebarUnavailable")}>
         <Button
           variant="ghost"

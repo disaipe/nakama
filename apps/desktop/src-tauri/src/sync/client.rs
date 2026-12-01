@@ -1,7 +1,7 @@
 //! Блокирующий HTTP-клиент сервера синхронизации (`/v1/...`).
 //!
-//! Работает в потоках синхронизации (не в async-командах Tauri: оттуда — через
-//! `spawn_blocking`). Адрес — `https://`; `http://` — только для своего компьютера
+//! Работает в потоках синхронизации (не в async-командах Tauri: оттуда через
+//! `spawn_blocking`). Адрес: `https://`; `http://` только для своего компьютера
 //! (`localhost`, `127.0.0.1`, `[::1]`), иначе токен ушёл бы по сети открытым.
 
 use std::fmt;
@@ -19,7 +19,7 @@ use sync_proto::api::{
 use sync_proto::{Hasher, PROTOCOL};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// Загрузка и скачивание большого файла — дольше обычного запроса.
+/// Загрузка и скачивание большого файла дольше обычного запроса.
 const BLOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -203,7 +203,7 @@ impl Client {
         Ok(())
     }
 
-    /// Скачать содержимое и проверить его хеш (`limit` — предел размера).
+    /// Скачать содержимое и проверить его хеш (`limit`: предел размера).
     pub fn get_blob(&self, vault: &str, hash: &str, limit: u64) -> Result<Vec<u8>> {
         let url = self.url(&format!("vaults/{vault}/blobs/{hash}"));
         let res = self.send(self.http.get(url).timeout(BLOB_TIMEOUT))?;
@@ -245,7 +245,7 @@ impl Client {
         self.json(self.http.get(url).query(&[("key", key)]))
     }
 
-    /// Поток событий сервера. Блокирует поток до события; без тайм-аута чтения —
+    /// Поток событий сервера. Блокирует поток до события; без тайм-аута чтения:
     /// сервер шлёт комментарий-«пульс» каждые 25 с.
     pub fn events(&self) -> Result<Events> {
         let http = Http::builder()
@@ -327,7 +327,7 @@ impl Iterator for Events {
                 }
                 data.push_str(v.trim_start());
             }
-            // Строки-комментарии (`:`) — пульс, пропускаем.
+            // Строки-комментарии (`:`): пульс, пропускаем.
         }
     }
 }

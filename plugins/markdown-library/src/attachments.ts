@@ -1,7 +1,7 @@
 /** Вложения из буфера: имя файла, ссылка в документ. Чистые функции. */
 import { fileKind } from "./paths.ts"
 
-/** Путь `to` относительно папки документа `docPath` (оба — от корня). */
+/** Путь `to` относительно папки документа `docPath` (оба от корня). */
 export function relativePath(docPath: string, to: string): string {
   const from = docPath.split("/").slice(0, -1)
   const target = to.split("/")
@@ -10,14 +10,14 @@ export function relativePath(docPath: string, to: string): string {
   return [...from.slice(i).map(() => ".."), ...target.slice(i)].join("/")
 }
 
-/** Путь для `(…)` ссылки markdown: пробелы и скобки кодируются (как пишет Obsidian), кириллица — как есть. */
+/** Путь для `(…)` ссылки markdown: пробелы и скобки кодируются (как пишет Obsidian), кириллица как есть. */
 export const encodeLinkPath = (path: string) =>
   path.replace(/[%\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
 
 /** Текст подписи ссылки: квадратные скобки экранируются. */
 const escapeLabel = (text: string) => text.replace(/([[\]\\])/g, "\\$1")
 
-/** Ссылка markdown на вложение `filePath` из документа `docPath`: картинка — `![](…)`, остальное — `[имя](…)`. */
+/** Ссылка markdown на вложение `filePath` из документа `docPath`: картинка: `![](…)`, остальное: `[имя](…)`. */
 export function attachmentLink(docPath: string, filePath: string): string {
   const url = encodeLinkPath(relativePath(docPath, filePath))
   const name = filePath.split("/").pop() ?? filePath
@@ -36,12 +36,12 @@ const EXT_BY_TYPE: Record<string, string> = {
 }
 
 /**
- * Имя для данных из буфера. Своё имя у файла есть — оно (`File.name`); у скриншота нет —
+ * Имя для данных из буфера. Своё имя у файла есть: оно (`File.name`); у скриншота нет:
  * «pasted-20261120153012.png» (как в плагине hermes). Недопустимые символы заменяются.
  */
 export function pastedName(name: string, type: string, now: Date): string {
   const clean = name.replace(/[/\\\0]/g, "_").trim()
-  // WebKit называет данные картинки «image.png» — это не имя файла пользователя.
+  // WebKit называет данные картинки «image.png»: это не имя файла пользователя.
   if (clean && !/^image\.\w+$/i.test(clean)) return clean
   const p = (n: number) => String(n).padStart(2, "0")
   const stamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`
@@ -60,7 +60,7 @@ export function numberedName(name: string, n: number): string {
 export const hasFileUris = (uriList: string) =>
   uriList.split(/\r?\n/).some((l) => l.trim().startsWith("file://"))
 
-/** Текст из буфера — только адреса `file://` по строке (так WebKitGTK отдаёт файлы из Dolphin). */
+/** Текст из буфера: только адреса `file://` по строке (так WebKitGTK отдаёт файлы из Dolphin). */
 export const hasOnlyFileUris = (text: string) => {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
   return lines.length > 0 && lines.every((l) => l.startsWith("file://"))

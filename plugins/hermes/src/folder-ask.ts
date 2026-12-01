@@ -28,7 +28,7 @@ export class FolderAsk {
   /** Спросить папку: окно на странице чата (страница открывается). */
   ask(ctx: PluginContext, agent: Agent, title: string, host: string): Promise<string | null> {
     this.current?.resolve(null)
-    // Окно рисует страница чата: из секции «Сессии» — сначала открыть её.
+    // Окно рисует страница чата: из секции «Сессии» сначала открыть её.
     if (ctx.pages.current() !== CHAT_PAGE) ctx.pages.open(CHAT_PAGE)
     return new Promise((resolve) => {
       this.current = { agent, title, host, resolve }

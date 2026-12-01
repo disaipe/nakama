@@ -1,5 +1,5 @@
 //! HTTP API `/v1/...`: авторизация устройств, хранилища, содержимое, журнал, события.
-//! Страница управления (`/`, `/admin/...`) — в `admin.rs`.
+//! Страница управления (`/`, `/admin/...`) находится в `admin.rs`.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -398,7 +398,7 @@ async fn commit(
     let vault = vault_or_404(&state, &id)?;
     let (results, last) = state.db.commit(&vault, &device, &req.changes, now_ms())?;
     if let Some(seq) = last {
-        // Нет подписчиков — не ошибка.
+        // Нет подписчиков, это не ошибка.
         let _ = state.events.send(sync_proto::api::ChangeEvent {
             vault: id.clone(),
             seq,
@@ -444,13 +444,13 @@ async fn history(
     if vault.encryption.is_none() {
         path::validate(&q.key).map_err(|e| ApiError::invalid(e.to_string()))?;
     } else if !is_content_hash(&q.key) {
-        return Err(ApiError::invalid("ключ записи — не HMAC пути"));
+        return Err(ApiError::invalid("ключ записи: не HMAC пути"));
     }
     Ok(Json(state.db.history(&id, &q.key)?))
 }
 
 /// Поток событий: `ready` сразу после подключения, `change` на каждую запись,
-/// `resync` — если клиент отстал и пропустил события (забрать `changes` заново).
+/// `resync`: если клиент отстал и пропустил события (забрать `changes` заново).
 async fn events(
     State(state): State<Arc<AppState>>,
     _: AuthDevice,

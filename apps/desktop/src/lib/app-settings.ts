@@ -2,9 +2,9 @@ import { persistedStore } from "./persisted"
 
 /**
  * «Открытие вкладок»: что делает щелчок в дереве или списке любого плагина (`ctx.tabs.open(…, "browse" | "keep")`):
- * - `preview` — временная вкладка: одиночный щелчок — временная (следующий её заменит, пока в ней
- *   ничего не изменили), двойной — постоянная;
- * - `explicit` — в текущей вкладке; новая — только явно («Открыть в новой вкладке», средняя кнопка).
+ * - `preview`: временная вкладка; одиночный щелчок открывает временную (следующий её заменит, пока в ней
+ *   ничего не изменили), двойной: постоянная;
+ * - `explicit`: в текущей вкладке; новая только явно («Открыть в новой вкладке», средняя кнопка).
  */
 export type TabOpenStyle = "preview" | "explicit"
 export const TAB_OPEN_STYLES: readonly TabOpenStyle[] = ["preview", "explicit"]
@@ -15,8 +15,8 @@ export const tabOpenStyle = persistedStore<TabOpenStyle>("nakama.tab-open-style"
 
 /**
  * Где видны закреплённые вкладки:
- * - `space` — только в своём пространстве;
- * - `all` — во всех; переход на вкладку другого пространства открывает это пространство.
+ * - `space`: только в своём пространстве;
+ * - `all`: во всех; переход на вкладку другого пространства открывает это пространство.
  */
 export type PinnedTabsScope = "space" | "all"
 export const PINNED_TABS_SCOPES: readonly PinnedTabsScope[] = ["space", "all"]
@@ -35,7 +35,7 @@ const sizeIn =
     typeof v === "number" && Number.isInteger(v) && v >= range.min && v <= range.max
 
 /**
- * Основной размер шрифта контента (документы, чаты): плагины берут его по умолчанию —
+ * Основной размер шрифта контента (документы, чаты): плагины берут его по умолчанию:
  * `ctx.app.fontSize()` и CSS-переменная `--content-font-size`.
  */
 export const contentFontSize = persistedStore<number>("nakama.content-font-size", FONT_SIZE.default, sizeIn(FONT_SIZE))

@@ -11,7 +11,7 @@ test("settingsPatch: только изменённые поля, МБ → бай
   assert.deepEqual(settingsPatch(current, { maxMb: "100", days: "0" }), { historyDays: 0 })
 })
 
-test("settingsPatch: неверные значения — null", () => {
+test("settingsPatch: неверные значения дают null", () => {
   for (const form of [
     { maxMb: "0", days: "30" },
     { maxMb: "-1", days: "30" },

@@ -19,7 +19,7 @@ import { useVisibleRange } from "./virtual.ts"
 
 /** Высота строки истории, px. */
 const ROW = 28
-/** Шире стольких дорожек граф обрезается — сообщение коммита важнее. */
+/** Шире стольких дорожек граф обрезается: сообщение коммита важнее. */
 const MAX_LANES = 16
 const OVERSCAN = 15
 
@@ -51,7 +51,7 @@ export function createHistoryPanel(
     ]
   }
 
-  /** Меню метки ветки, удалённой ветки или тега — вместо меню коммита. */
+  /** Меню метки ветки, удалённой ветки или тега вместо меню коммита. */
   function badgeMenu(e: MouseEvent, b: Badge) {
     const path = history.path
     if (!path) return
@@ -63,10 +63,10 @@ export function createHistoryPanel(
     ctx.ui.contextMenu(e, items)
   }
 
-  /** `index` — место метки в строке: дальние ужимаются первыми, первая (текущая ветка) — последней. */
+  /** `index`: место метки в строке: дальние ужимаются первыми, первая (текущая ветка) последней. */
   function BadgeView({ badge, index }: { badge: Badge; index: number }) {
     const tr = useT(ctx)
-    // Меток много — метка ужимается с многоточием в имени (не меньше значка), а не обрезается посередине.
+    // Меток много: метка ужимается с многоточием в имени (не меньше значка), а не обрезается посередине.
     const base = "inline-flex h-5 max-w-48 min-w-8 items-center gap-1 rounded-md border px-1.5 text-xs font-medium"
     const style = { flexShrink: 10 ** Math.min(index, 6) }
     const favorite = isFavorite(badge)
@@ -138,7 +138,7 @@ export function createHistoryPanel(
   function Toolbar() {
     const tr = useT(ctx)
     const [text, setText] = useState(history.search)
-    // Поиск — после паузы в наборе, чтобы не запускать git на каждую букву.
+    // Поиск после паузы в наборе, чтобы не запускать git на каждую букву.
     useEffect(() => {
       if (text === history.search) return
       const timer = setTimeout(() => history.setSearch(text), 300)
@@ -177,7 +177,7 @@ export function createHistoryPanel(
     useObservable(diff)
     const list = useRef<HTMLDivElement>(null)
     const target = diff.target
-    // Diff файла выбранного коммита — вместо списка (список не размонтируется: прокрутка сохраняется).
+    // Diff файла выбранного коммита вместо списка (список не размонтируется: прокрутка сохраняется).
     const diffOpen = target?.kind === "commit" && target.path === history.path && target.oid === history.selected
     useEffect(() => {
       if (target?.kind === "commit" && !diffOpen) diff.close()
@@ -205,7 +205,7 @@ export function createHistoryPanel(
     const lang = ctx.i18n.language
     const date = useMemo(() => new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }), [lang])
 
-    // Дошли до конца загруженного — следующая порция.
+    // Дошли до конца загруженного: следующая порция.
     useEffect(() => {
       if (end >= commits.length - 20) void history.loadMore()
     }, [end, commits.length])
@@ -274,7 +274,7 @@ export function createHistoryPanel(
                   style={{ top: i * ROW, height: ROW, scrollMarginTop: 112, scrollMarginBottom: 8 }}
                   data-git-commit={c.oid}
                   onClick={() => selectAt(i)}
-                  // Двойной клик — подробности коммита в правой панели (развернуть, если свёрнута).
+                  // Двойной клик: подробности коммита в правой панели (развернуть, если свёрнута).
                   onDoubleClick={() => {
                     selectAt(i)
                     ctx.sidebar.reveal("commit")
@@ -286,7 +286,7 @@ export function createHistoryPanel(
                 >
                   {row && <GraphCell row={row} lanes={lanes} height={ROW} head={c.oid === headOid} />}
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    {/* Меток много — они ужимаются (имена с многоточием), тема коммита остаётся видна. */}
+                    {/* Меток много: они ужимаются (имена с многоточием), тема коммита остаётся видна. */}
                     {history.badges.has(c.oid) && (
                       <span className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
                         {history.badges.get(c.oid)!.map((b, n) => (

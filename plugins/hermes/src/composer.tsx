@@ -30,8 +30,8 @@ function readBase64(file: File): Promise<string> {
 }
 
 /**
- * Поле сообщения: Enter — отправить, Shift+Enter — перенос, Esc — остановить ход.
- * `/…` и пути (`@file:`, `./`) дополняются вариантами gateway; скрепка и вставка картинки — вложения.
+ * Поле сообщения: Enter: отправить, Shift+Enter: перенос, Esc: остановить ход.
+ * `/…` и пути (`@file:`, `./`) дополняются вариантами gateway; скрепка и вставка картинки: вложения.
  */
 export function Composer({
   ctx,
@@ -50,13 +50,13 @@ export function Composer({
 }: {
   ctx: PluginContext
   agent: Agent
-  /** Сессия для путей и команд; `null` — новая сессия (пути не дополняются). */
+  /** Сессия для путей и команд; `null`: новая сессия (пути не дополняются). */
   sessionId: string | null
   value: string
   onChange: (v: string) => void
   attachments: Attachment[]
   onAttachments: (list: Attachment[]) => void
-  /** `how: "queue"` — кнопка во время хода: в очередь явно. */
+  /** `how: "queue"`: кнопка во время хода: в очередь явно. */
   onSend: (how?: "queue") => void
   disabled?: boolean
   running?: boolean
@@ -73,7 +73,7 @@ export function Composer({
 
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
-  // Курсор — после подставленного варианта (когда новый текст уже в поле).
+  // Курсор после подставленного варианта (когда новый текст уже в поле).
   useLayoutEffect(() => {
     const el = area.current
     if (el && caretAfter.current != null) {
@@ -90,7 +90,7 @@ export function Composer({
       setCompletion(null)
       return
     }
-    // Другое слово или другой вид (команда ↔ путь) — старые варианты сразу прочь, не дожидаясь новых.
+    // Другое слово или другой вид (команда ↔ путь): старые варианты сразу прочь, не дожидаясь новых.
     setCompletion((c) => (c && (c.token.kind !== token.kind || c.token.start !== token.start) ? null : c))
     timer.current = setTimeout(() => {
       void agent.complete(sessionId, token).then((r) => {
@@ -106,7 +106,7 @@ export function Composer({
     setCompletion(null)
     caretAfter.current = next.caret
     onChange(next.text)
-    // Папка или `@file:` — сразу следующий уровень.
+    // Папка или `@file:`: сразу следующий уровень.
     if (/[/:]$/.test(c.items[i].text)) lookup(next.text, next.caret)
   }
 
@@ -115,7 +115,7 @@ export function Composer({
     setCompletion(null)
     onSend(how)
   }
-  // Во время хода Enter идёт по настройке Hermes, кнопка — всегда в очередь.
+  // Во время хода Enter идёт по настройке Hermes, кнопка всегда в очередь.
   const busy = sessionId ? agent.busyModeOf(sessionId) : "queue"
   const hint = !running ? t("composer.hint") : busy === "interrupt" ? t("composer.redirectHint") : busy === "steer" ? t("composer.steerHint") : t("composer.queueHint")
 
@@ -136,8 +136,8 @@ export function Composer({
         return
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-        // Слово уже набрано целиком — Enter отправляет, а не подставляет то же самое. Hermes отдаёт
-        // точное совпадение с пробелом на конце (`snapshot `); без выбора стрелками — любой вариант.
+        // Слово уже набрано целиком: Enter отправляет, а не подставляет то же самое. Hermes отдаёт
+        // точное совпадение с пробелом на конце (`snapshot `); без выбора стрелками: любой вариант.
         const typed = value.slice(c.token.kind === "slash" ? (c.replaceFrom ?? 1) : c.token.start, c.token.end)
         const exact = c.items[c.index].text.trimEnd() === typed || (c.index === 0 && c.items.some((item) => item.text.trimEnd() === typed))
         if (!(e.key === "Enter" && exact)) {
@@ -168,9 +168,9 @@ export function Composer({
     paths.map((path) => ({ id: crypto.randomUUID(), kind: isImageName(path) ? "image" : "file", name: baseName(path), path }))
 
   /**
-   * Вставка: картинка (снимок экрана) — байтами; файлы, скопированные в файловом менеджере
-   * (`text/uri-list`), — путями, которые ядро прочитает из буфера само. Вставка без данных —
-   * картинка, которую WebKitGTK странице не отдал: её читает ядро. Иначе — обычный текст.
+   * Вставка: картинка (снимок экрана) байтами; файлы, скопированные в файловом менеджере
+   * (`text/uri-list`), путями, которые ядро прочитает из буфера само. Вставка без данных:
+   * картинка, которую WebKitGTK странице не отдал: её читает ядро. Иначе обычный текст.
    */
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const data = e.clipboardData
@@ -193,7 +193,7 @@ export function Composer({
       const [from, to] = [el.selectionStart, el.selectionEnd]
       void ctx.hermes.clipboardFiles().then((paths) => {
         if (paths.length) onAttachments([...attachments, ...fromPaths(paths)])
-        else if (text) onChange(value.slice(0, from) + text + value.slice(to)) // не файлы — вставить текст, как обычно
+        else if (text) onChange(value.slice(0, from) + text + value.slice(to)) // не файлы: вставить текст, как обычно
       })
       return
     }
@@ -284,7 +284,7 @@ export function Composer({
           <Button size="icon" variant="ghost" title={t("attach.add")} aria-label={t("attach.add")} data-testid="hermes-attach" disabled={disabled} onClick={() => void pick()}>
             <PaperclipIcon />
           </Button>
-          {/* Ход идёт и поле пустое — на месте «Отправить» стоит «Остановить»; набран текст — он встанет в очередь. */}
+          {/* Ход идёт и поле пустое: на месте «Отправить» стоит «Остановить»; набран текст: он встанет в очередь. */}
           {running && onStop && !canSend ? (
             <Button size="icon" variant="secondary" title={t("composer.stop")} aria-label={t("composer.stop")} data-testid="hermes-stop" onClick={onStop}>
               <SquareIcon className="fill-current" />

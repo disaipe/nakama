@@ -31,7 +31,7 @@ const IMAGE_TYPES: Record<string, string> = {
 
 const isExternal = (url: string) => /^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith("//")
 
-/** `./docs/a%20b.png?x#y` → `docs/a b.png`; выход за папку плагина — `null`. */
+/** `./docs/a%20b.png?x#y` → `docs/a b.png`; выход за папку плагина даёт `null`. */
 function assetPath(src: string): string | null {
   let path = src.split(/[?#]/)[0]
   try {
@@ -78,7 +78,7 @@ function PluginImage({ pluginId, revision, src, alt, title }: ImgHTMLAttributes<
   )
 }
 
-/** Ссылки не уводят окно приложения: внешние — в браузере, якоря — прокрутка. */
+/** Ссылки не уводят окно приложения: внешние открываются в браузере, якоря прокручивают страницу. */
 function ReadmeLink({ href, children, title }: AnchorHTMLAttributes<HTMLAnchorElement>) {
   const onClick = (e: React.MouseEvent) => {
     if (href?.startsWith("#")) return

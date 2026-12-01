@@ -25,7 +25,7 @@ function assertConnected(rows: readonly GraphRow[]) {
   }
 }
 
-test("линейная история — одна дорожка", () => {
+test("линейная история: одна дорожка", () => {
   const rows = new GraphLayout().push([c("c", "b"), c("b", "a"), c("a")]).rows
   assert.deepEqual(rows.map(brief), ["@0 ↓0", "@0 ↑0 ↓0", "@0 ↑0"])
   assert.deepEqual(rows.map((r) => r.width), [1, 1, 1])
@@ -41,7 +41,7 @@ test("ветка и слияние: merge → две линии, сходятс�
   const rows = new GraphLayout().push([c("m", "x", "y"), c("x", "a"), c("y", "a"), c("a")]).rows
   assert.deepEqual(rows.map(brief), ["@0 ↓0,1", "@0 ↑0 ↓0 |1", "@1 ↑1 ↓1 |0", "@0 ↑0,1"])
   assert.equal(rows[0].color, rows[1].color, "первый родитель продолжает цвет")
-  assert.notEqual(rows[2].color, rows[0].color, "ветка слияния — свой цвет")
+  assert.notEqual(rows[2].color, rows[0].color, "ветка слияния: свой цвет")
   assertConnected(rows)
 })
 
@@ -66,7 +66,7 @@ test("octopus-слияние и несколько корней", () => {
 })
 
 test("слияние в уже ждущую дорожку", () => {
-  // Второй родитель слияния уже ждёт другая ветка — новая дорожка не нужна.
+  // Второй родитель слияния уже ждёт другая ветка: новая дорожка не нужна.
   const rows = new GraphLayout().push([c("f", "b"), c("m", "a", "b"), c("a", "b"), c("b")]).rows
   assert.deepEqual(rows.map(brief), ["@0 ↓0", "@1 ↓1,0 |0", "@1 ↑1 ↓1 |0", "@0 ↑0,1"])
   assertConnected(rows)

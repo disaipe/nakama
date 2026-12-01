@@ -39,16 +39,16 @@ function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info
 
 /**
  * Ответ агента в Markdown (GFM: таблицы, списки задач). Ссылки не открываются в окне
- * приложения (у плагинов нет `openUrl`) — щелчок копирует адрес; картинки показываются ссылкой.
+ * приложения (у плагинов нет `openUrl`), щелчок копирует адрес; картинки показываются ссылкой.
  */
-export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: PluginContext; text: string; /** Ответ агента: `MEDIA:` в тексте — ссылкой на файл. */ media?: MediaHost }) {
+export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: PluginContext; text: string; /** Ответ агента: `MEDIA:` в тексте ссылкой на файл. */ media?: MediaHost }) {
   const components = useMemo<Components>(
     () => ({
       pre: ({ children }) => <>{children}</>,
       code: ({ className, children }) => {
         const info = /language-([\w+#.-]+)/.exec(className ?? "")?.[1] ?? ""
         const code = String(children ?? "")
-        // Блок — с языком или многострочный; иначе — код внутри строки.
+        // Блок: с языком или многострочный; иначе код внутри строки.
         if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} />
         return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">{children}</code>
       },

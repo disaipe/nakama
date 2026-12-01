@@ -5,7 +5,7 @@ import { EditSession, editKey, type EditTarget } from "./edit-session.ts"
 import { Observable } from "./observable.ts"
 import type { Repos } from "./repos.ts"
 
-/** `view` — diff (выбор строк для подготовки), `edit` — правка прямо в diff, `file` — весь файл. */
+/** `view`: diff (выбор строк для подготовки), `edit`: правка прямо в diff, `file`: весь файл. */
 export type EditMode = "view" | "edit" | "file"
 const MODES: readonly EditMode[] = ["view", "edit", "file"]
 

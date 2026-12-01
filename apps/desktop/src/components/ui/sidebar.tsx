@@ -61,7 +61,7 @@ function SidebarProvider({
   ...props
 }: React.ComponentProps<"div"> & {
   defaultOpen?: boolean
-  /** Ctrl+B сворачивает панель. Вложенному провайдеру (сайдбар в диалоге) — `false`. */
+  /** Ctrl+B сворачивает панель. Вложенному провайдеру (сайдбар в диалоге): `false`. */
   keyboardShortcut?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -97,12 +97,12 @@ function SidebarProvider({
   React.useEffect(() => {
     if (!keyboardShortcut) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Сочетание уже обработал редактор (Ctrl+B — жирный в тексте или ячейке таблицы).
+      // Сочетание уже обработал редактор (Ctrl+B: жирный в тексте или ячейке таблицы).
       if (event.defaultPrevented) return
       // Пока открыт модальный диалог, панель за ним не трогаем.
       if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return
       if (
-        // По физической клавише: в русской раскладке event.key — «и», а не «b».
+        // По физической клавише: в русской раскладке event.key: «и», а не «b».
         event.code === `Key${SIDEBAR_KEYBOARD_SHORTCUT.toUpperCase()}` &&
         (event.metaKey || event.ctrlKey)
       ) {

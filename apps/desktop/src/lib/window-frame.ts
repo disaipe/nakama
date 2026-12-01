@@ -7,8 +7,8 @@ import { Store } from "./store"
 import { useStore } from "./use-store"
 
 /**
- * Рамка окна: `custom` — без системной рамки, кнопки окна и перетаскивание рисует приложение
- * (по умолчанию, `decorations: false` в tauri.conf.json); `system` — рамка оконного менеджера.
+ * Рамка окна: `custom`: без системной рамки, кнопки окна и перетаскивание рисует приложение
+ * (по умолчанию, `decorations: false` в tauri.conf.json); `system`: рамка оконного менеджера.
  */
 export type WindowFrame = "custom" | "system"
 

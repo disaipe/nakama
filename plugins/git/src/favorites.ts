@@ -48,7 +48,7 @@ export class Favorites extends Observable {
     this.save(repo, list.includes(ref) ? list.filter((n) => n !== ref) : [...list, ref])
   }
 
-  /** Локальную ветку переименовали — отметка переезжает на новое имя. */
+  /** Локальную ветку переименовали: отметка переезжает на новое имя. */
   rename(repo: string, from: string, to: string) {
     const list = this.stored()[repo] ?? []
     if (list.includes(`refs/heads/${from}`)) this.save(repo, renamed(list, `refs/heads/${from}`, `refs/heads/${to}`))

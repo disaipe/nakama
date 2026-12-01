@@ -141,7 +141,7 @@ async fn health_and_auth() {
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
-    // Неверный код — 403, после 10 неверных — 429 даже для верного.
+    // Неверный код даёт 403, после 10 неверных будет 429 даже для верного.
     for _ in 0..10 {
         let (s, _) = srv
             .json(
@@ -282,7 +282,7 @@ async fn sync_between_two_devices() {
         .await;
     assert_eq!((s, &got[..]), (StatusCode::OK, text));
 
-    // A и B правят одну версию: A первым, у B — конфликт.
+    // A и B правят одну версию: A первым, у B конфликт.
     let h2 = srv.upload(&a, v, b"A").await;
     let h3 = srv.upload(&b, v, b"B").await;
     let (_, r) = srv
@@ -556,7 +556,7 @@ async fn encrypted_vault() {
         .await;
     assert_eq!(key_b.open_content(&bytes).unwrap(), "тайна".as_bytes());
 
-    // На диске сервера — только шифротекст.
+    // На диске сервера только шифротекст.
     let on_disk = std::fs::read(srv.state.blobs.path(v, &blob)).unwrap();
     assert!(!String::from_utf8_lossy(&on_disk).contains("тайна"));
 }
@@ -632,7 +632,7 @@ async fn gc_removes_old_versions_and_files() {
         Some(json!({"changes": [{"key": "a.md", "base": 1, "blob": h2}]})),
     )
     .await;
-    // Через два часа: прежняя версия и её содержимое — удалены, текущая — на месте.
+    // Через два часа: прежняя версия и её содержимое удалены, текущая на месте.
     let removed = srv.state.gc(now_ms() + 2 * 60 * 60 * 1000).await.unwrap();
     assert_eq!(removed, 1);
     assert!(!srv.state.blobs.path(v, &h1).exists());
@@ -735,7 +735,7 @@ async fn admin_setup_login_and_devices() {
         (StatusCode::OK, Some(true), Some(false))
     );
 
-    // Без X-Nakama-Admin, с коротким паролем — отказ; затем пароль задаётся один раз.
+    // Без X-Nakama-Admin, с коротким паролем: отказ; затем пароль задаётся один раз.
     let pw = json!({"password": "пароль-админа"});
     let (s, _, _) = admin(
         &srv,
@@ -792,7 +792,7 @@ async fn admin_setup_login_and_devices() {
         (Some(false), Some(true))
     );
 
-    // Без сессии и без заголовка — отказ.
+    // Без сессии и без заголовка: отказ.
     let (s, _, _) = admin(&srv, Method::GET, "/admin/api/devices", None, false, None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, _, _) = admin(
@@ -851,7 +851,7 @@ async fn admin_setup_login_and_devices() {
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["name"], "Телефон");
 
-    // Переименовать: пустое имя — ошибка, неизвестное устройство — 404.
+    // Переименовать: пустое имя даёт ошибка, неизвестное устройство даёт 404.
     let uri = format!("/admin/api/devices/{id}");
     let (s, _, _) = admin(
         &srv,
@@ -965,7 +965,7 @@ async fn admin_setup_login_and_devices() {
     .await;
     assert!(list.as_array().unwrap().is_empty());
 
-    // Выход гасит сессию; вход — по паролю.
+    // Выход гасит сессию; вход по паролю.
     let (s, _, c) = admin(
         &srv,
         Method::POST,

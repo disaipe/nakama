@@ -18,7 +18,7 @@ export const REPO_PAGE = "repo"
 /** Рабочий каталог: основной (первый) или связанный worktree. */
 export interface TreeState {
   wt: GitWorktree
-  /** `null` — ещё не загружено или каталога нет. */
+  /** `null`: ещё не загружено или каталога нет. */
   info: GitInfo | null
   status: GitStatus | null
   error?: string
@@ -26,7 +26,7 @@ export interface TreeState {
 
 export interface RepoState {
   repo: GitRepo
-  /** Первый — основной рабочий каталог. */
+  /** Первый: основной рабочий каталог. */
   trees: TreeState[]
   /** Ветки, удалённые ветки и теги (для списка в левой панели и меню). */
   refs?: GitRef[]
@@ -182,7 +182,7 @@ export class Repos extends Observable {
   }
 
   /**
-   * Одна задача на ключ: пока она идёт, новые запросы склеиваются в один повтор —
+   * Одна задача на ключ: пока она идёт, новые запросы склеиваются в один повтор:
    * шквал событий от checkout или сборки не запускает git десятки раз.
    */
   private serial(key: string, fn: () => Promise<void>): Promise<void> {
@@ -217,7 +217,7 @@ export class Repos extends Observable {
 
   private async loadRepo(path: string) {
     try {
-      // Каталог могли удалить или вернуть — флаг `exists` берём свежий.
+      // Каталог могли удалить или вернуть: флаг `exists` берём свежий.
       const repo = (await this.ctx.git.repos()).find((r) => r.path === path)
       if (!repo) return
       if (!repo.exists) {
@@ -251,12 +251,12 @@ export class Repos extends Observable {
 
   onChange(change: GitChange) {
     if (!this.list.some((r) => r.repo.path === change.repo)) return
-    // Изменились только файлы — хватит статуса этих рабочих каталогов.
+    // Изменились только файлы: хватит статуса этих рабочих каталогов.
     if (change.what.every((w) => w === "files")) void this.refreshTrees(change.repo, change.worktrees)
     else void this.refresh(change.repo)
   }
 
-  /** Скопировать в буфер обмена; `message` — ключ перевода для уведомления. */
+  /** Скопировать в буфер обмена; `message`: ключ перевода для уведомления. */
   /** Открыть рабочий каталог в файловом менеджере. */
   async reveal(path: string) {
     try {

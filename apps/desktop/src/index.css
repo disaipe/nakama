@@ -2,7 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
-/* Значения токенов (цвета, шрифт, скругление) — тема оформления, см. комментарий в файле. */
+/* Значения токенов (цвета, шрифт, скругление): тема оформления, см. комментарий в файле. */
 @import "./themes/default.css";
 /* Классы prose: описание плагина (README.md). */
 @plugin "@tailwindcss/typography";
@@ -96,7 +96,7 @@
     /* Высота шапки приложения (вкладки, кнопки панелей): страницы плагинов считают от неё высоту колонок. */
     --app-header: 2.5rem;
     /* Размеры шрифта из настроек приложения (src/lib/app-settings.ts ставит их на <html>);
-       здесь — значения по умолчанию. */
+       здесь: значения по умолчанию. */
     --content-font-size: 14px;
     --sidebar-scale: 1;
 }
@@ -113,7 +113,7 @@
     }
   /*
    * Курсор-рука у всего, что нажимается (Tailwind 4 оставляет кнопкам обычную стрелку):
-   * кнопки, ссылки, вкладки, пункты меню и списков, переключатели — в ядре и в плагинах.
+   * кнопки, ссылки, вкладки, пункты меню и списков, переключатели, в ядре и в плагинах.
    * Слой base: утилиты (`cursor-text`, `cursor-grab`, `cursor-not-allowed`) его перекрывают.
    */
   :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"], summary, select, a[href], label:has(> input[type="checkbox"], > input[type="radio"])):not(:disabled, [aria-disabled="true"], [data-disabled]) {
@@ -123,7 +123,7 @@
 
 /*
  * «Размер шрифта бокового меню»: внутри левой панели шаг отступов и размеры текста Tailwind
- * умножаются на --sidebar-scale — текст, высота строк, отступы и значки (size-4) меняются вместе,
+ * умножаются на --sidebar-scale: текст, высота строк, отступы и значки (size-4) меняются вместе,
  * в ядре и в секциях плагинов (их утилиты читают те же переменные). Ширину панели задаёт
  * --sidebar-width, она не меняется.
  */
@@ -148,7 +148,7 @@ html[data-resizing="row"] * {
 }
 
 /* MarqueeText: длинная подпись при наведении (или выделении с клавиатуры) после короткой паузы
-   плавно доезжает до конца и остаётся там; убрали курсор — быстро возвращается. */
+   плавно доезжает до конца и остаётся там; убрали курсор, быстро возвращается. */
 .marquee > span {
   transition: transform 0.2s ease-out;
 }
@@ -156,7 +156,7 @@ html[data-resizing="row"] * {
   transform: translateX(var(--marquee-shift));
   transition: transform var(--marquee-duration, 2s) linear 0.4s;
 }
-/* Без анимации — переносим текст, чтобы его всё равно можно было прочитать. */
+/* Без анимации: переносим текст, чтобы его всё равно можно было прочитать. */
 @media (prefers-reduced-motion: reduce) {
   :is(:hover, [data-highlighted]) > .marquee[data-overflow] > span {
     transform: none;

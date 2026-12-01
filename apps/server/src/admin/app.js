@@ -27,7 +27,7 @@ const STRINGS = {
     "invite.copy": "Copy",
     "invite.copied": "Copied",
     "invite.expires": "valid for {time}",
-    "invite.expired": "The code has expired — create a new one",
+    "invite.expired": "The code has expired. Create a new one",
     "invite.used": "“{name}” is connected",
     "devices.title": "Devices",
     "devices.count": "{n} connected",
@@ -64,12 +64,12 @@ const STRINGS = {
     cancel: "Отмена",
     actions: "Действия",
     "setup.title": "Задайте пароль администратора",
-    "setup.text": "На этой странице — управление сервером синхронизации: коды для новых устройств и список подключённых. Задайте пароль, чтобы закрыть её.",
+    "setup.text": "На этой странице управление сервером синхронизации: коды для новых устройств и список подключённых. Задайте пароль, чтобы закрыть её.",
     "setup.password": "Пароль (не короче 8 символов)",
     "setup.repeat": "Повторите пароль",
     "setup.submit": "Задать пароль",
     "setup.reset": "Если пароль забудется, сбросьте его на сервере и задайте новый здесь же:",
-    "setup.short": "Пароль — не короче 8 символов.",
+    "setup.short": "Пароль должен быть не короче 8 символов.",
     "setup.mismatch": "Пароли не совпадают.",
     "login.title": "Вход",
     "login.password": "Пароль администратора",
@@ -82,7 +82,7 @@ const STRINGS = {
     "invite.copy": "Скопировать",
     "invite.copied": "Скопировано",
     "invite.expires": "действует ещё {time}",
-    "invite.expired": "Срок кода истёк — создайте новый",
+    "invite.expired": "Срок кода истёк. Создайте новый",
     "invite.used": "«{name}» подключено",
     "devices.title": "Устройства",
     "devices.count": "подключено: {n}",
@@ -156,7 +156,7 @@ const dateFmt = new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: 
 const relFmt = new Intl.RelativeTimeFormat(lang, { numeric: "auto" })
 
 function formatWhen(ms) {
-  if (!ms) return "—"
+  if (!ms) return t("devices.never")
   const diff = (ms - Date.now()) / 1000
   const abs = Math.abs(diff)
   if (abs < 60) return relFmt.format(0, "second")
@@ -230,7 +230,7 @@ async function start() {
   }
 }
 
-/** Сессия кончилась (истекла, пароль сброшен) — на вход. */
+/** Сессия кончилась (истекла, пароль сброшен): на вход. */
 function handleAuth(e) {
   if (e instanceof RequestError && e.status === 401) {
     stopTimers()
@@ -291,7 +291,7 @@ $("logout").addEventListener("click", async () => {
 // ---- Приглашение ----
 
 let inviteTimer = 0
-/** Время создания действующего кода: новое устройство после него — подключилось по коду. */
+/** Время создания действующего кода: новое устройство после него подключилось по коду. */
 let inviteSince = 0
 
 function finishInvite(text) {
@@ -323,7 +323,7 @@ $("invite-create").addEventListener("click", async (ev) => {
         refreshDevices()
         return
       }
-      // Пока код действует — чаще смотреть, не подключилось ли устройство.
+      // Пока код действует, чаще смотреть, не подключилось ли устройство.
       if (left % 3 === 0 && document.visibilityState === "visible") refreshDevices()
       const m = Math.floor(left / 60)
       const s = String(left % 60).padStart(2, "0")
@@ -367,7 +367,7 @@ function confirmDialog(title, text, okLabel) {
 // ---- Устройства ----
 
 let editing = null
-/** Самое позднее подключение в прошлом списке: новое после него — только что подключено. */
+/** Самое позднее подключение в прошлом списке: новое после него только что подключено. */
 let lastKnown = null
 
 function deviceRow(d) {

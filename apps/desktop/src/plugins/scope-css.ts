@@ -1,11 +1,11 @@
 /**
  * Изоляция стилей плагина: правила его `main.css` действуют только внутри того, что
- * рисует сам плагин (страница, секции панелей, панель настроек — ядро оборачивает их
+ * рисует сам плагин (страница, секции панелей, панель настроек: ядро оборачивает их
  * в `[data-plugin-scope="<id>"]`). Иначе утилита плагина вроде `.hidden` перебивает
  * одноимённую утилиту приложения (`hidden md:flex` у левой панели) или другого плагина.
  *
  * Правило, где только CSS-переменные (`:root { --x }`, `.dark { --x }`, начальные `--tw-*`),
- * остаётся общим — так работают цвета тем. `@keyframes`, `@property`, `@font-face` тоже
+ * остаётся общим: так работают цвета тем. `@keyframes`, `@property`, `@font-face` тоже
  * общие. Остальным селекторам добавляется условие «внутри области плагина» у самого
  * элемента: `.a .b::before` → `.a .b:where([data-plugin-scope="id"] *)::before`.
  * `:where()` не меняет специфичность, поэтому порядок слоёв и утилит прежний.
@@ -49,7 +49,7 @@ export function scopeSelector(selector: string, id: string): string {
   return selector.slice(0, m.index) + cond + selector.slice(m.index)
 }
 
-/** Только CSS-переменные — правило общее (темы, значения по умолчанию). */
+/** Только CSS-переменные: правило общее (темы, значения по умолчанию). */
 function onlyCustomProperties(style: CSSStyleDeclaration): boolean {
   if (style.length === 0) return false
   for (let i = 0; i < style.length; i++) if (!style[i].startsWith("--")) return false
@@ -64,7 +64,7 @@ function scopeRules(rules: CSSRuleList, id: string) {
           .map((s) => scopeSelector(s, id))
           .join(", ")
       }
-      // Вложенные правила (CSS nesting) относительны родителю — уже внутри области.
+      // Вложенные правила (CSS nesting) относительны родителю: уже внутри области.
     } else if ("cssRules" in rule && !(rule instanceof CSSKeyframesRule)) {
       // @layer, @media, @supports, @container.
       scopeRules((rule as CSSGroupingRule).cssRules, id)

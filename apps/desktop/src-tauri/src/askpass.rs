@@ -1,15 +1,15 @@
-//! Запросы `ssh` (пароль, passphrase ключа, подтверждение ключа сервера) — через
+//! Запросы `ssh` (пароль, passphrase ключа, подтверждение ключа сервера) идут через
 //! `SSH_ASKPASS`, когда у хоста включено «Запоминать пароль».
 //!
 //! `ssh` запускает `SSH_ASKPASS` (это сам `nakama`: `main.rs` видит `NAKAMA_ASKPASS_SOCKET`
 //! и работает помощником) с текстом запроса. Помощник передаёт запрос приложению через
 //! unix-сокет `<папка данных>/askpass.sock` (права 0600) с токеном сеанса; приложение
 //! отвечает сохранённым секретом из системного хранилища или спрашивает пользователя в
-//! диалоге ядра (событие `terminal://askpass`, ответ — `terminal_askpass_reply`).
+//! диалоге ядра (событие `terminal://askpass`, ответ: `terminal_askpass_reply`).
 //!
 //! Секрет не попадает ни в аргументы, ни в файлы, ни в плагин: его видят только диалог
 //! ядра, системное хранилище и `ssh`. Сохранённый секрет отдаётся один раз на запрос
-//! сеанса: `ssh` спросил снова (секрет не подошёл) — спрашиваем пользователя.
+//! сеанса: `ssh` спросил снова (секрет не подошёл), спрашиваем пользователя.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{BufRead, BufReader, Write};
@@ -33,9 +33,9 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
-    /// Пароль или passphrase — можно запомнить.
+    /// Пароль или passphrase: можно запомнить.
     Secret,
-    /// Одноразовый код и прочие вопросы — вводится, не запоминается.
+    /// Одноразовый код и прочие вопросы: вводится, не запоминается.
     Code,
     /// «Are you sure you want to continue connecting (yes/no/[fingerprint])?»
     Confirm,
@@ -72,7 +72,7 @@ struct Ctx {
     asked: HashMap<String, u32>,
 }
 
-/// Запоминаемые хосты и имена сохранённых секретов (сами секреты — в хранилище).
+/// Запоминаемые хосты и имена сохранённых секретов (сами секреты в хранилище).
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Remembered {
     /// Хосты (`config:<alias>`, `saved:<id>`), для которых включено «Запоминать».
@@ -83,7 +83,7 @@ pub struct Remembered {
     pub stored: BTreeMap<String, BTreeSet<String>>,
 }
 
-/// Ответ диалога: текст и «запомнить»; `None` — отмена.
+/// Ответ диалога: текст и «запомнить»; `None` означает отмену.
 type Reply = Option<(String, bool)>;
 
 pub type OnAsk = Box<dyn Fn(Ask) + Send + Sync>;
@@ -158,7 +158,7 @@ impl Askpass {
         self.remembered.lock().unwrap().targets.contains(target)
     }
 
-    /// Включить или выключить «Запоминать»; выключили — сохранённые секреты удаляются.
+    /// Включить или выключить «Запоминать»; выключили: сохранённые секреты удаляются.
     pub fn set_remember(&self, target: &str, on: bool) -> Result<(), String> {
         let mut r = self.remembered.lock().unwrap();
         if on {
@@ -173,12 +173,12 @@ impl Askpass {
         Ok(())
     }
 
-    /// Хост удалён — забыть всё о нём.
+    /// Хост удалён: забыть всё о нём.
     pub fn forget(&self, target: &str) {
         let _ = self.set_remember(target, false);
     }
 
-    /// Переменные окружения `ssh` для сеанса (`None` — у хоста не включено «Запоминать»).
+    /// Переменные окружения `ssh` для сеанса (`None`: у хоста не включено «Запоминать»).
     pub fn env_for(&self, plugin: &str, target: &str, host: &str) -> Option<Vec<(String, String)>> {
         if !self.is_remembered(target) {
             return None;
@@ -202,14 +202,14 @@ impl Askpass {
         ])
     }
 
-    /// Сеанс закончился — его токен больше не принимается.
+    /// Сеанс закончился: его токен больше не принимается.
     pub fn end(&self, env: &[(String, String)]) {
         if let Some((_, t)) = env.iter().find(|(k, _)| k == TOKEN_ENV) {
             self.sessions.lock().unwrap().remove(t);
         }
     }
 
-    /// Ответ пользователя из диалога: `None` — отмена.
+    /// Ответ пользователя из диалога: `None` означает отмену.
     pub fn reply(&self, request: &str, answer: Option<String>, remember: bool) {
         if let Some(tx) = self.waiting.lock().unwrap().remove(request) {
             let _ = tx.send(answer.map(|a| (a, remember)));
@@ -290,8 +290,8 @@ struct Request {
     prompt: String,
 }
 
-/// `nakama` запущен как `SSH_ASKPASS`: передать запрос приложению, ответ — в stdout.
-/// `None` — это обычный запуск приложения.
+/// `nakama` запущен как `SSH_ASKPASS`: передать запрос приложению, ответ в stdout.
+/// `None`: это обычный запуск приложения.
 pub fn helper() -> Option<i32> {
     let socket = std::env::var_os(SOCKET_ENV)?;
     let token = std::env::var(TOKEN_ENV).ok()?;
@@ -368,17 +368,17 @@ mod tests {
             .permissions()
             .mode();
         assert_eq!(mode & 0o777, 0o600);
-        // «Запоминать» не включено — askpass не нужен.
+        // «Запоминать» не включено: askpass не нужен.
         assert!(ap.env_for("terminal", "config:h", "h").is_none());
         ap.set_remember("config:h", true).unwrap();
         let env = ap.env_for("terminal", "config:h", "h").unwrap();
         let token = env.iter().find(|(k, _)| k == TOKEN_ENV).unwrap().1.clone();
         let socket = dir.path().join("askpass.sock");
 
-        // Чужой токен — отказ без диалога.
+        // Чужой токен: отказ без диалога.
         assert_eq!(ask(&socket, "bad", "pw: "), None);
 
-        // Первый раз — диалог; пользователь отвечает и просит запомнить.
+        // Первый раз: диалог; пользователь отвечает и просит запомнить.
         let answer_next = |ap: Arc<Askpass>,
                            asks: Arc<Mutex<Vec<Ask>>>,
                            n: usize,
@@ -412,16 +412,16 @@ mod tests {
             Some("s3cret")
         );
         assert_eq!(asks.lock().unwrap().len(), 1);
-        // ssh спросил снова (не подошёл) — диалог; отмена.
+        // ssh спросил снова (не подошёл): диалог; отмена.
         let t = answer_next(ap.clone(), asks.clone(), 1, None);
         assert_eq!(ask(&socket, &token2, "u@h's password: "), None);
         t.join().unwrap();
 
-        // Сеанс закончился — токен не принимается.
+        // Сеанс закончился: токен не принимается.
         ap.end(&env2);
         assert_eq!(ask(&socket, &token2, "u@h's password: "), None);
 
-        // Выключили «Запоминать» — секреты удалены.
+        // Выключили «Запоминать»: секреты удалены.
         ap.set_remember("config:h", false).unwrap();
         assert!(ap.remembered().stored.is_empty());
         assert!(

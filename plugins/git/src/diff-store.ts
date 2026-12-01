@@ -20,7 +20,7 @@ export interface DiffTarget {
 
 export type DiffMode = "unified" | "split"
 export const DIFF_MODE_DEFAULT: DiffMode = "unified"
-/** «Весь файл» — столько строк контекста (как `MAX_CONTEXT` в ядре). */
+/** «Весь файл»: столько строк контекста (как `MAX_CONTEXT` в ядре). */
 export const FULL_CONTEXT = 1_000_000
 
 export const sameTarget = (a: DiffTarget | null, b: DiffTarget | null) =>
@@ -29,7 +29,7 @@ export const sameTarget = (a: DiffTarget | null, b: DiffTarget | null) =>
 export class DiffStore extends Observable {
   target: DiffTarget | null = null
   file: FileDiff | null = null
-  /** Заголовок файла из текста diff — для патчей частичного индексирования. */
+  /** Заголовок файла из текста diff для патчей частичного индексирования. */
   header: string | null = null
   /** Выбранные строки изменений (частичное индексирование). */
   selected = new Set<DiffLine>()
@@ -110,7 +110,7 @@ export class DiffStore extends Observable {
       const files = parseDiff(res.text)
       this.file = files[0] ?? null
       this.header = fileHeader(res.text)
-      // Строки после перечитывания — новые объекты: прежний выбор к ним не относится.
+      // Строки после перечитывания: новые объекты: прежний выбор к ним не относится.
       this.selected = new Set()
       this.anchor = null
       this.empty = files.length === 0
@@ -124,7 +124,7 @@ export class DiffStore extends Observable {
     this.notify()
   }
 
-  /** Выбрать или снять строку; с Shift — все изменения от предыдущей выбранной до этой. */
+  /** Выбрать или снять строку; с Shift все изменения от предыдущей выбранной до этой. */
   toggle(line: DiffLine, range: boolean) {
     if (line.kind === "ctx" || !this.file) return
     const next = new Set(this.selected)
@@ -145,7 +145,7 @@ export class DiffStore extends Observable {
     this.notify()
   }
 
-  /** Файлы или индекс рабочего каталога изменились — diff незакоммиченного файла перечитать. */
+  /** Файлы или индекс рабочего каталога изменились: diff незакоммиченного файла перечитать. */
   onRepoChange(change: GitChange) {
     const target = this.target
     if (!target || target.kind === "commit") return

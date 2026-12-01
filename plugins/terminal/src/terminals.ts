@@ -19,7 +19,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11"
 import { formatDuration, parseShellMark, type ShellMark } from "./activity.ts"
 import { isTerminalReport } from "./reports.ts"
 
-/** Страница терминала: ресурс вкладки — id сеанса. */
+/** Страница терминала: ресурс вкладки: id сеанса. */
 export const TERM_PAGE = "term"
 export const PROFILES_PAGE = "profiles"
 export const HOSTS_PAGE = "hosts"
@@ -32,11 +32,11 @@ interface Meta {
   profile: string
   cwd?: string
   title: string
-  /** Имя от пользователя: закреплено на вкладке, заголовок от программы — в подсказке. */
+  /** Имя от пользователя: закреплено на вкладке, заголовок от программы в подсказке. */
   name?: string
   /** Сеанс tmux: после перезапуска приложения вкладка подключится к нему снова. */
   tmux?: string
-  /** Подключение SSH: перезапуск подключается снова, заголовок вкладки — имя хоста. */
+  /** Подключение SSH: перезапуск подключается снова, заголовок вкладки: имя хоста. */
   ssh?: TerminalSshTarget
 }
 
@@ -58,9 +58,9 @@ export class Entry {
   exit: TerminalExit | null = null
   /** Заголовок от программы (OSC 0/2): каталог, команда. */
   title = ""
-  /** Что передано tmux о меню правого клика (`null` — ещё ничего). */
+  /** Что передано tmux о меню правого клика (`null`: ещё ничего). */
   appMenu: boolean | null = null
-  /** Оболочка шлёт метки OSC 133: занятость — по ним, а не по опросу ядра. */
+  /** Оболочка шлёт метки OSC 133: занятость по ним, а не по опросу ядра. */
   marks = false
   /** Строка следующей команды (OSC 633;E). */
   pendingCommand: string | null = null
@@ -117,7 +117,7 @@ function toRgb(color: string, fallback: string): string {
   probe.fillStyle = color
   probe.fillRect(0, 0, 1, 1)
   const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
-  // theme-colors: data — не цвет, а перевод значения токена в формат xterm.
+  // theme-colors: data не цвет, а перевод значения токена в формат xterm.
   return a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${(a / 255).toFixed(3)})`
 }
 
@@ -167,13 +167,13 @@ export class Terminals {
   private readonly ctx: PluginContext
   private readonly entries = new Map<string, Entry>()
   private readonly listeners = new Set<() => void>()
-  /** Сеансы, которые знает ядро (живые и завершившиеся), — по id. */
+  /** Сеансы, которые знает ядро (живые и завершившиеся), по id. */
   private live = new Map<string, TerminalSession>()
   /** Сеансы, открытые до этого окна (перезагрузка, переустановка плагина): ядро повторит их вывод. */
   private restored = new Set<string>()
   profiles: TerminalProfileInfo[] = []
   defaultProfile = ""
-  /** Версия tmux или `null` — не установлен (профили с tmux не запустятся). */
+  /** Версия tmux или `null`: не установлен (профили с tmux не запустятся). */
   tmuxVersion: string | null = null
   /** Сеансы tmux плагина без вкладки (оставлены в фоне). */
   background: TerminalTmuxSession[] = []
@@ -189,10 +189,10 @@ export class Terminals {
   /** Вкладки, которые закрываются с сохранением сеанса tmux. */
   private keepTmux = new Set<string>()
   ready = false
-  /** Размер последнего видимого терминала — с ним запускается следующий. */
+  /** Размер последнего видимого терминала: с ним запускается следующий. */
   private size = { cols: 100, rows: 30 }
   private themeObserver: MutationObserver | null = null
-  /** Растёт при любом изменении — для useSyncExternalStore. */
+  /** Растёт при любом изменении, для useSyncExternalStore. */
   revision = 0
   /** Занятые терминалы: id вкладки или `bg:<сеанс tmux>` (опрос ядра или метки оболочки). */
   busy = new Map<string, Busy>()
@@ -204,11 +204,11 @@ export class Terminals {
     ctx.terminal.onActivity((a) => this.onActivity(a))
     ctx.tabs.subscribe(() => this.syncTabs())
     ctx.settings.subscribe(() => this.applySettings())
-    // Конфиг SSH могли поправить в редакторе — перечитать, когда окно снова в фокусе.
+    // Конфиг SSH могли поправить в редакторе, перечитать, когда окно снова в фокусе.
     const onFocus = () => void this.refreshSsh()
     window.addEventListener("focus", onFocus)
     ctx.onDispose(() => window.removeEventListener("focus", onFocus))
-    // Тема приложения сменилась — перекрасить терминалы.
+    // Тема приложения сменилась: перекрасить терминалы.
     this.themeObserver = new MutationObserver(() => {
       const theme = themeOf()
       for (const e of this.entries.values()) e.term.options.theme = theme
@@ -263,7 +263,7 @@ export class Terminals {
     this.notify()
   }
 
-  /** Вкладки, чей процесс ушёл вместе с приложением, но сеанс tmux жив, — подключить снова. */
+  /** Вкладки, чей процесс ушёл вместе с приложением, но сеанс tmux жив: подключить снова. */
   private async reattach() {
     const alive = new Set((await this.ctx.terminal.tmuxSessions()).map((s) => s.name))
     for (const id of this.ctx.tabs.list(TERM_PAGE)) {
@@ -293,7 +293,7 @@ export class Terminals {
     this.notify()
   }
 
-  /** Сеанс tmux из фона — во вкладку. */
+  /** Сеанс tmux из фона во вкладку. */
   async openBackground(name: string) {
     try {
       const own = this.background.find((b) => b.name === name)?.title ?? undefined
@@ -341,13 +341,13 @@ export class Terminals {
     return this.meta(id)?.name || this.autoTitle(id)
   }
 
-  /** Автоматическое название: у SSH — хост, иначе заголовок от программы или профиль. */
+  /** Автоматическое название: у SSH хост, иначе заголовок от программы или профиль. */
   autoTitle(id: string): string {
     const meta = this.meta(id)
     return (meta?.ssh ? meta.title : this.entries.get(id)?.title || meta?.title) || id
   }
 
-  /** Имя от пользователя (пустое — снова автоматическое). */
+  /** Имя от пользователя (пустое: снова автоматическое). */
   async rename(key: string, value: string) {
     const name = value.trim().replace(/\p{Cc}/gu, " ").slice(0, 100).trim()
     this.renaming = null
@@ -363,7 +363,7 @@ export class Terminals {
       const entry = this.entries.get(key)
       this.ctx.tabs.update(TERM_PAGE, key, {
         title: this.displayTitle(key),
-        // Своё имя на вкладке — заголовок программы в подсказке; сняли — подсказка прежняя.
+        // Своё имя на вкладке, заголовок программы в подсказке; сняли, подсказка прежняя.
         tooltip: meta.ssh ? this.sshAddress(meta.ssh) : name && entry?.title ? entry.title : this.live.get(key)?.cwd,
       })
       if (meta.tmux) await this.ctx.terminal.renameTmux(meta.tmux, name)
@@ -385,13 +385,13 @@ export class Terminals {
     return !!this.live.get(id)?.tmux
   }
 
-  /** Профиль сеанса (вид терминала: копирование, меню); открытый из фона — основной. */
+  /** Профиль сеанса (вид терминала: копирование, меню); открытый из фона: основной. */
   private profileOf(id: string): TerminalProfileInfo | undefined {
     const pid = this.live.get(id)?.profile || this.meta(id)?.profile
     return this.profiles.find((p) => p.id === pid) ?? this.profiles.find((p) => p.id === this.defaultProfile)
   }
 
-  /** Сеансам tmux — чьё меню по правому клику: приложения или tmux (по профилю). */
+  /** Сеансам tmux: чьё меню по правому клику: приложения или tmux (по профилю). */
   private syncTmuxMenus() {
     for (const e of this.entries.values()) {
       if (e.state !== "running" || !this.isTmux(e.id)) continue
@@ -402,7 +402,7 @@ export class Terminals {
     }
   }
 
-  /** Правый клик: меню WebKit — никогда; меню приложения — если профиль не отключил и программа не ждёт мышь. */
+  /** Правый клик: меню WebKit никогда; меню приложения, если профиль не отключил и программа не ждёт мышь. */
   private async onContextMenu(entry: Entry, e: MouseEvent) {
     e.preventDefault()
     const profile = this.profileOf(entry.id)
@@ -448,7 +448,7 @@ export class Terminals {
     this.notify()
   }
 
-  /** Профиль запустился после подтверждения в диалоге — снять с него отметку. */
+  /** Профиль запустился после подтверждения в диалоге: снять с него отметку. */
   private refreshApproval(profile: string) {
     if (this.profiles.find((p) => p.id === profile)?.approved === false) void this.loadProfiles()
   }
@@ -472,7 +472,7 @@ export class Terminals {
     } catch (e) {
       if (e instanceof TerminalError && e.code === "declined") return null
       this.ctx.ui.toast(this.ctx.i18n.t("errors.spawn"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
-      // Профиль мог стать одобренным — обновить отметки.
+      // Профиль мог стать одобренным: обновить отметки.
       void this.loadProfiles()
       return null
     }
@@ -514,7 +514,7 @@ export class Terminals {
     return t.kind === "config" ? t.alias : (this.ssh.saved.find((x) => x.id === t.id)?.name ?? t.id)
   }
 
-  /** Подключение SSH во вкладке; `tmux` — по умолчанию из настройки плагина. */
+  /** Подключение SSH во вкладке; `tmux` по умолчанию из настройки плагина. */
   async connect(target: TerminalSshTarget, tmux = this.ctx.settings.get("sshTmux", false)) {
     try {
       const s = await this.ctx.terminal.connectSsh({ target, tmux: tmux && !!this.tmuxVersion, ...this.size })
@@ -536,7 +536,7 @@ export class Terminals {
     const entry = this.entries.get(id)
     const size = { cols: entry?.term.cols ?? this.size.cols, rows: entry?.term.rows ?? this.size.rows }
     try {
-      // Сеанс tmux ещё жив (отключился только клиент) — подключиться, а не запускать заново.
+      // Сеанс tmux ещё жив (отключился только клиент): подключиться, а не запускать заново.
       const alive = meta?.tmux && this.tmuxVersion && (await this.ctx.terminal.tmuxSessions()).some((t) => t.name === meta.tmux)
       const s = alive
         ? await this.ctx.terminal.attachTmux({ name: meta.tmux!, profile: meta.profile, ...size })
@@ -562,7 +562,7 @@ export class Terminals {
   /**
    * Подключить вывод сеанса к xterm сразу, не дожидаясь показа вкладки: xterm отвечает на запросы
    * программы и без отрисовки. Иначе новый клиент tmux (вкладки после перезапуска приложения) ждёт
-   * ответа на DA, через 5 с перестаёт, а поздний ответ при первом показе вкладки отдаёт оболочке —
+   * ответа на DA, через 5 с перестаёт, а поздний ответ при первом показе вкладки отдаёт оболочке,
    * в строке ввода появляется `1;2c0;276;0c`.
    */
   wire(id: string) {
@@ -578,7 +578,7 @@ export class Terminals {
     if (e) return e
     const term = new Terminal({
       allowProposedApi: true,
-      // До показа — размер последнего терминала (с ним запущен процесс); при показе подгонит fit.
+      // До показа: размер последнего терминала (с ним запущен процесс); при показе подгонит fit.
       ...this.size,
       fontFamily: this.setting("fontFamily") || "monospace",
       fontSize: this.setting("fontSize"),
@@ -615,7 +615,7 @@ export class Terminals {
       }
       return true
     })
-    // OSC 52 — программа (tmux при выделении мышью, nvim) кладёт текст в буфер обмена. Чтение буфера («?») не отдаём.
+    // OSC 52: программа (tmux при выделении мышью, nvim) кладёт текст в буфер обмена. Чтение буфера («?») не отдаём.
     term.parser.registerOscHandler(52, (data) => {
       const b64 = data.slice(data.indexOf(";") + 1)
       if (!b64 || b64 === "?") return true
@@ -623,7 +623,7 @@ export class Terminals {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
         void writeClipboard(new TextDecoder().decode(bytes))
       } catch {
-        // не base64 — пропустить
+        // не base64: пропустить
       }
       return true
     })
@@ -650,9 +650,9 @@ export class Terminals {
     })
     term.onTitleChange((title) => {
       if (!title) return
-      // У SSH на вкладке — имя хоста; заголовок от удалённой программы — в подсказке.
+      // У SSH на вкладке имя хоста; заголовок от удалённой программы в подсказке.
       entry.title = title
-      // У SSH на вкладке — имя хоста, у переименованного — своё имя; заголовок программы — в подсказке.
+      // У SSH на вкладке имя хоста, у переименованного своё имя; заголовок программы в подсказке.
       const meta = this.meta(id)
       if (meta?.ssh || meta?.name) {
         this.ctx.tabs.update(TERM_PAGE, id, { tooltip: title })
@@ -674,7 +674,7 @@ export class Terminals {
       return
     }
     try {
-      // Первым ядро отдаёт последний вывод. У сеанса из прошлого окна его уже видел прежний xterm —
+      // Первым ядро отдаёт последний вывод. У сеанса из прошлого окна его уже видел прежний xterm,
       // запросы в нём (DA от tmux и т. п.) уже получили ответ.
       let replay = this.restored.delete(entry.id)
       const s = await this.ctx.terminal.attach(
@@ -707,7 +707,7 @@ export class Terminals {
     const text = exit.signal
       ? this.ctx.i18n.t("exit.signal", { signal: exit.signal })
       : this.ctx.i18n.t("exit.code", { code: exit.code })
-    // Процесса нет — курсор ввода не нужен (перезапуск — новая вкладка-сеанс с новым xterm).
+    // Процесса нет: курсор ввода не нужен (перезапуск: новая вкладка-сеанс с новым xterm).
     entry.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`)
   }
 
@@ -717,17 +717,17 @@ export class Terminals {
     if (s) this.live.set(id, { ...s, exit })
     const entry = this.entries.get(id)
     if (entry) {
-      // Ещё подключается — сообщение напишет attach после накопленного вывода (иначе оно будет дважды).
+      // Ещё подключается: сообщение напишет attach после накопленного вывода (иначе оно будет дважды).
       if (entry.state === "running") this.exitMessage(entry, exit)
       entry.exit = exit
       entry.state = "exited"
     }
-    // Оболочку закрыли как обычно (exit, Ctrl+D) — вкладка не нужна.
+    // Оболочку закрыли как обычно (exit, Ctrl+D): вкладка не нужна.
     if (exit.code === 0 && !exit.signal && this.setting("closeOnExit")) this.ctx.tabs.close(TERM_PAGE, id)
     this.notify()
   }
 
-  /** Вкладку закрыли — закрыть её сеанс и забыть его. */
+  /** Вкладку закрыли: закрыть её сеанс и забыть его. */
   private syncTabs() {
     if (!this.ready) return
     const open = new Set(this.ctx.tabs.list(TERM_PAGE))
@@ -782,9 +782,9 @@ export class Terminals {
 
   /** Опрос ядра: терминал занят или освободился. */
   private onActivity(a: TerminalActivity) {
-    // Оболочка сама сообщает о командах (OSC 133) — она точнее опроса.
+    // Оболочка сама сообщает о командах (OSC 133), она точнее опроса.
     if (a.id && this.entries.get(a.id)?.marks) return
-    // Сеанс tmux мог перейти между вкладкой и фоном — прежний ключ больше не нужен.
+    // Сеанс tmux мог перейти между вкладкой и фоном, прежний ключ больше не нужен.
     if (a.tmux) {
       const keys = [`bg:${a.tmux}`, ...[...this.live.values()].filter((s) => s.tmux === a.tmux).map((s) => s.id)]
       for (const k of keys) if (this.busy.has(k)) this.setBusy(k, null)
@@ -801,7 +801,7 @@ export class Terminals {
     if (!mark) return
     if (!entry.marks) {
       entry.marks = true
-      // Дальше занятость — по меткам; что насчитал опрос, снимаем.
+      // Дальше занятость по меткам; что насчитал опрос, снимаем.
       this.setBusy(entry.id, null)
     }
     if (mark.kind === "command") {
@@ -831,7 +831,7 @@ export class Terminals {
     return this.ctx.app.isFocused() && this.ctx.tabs.active(TERM_PAGE) === id && !!el?.isConnected && el.offsetParent !== null
   }
 
-  /** Команда завершилась: в фокусе — ничего, окно активно — toast, иначе — рабочий стол. */
+  /** Команда завершилась: в фокусе ничего, окно активно: toast, иначе рабочий стол. */
   private done(key: string, busy: Busy, code: number | null) {
     if (!this.setting("notifyDone")) return
     const bg = key.startsWith("bg:")
@@ -851,7 +851,7 @@ export class Terminals {
     }
   }
 
-  /** Сеансы ядра, у которых есть вкладка, — для списка в левой панели. */
+  /** Сеансы ядра, у которых есть вкладка, для списка в левой панели. */
   sessionList(): { id: string; title: string; state: EntryState }[] {
     return this.ctx.tabs.list(TERM_PAGE).map((id) => {
       const entry = this.entries.get(id)

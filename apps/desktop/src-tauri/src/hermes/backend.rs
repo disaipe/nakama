@@ -1,25 +1,25 @@
 //! Подключения к Hermes: этот компьютер, SSH-хост и адрес dashboard.
 //!
-//! **Этот компьютер** — `hermes gateway attach` (`mod.rs`, `system_attach`).
+//! **Этот компьютер**: `hermes gateway attach` (`mod.rs`, `system_attach`).
 //!
-//! **SSH** — так же, как этот компьютер: `ssh <alias> bash -s` выполняет на хосте
+//! **SSH**: так же, как этот компьютер: `ssh <alias> bash -s` выполняет на хосте
 //! `hermes [-p <профиль>] gateway attach --json` (только присоединиться: gateway хоста nakama не
 //! запускает и не перезапускает), `ssh -N -L` пробрасывает порт его loopback-листенера сюда, и
-//! ядро подключается тем же протоколом `hermes-gateway-v1` с одноразовым тикетом. Вход — только
-//! ключом или ssh-agent (`BatchMode`), alias — только из `~/.ssh/config`. Процессы `ssh` —
+//! ядро подключается тем же протоколом `hermes-gateway-v1` с одноразовым тикетом. Вход: только
+//! ключом или ssh-agent (`BatchMode`), alias только из `~/.ssh/config`. Процессы `ssh`
 //! с `PR_SET_PDEATHSIG` из потока-хранителя.
 //!
-//! Старый Hermes без `gateway attach` — как Hermes Desktop: свой `hermes serve --isolated` на
-//! loopback хоста с одноразовым ключом сессии (вторая строка stdin, не argv). Его `/api/ws` —
-//! прежний протокол: список сессий читается, история и создание — нет (плашка «устарел»).
+//! Старый Hermes без `gateway attach` работает как Hermes Desktop: свой `hermes serve --isolated` на
+//! loopback хоста с одноразовым ключом сессии (вторая строка stdin, не argv). Его `/api/ws`:
+//! прежний протокол: список сессий читается, история и создание недоступны (плашка «устарел»).
 //! Процесс живёт, пока открыт stdin первого `ssh`; конец stdin останавливает `serve`.
 //!
 //! Файлы хоста (картинки, превью, папки) у SSH ядро читает короткими командами по тому же SSH
 //! (`file_script`): REST gateway хоста без входа в dashboard их не отдаёт.
 //!
-//! **Адрес** — `hermes dashboard` с входом по логину и паролю: `POST /auth/password-login`
-//! даёт сессию (cookie), перед каждым подключением — одноразовый тикет `POST /api/auth/ws-ticket`.
-//! Пароль — в системном хранилище секретов, его спрашивает диалог ядра.
+//! **Адрес**: `hermes dashboard` с входом по логину и паролю: `POST /auth/password-login`
+//! даёт сессию (cookie), перед каждым подключением одноразовый тикет `POST /api/auth/ws-ticket`.
+//! Пароль в системном хранилище секретов, его спрашивает диалог ядра.
 //!
 //! У «адреса» ядро ходит к файлам хоста через тот же сервер (`Http`):
 //! `/api/fs/read-data-url`, `/api/fs/read-text`, `/api/fs/list`, `/api/fs/default-cwd`.
@@ -44,7 +44,7 @@ use crate::sync::secrets::Secrets;
 
 /// Подключение «этот компьютер»: есть всегда, удалить нельзя.
 pub const LOCAL: &str = "local";
-/// Сколько ждать запуска `hermes serve` на хосте (холодный старт на слабом хосте — десятки секунд).
+/// Сколько ждать запуска `hermes serve` на хосте (холодный старт на слабом хосте: десятки секунд).
 const SERVE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Сколько ждать проброса порта.
 const FORWARD_TIMEOUT: Duration = Duration::from_secs(20);
@@ -63,7 +63,7 @@ const DIRS_MAX: usize = 5000;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Target {
     Local,
-    /// Хост из `~/.ssh/config`; `program` — `hermes` на хосте (пусто — найти самому).
+    /// Хост из `~/.ssh/config`; `program`: `hermes` на хосте (пусто: найти самому).
     Ssh {
         host: String,
         #[serde(default)]
@@ -80,7 +80,7 @@ pub enum Target {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionSpec {
-    /// Пустой при создании — id выдаёт Rust.
+    /// Пустой при создании: id выдаёт Rust.
     #[serde(default)]
     pub id: String,
     pub name: String,
@@ -126,7 +126,7 @@ impl ConnectionSpec {
         !matches!(self.target, Target::Local)
     }
 
-    /// Проверить и привести поля (адрес — к одному виду). `hosts` — alias'ы `~/.ssh/config`.
+    /// Проверить и привести поля (адрес к одному виду). `hosts`: alias'ы `~/.ssh/config`.
     pub fn validate(&mut self, hosts: &[String]) -> Result<()> {
         self.name = self.name.trim().to_string();
         if self.name.is_empty() || !plain(&self.name, 80) {
@@ -234,7 +234,7 @@ impl Http {
     }
 }
 
-/// Версия Hermes по открытому `GET /api/status` (без входа); нет ответа — `None`.
+/// Версия Hermes по открытому `GET /api/status` (без входа); нет ответа: `None`.
 pub fn server_version(base: &str) -> Option<String> {
     let resp = client(Duration::from_secs(5))
         .get(format!("{base}/api/status"))
@@ -246,7 +246,7 @@ pub fn server_version(base: &str) -> Option<String> {
 
 // ---------- подключения ----------
 
-/// `profile` для запросов HTTP-сервера Hermes (`None` — по умолчанию).
+/// `profile` для запросов HTTP-сервера Hermes (`None`: по умолчанию).
 fn profile_query<'a>(
     path: Option<&'a str>,
     profile: Option<&'a str>,
@@ -257,7 +257,7 @@ fn profile_query<'a>(
         .collect()
 }
 
-/// Как ядро получает адрес и тикет gateway и ходит к файлам хоста. Файлы по умолчанию —
+/// Как ядро получает адрес и тикет gateway и ходит к файлам хоста. Файлы по умолчанию:
 /// через HTTP-сервер Hermes (`get_json`, правила Hermes: папка Hermes и рабочие папки сессий).
 pub trait Backend: Send + Sync {
     fn attach(&self, profile: Option<&str>) -> Result<Endpoint>;
@@ -320,7 +320,7 @@ fn not_remote() -> HermesError {
     )
 }
 
-/// Этот компьютер: `attach` — `hermes gateway attach`.
+/// Этот компьютер: `attach`: `hermes gateway attach`.
 pub struct LocalBackend(pub super::conn::Attach);
 
 impl Backend for LocalBackend {
@@ -335,7 +335,7 @@ impl Backend for LocalBackend {
 
 // ---------- SSH ----------
 
-/// 32 случайных байта в base64url — ключ сессии своего `serve`.
+/// 32 случайных байта в base64url: ключ сессии своего `serve`.
 fn random_token() -> Result<String> {
     let mut buf = [0u8; 32];
     std::fs::File::open("/dev/urandom")
@@ -344,7 +344,7 @@ fn random_token() -> Result<String> {
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(buf))
 }
 
-/// Скрипт своего `serve` на хосте (старый Hermes; `bash -s`). Строка после скрипта — ключ сессии;
+/// Скрипт своего `serve` на хосте (старый Hermes; `bash -s`). Строка после скрипта: ключ сессии;
 /// дальше stdin держится открытым: его конец (nakama закрыла соединение или упала) останавливает `serve`.
 pub fn remote_script(program: &str) -> String {
     format!(
@@ -412,7 +412,7 @@ pub fn parse_script_line(line: &str) -> ScriptLine {
     ScriptLine::Other
 }
 
-/// argv `ssh` к alias'у: ключи ядра — до `--`, команда — после alias.
+/// argv `ssh` к alias'у: ключи ядра до `--`, команда после alias.
 pub fn ssh_argv(
     config: &SshConfig,
     alias: &str,
@@ -454,7 +454,7 @@ fn spawn_ssh(argv: &[String], stdin: Stdio, stdout: Stdio) -> std::io::Result<Ch
         .stdout(stdout)
         .stderr(Stdio::piped())
         .env_remove("WEBKIT_DISABLE_COMPOSITING_MODE");
-    // SAFETY: в дочернем процессе до exec — только async-signal-safe prctl.
+    // SAFETY: в дочернем процессе до exec только async-signal-safe prctl.
     unsafe {
         cmd.pre_exec(|| {
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
@@ -508,12 +508,12 @@ fn free_port() -> Result<u16> {
         .map_err(|e| HermesError::new(ErrorCode::Io, format!("local port: {e}")))
 }
 
-/// Работающий туннель: проброс порта (и у старого Hermes — свой `serve` на хосте).
+/// Работающий туннель: проброс порта (и у старого Hermes свой `serve` на хосте).
 struct Tunnel {
     /// Порт здесь и порт на хосте.
     port: u16,
     remote_port: u16,
-    /// Ключ сессии своего `serve` (старый Hermes); у gateway — `None`.
+    /// Ключ сессии своего `serve` (старый Hermes); у gateway `None`.
     token: Option<String>,
     alive: Arc<AtomicBool>,
     stop: mpsc::Sender<()>,
@@ -535,7 +535,7 @@ impl Running {
     }
 
     fn shutdown(mut self) {
-        // Конец stdin — скрипт на хосте останавливает `serve` и выходит сам.
+        // Конец stdin: скрипт на хосте останавливает `serve` и выходит сам.
         drop(self.stdin.take());
         let _ = self.forward.kill();
         let _ = self.forward.wait();
@@ -703,8 +703,8 @@ fn control_options() -> Vec<String> {
     ]
 }
 
-/// Короткая команда на хосте: `bash -s` со скриптом и строками ввода; ответ — stdout (не больше
-/// `max` байт). ssh не смог войти — ошибка с причиной из stderr.
+/// Короткая команда на хосте: `bash -s` со скриптом и строками ввода; ответ: stdout (не больше
+/// `max` байт). ssh не смог войти: ошибка с причиной из stderr.
 pub fn ssh_oneshot(
     config: &SshConfig,
     host: &str,
@@ -767,7 +767,7 @@ pub fn ssh_oneshot(
 }
 
 /// Как найти `hermes` на хосте (как Hermes Desktop): указанная программа, PATH, PATH входа,
-/// `~/.local/bin/hermes`. Нет — `NAKAMA_NOHERMES`.
+/// `~/.local/bin/hermes`. Нет: `NAKAMA_NOHERMES`.
 fn find_hermes(program: &str) -> String {
     let program = program.replace('\'', "");
     format!(
@@ -783,9 +783,9 @@ fn find_hermes(program: &str) -> String {
     )
 }
 
-/// Скрипт `gateway attach` на хосте: только присоединиться (без `--start`/`--recover` — gateway
-/// хоста, например с ботами, nakama не запускает и не заменяет). Ответ — строка
-/// `NAKAMA_ATTACH <json>`; нет такой команды (старый Hermes) — `NAKAMA_NOATTACH`.
+/// Скрипт `gateway attach` на хосте: только присоединиться (без `--start`/`--recover`: gateway
+/// хоста, например с ботами, nakama не запускает и не заменяет). Ответ: строка
+/// `NAKAMA_ATTACH <json>`; нет такой команды (старый Hermes): `NAKAMA_NOATTACH`.
 pub fn attach_script(program: &str, profile: Option<&str>) -> String {
     let profile = profile
         .filter(|p| super::valid_profile(p))
@@ -804,7 +804,7 @@ pub fn attach_script(program: &str, profile: Option<&str>) -> String {
     )
 }
 
-/// Скрипт чтения файла хоста: путь — строка ввода; ответ — `NAKAMA_FILE <настоящий путь>` и
+/// Скрипт чтения файла хоста: путь: строка ввода; ответ: `NAKAMA_FILE <настоящий путь>` и
 /// содержимое в base64 следующей строкой, иначе `NAKAMA_ERR <причина>`.
 pub fn file_script(max: u64) -> String {
     format!(
@@ -820,7 +820,7 @@ pub fn file_script(max: u64) -> String {
     )
 }
 
-/// Скрипт списка папок хоста: путь — строка ввода; ответ — `NAKAMA_DIR <настоящий путь>` и имена
+/// Скрипт списка папок хоста: путь: строка ввода; ответ: `NAKAMA_DIR <настоящий путь>` и имена
 /// папок (и ссылок на папки) через NUL, иначе `NAKAMA_ERR <причина>`.
 pub const DIRS_SCRIPT: &str = concat!(
     "IFS= read -r P; cd -- \"$P\" 2>/dev/null || { echo 'NAKAMA_ERR not a folder'; exit 0; }; ",
@@ -828,7 +828,7 @@ pub const DIRS_SCRIPT: &str = concat!(
     "find . -mindepth 1 -maxdepth 1 \\( -type d -o \\( -type l -xtype d \\) \\) -printf '%f\\0' 2>/dev/null\n"
 );
 
-/// Домашняя папка на хосте — рабочая папка по умолчанию.
+/// Домашняя папка на хосте: рабочая папка по умолчанию.
 pub const HOME_SCRIPT: &str = "printf 'NAKAMA_HOME %s\\n' \"$HOME\"\n";
 
 /// Ответ `file_script`: настоящий путь и байты.
@@ -894,7 +894,7 @@ pub struct SshBackend {
     host: String,
     program: String,
     tunnel: Mutex<Option<Tunnel>>,
-    /// На хосте нет `gateway attach` (старый Hermes) — свой `serve`.
+    /// На хосте нет `gateway attach` (старый Hermes): свой `serve`.
     legacy: AtomicBool,
 }
 
@@ -923,7 +923,7 @@ impl SshBackend {
     }
 
     /// Туннель к `remote_port` (gateway) или к своему `serve` (`remote_port` = `None`): прежний,
-    /// если жив и ведёт туда же, иначе новый в потоке-хранителе. Ответ — порт здесь и ключ `serve`.
+    /// если жив и ведёт туда же, иначе новый в потоке-хранителе. Ответ: порт здесь и ключ `serve`.
     fn ensure(&self, remote_port: Option<u16>) -> Result<(u16, Option<String>)> {
         let mut slot = self.tunnel.lock().unwrap();
         if let Some(t) = slot.as_ref() {
@@ -1011,7 +1011,7 @@ impl SshBackend {
         Ok((port, token))
     }
 
-    /// `gateway attach` на хосте: адрес и тикет; `None` — команды нет (старый Hermes).
+    /// `gateway attach` на хосте: адрес и тикет; `None`: команды нет (старый Hermes).
     fn remote_attach(&self, profile: Option<&str>) -> Result<Option<Endpoint>> {
         let out = self.oneshot(
             &attach_script(&self.program, profile),
@@ -1109,7 +1109,7 @@ impl Backend for SshBackend {
         Ok(Endpoint {
             url: format!("ws://127.0.0.1:{port}/api/ws?token={token}"),
             // Без подпротокола: старый `serve` его не выбирает, а клиент WebSocket тогда рвёт
-            // рукопожатие; вход — по ключу в адресе.
+            // рукопожатие; вход по ключу в адресе.
             protocols: Vec::new(),
             token_auth: true,
             remote: false,
@@ -1141,7 +1141,7 @@ impl Backend for SshBackend {
             (max as usize) * 4 / 3 + 8192,
         )?;
         let (real, data) = parse_file_reply(&out)?;
-        // Тип — по настоящему пути (ссылка `x.png` на `.env` не пройдёт).
+        // Тип по настоящему пути (ссылка `x.png` на `.env` не пройдёт).
         let mime = super::media::image_mime_of(&real)
             .ok_or_else(|| HermesError::new(ErrorCode::Denied, "not an image"))?;
         Ok(format!(
@@ -1325,7 +1325,7 @@ impl Backend for UrlBackend {
     fn attach(&self, _profile: Option<&str>) -> Result<Endpoint> {
         let ticket = match self.ticket(&self.session(false)?) {
             Ok(t) => t,
-            // Сессия истекла — один новый вход сохранённым паролем.
+            // Сессия истекла: один новый вход сохранённым паролем.
             Err((true, _)) => self.ticket(&self.session(true)?).map_err(|(_, e)| e)?,
             Err((false, e)) => return Err(e),
         };
@@ -1348,7 +1348,7 @@ impl Backend for UrlBackend {
             cookie,
         };
         match http(self.session(false)?).get_json(path, query) {
-            // Сессия истекла — один новый вход сохранённым паролем.
+            // Сессия истекла: один новый вход сохранённым паролем.
             Err(e) if e.code == ErrorCode::NotApproved => {
                 http(self.session(true)?).get_json(path, query)
             }

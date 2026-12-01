@@ -1,14 +1,14 @@
-//! Работа плагинов с git-репозиториями — только с теми, которые пользователь сам
+//! Работа плагинов с git-репозиториями только с теми, которые пользователь сам
 //! выбрал в системном диалоге, и с их worktree.
 //!
 //! Репозитории хранятся по плагинам в `<app_data_dir>/git-repos.json`: путь основного
-//! рабочего каталога (main worktree). Связанные worktree отдельно не хранятся —
+//! рабочего каталога (main worktree). Связанные worktree отдельно не хранятся:
 //! доступ к ним даёт сам репозиторий: путь пускается, если git перечисляет его в
 //! `worktree list` одного из репозиториев плагина.
 //!
-//! Бэкенд — системный `git`. Плагин не передаёт аргументы командной строки: каждая
+//! Бэкенд: системный `git`. Плагин не передаёт аргументы командной строки: каждая
 //! команда здесь собирает argv сама, от плагина приходят только данные (пути).
-//! Вывод — машинный (`--porcelain`, `-z`), сообщения git — на английском
+//! Вывод машинный (`--porcelain`, `-z`), сообщения git на английском
 //! (`LC_MESSAGES=C`), чтобы по ним можно было распознать ошибку. Запросы пароля в
 //! терминале отключены (`GIT_TERMINAL_PROMPT=0`), чтение не берёт необязательные
 //! блокировки (`GIT_OPTIONAL_LOCKS=0`) и не мешает git, запущенному в терминале.
@@ -73,7 +73,7 @@ pub enum ErrorCode {
     Invalid,
     /// git не уложился в отведённое время и был остановлен.
     Timeout,
-    /// git завершился с ошибкой; подробности — в `stderr`.
+    /// git завершился с ошибкой; подробности в `stderr`.
     Failed,
     Io,
     /// Операция отменена пользователем.
@@ -88,19 +88,19 @@ pub enum ErrorCode {
     Rejected,
     /// Pull `--ff-only` невозможен: ветки разошлись.
     Diverged,
-    /// Конфликт слияния или rebase — нужно разрешить вручную.
+    /// Конфликт слияния или rebase: нужно разрешить вручную.
     Conflict,
     /// Изменения в рабочем каталоге мешают переключению.
     Dirty,
-    /// Ветка не слита — удаление только принудительно.
+    /// Ветка не слита: удаление только принудительно.
     NotMerged,
     /// Ветка или тег с таким именем уже есть.
     Exists,
-    /// Worktree заблокирован — сначала разблокировать.
+    /// Worktree заблокирован: сначала разблокировать.
     Locked,
     /// Ветка уже выбрана в другом рабочем каталоге.
     CheckedOut,
-    /// Индекс занят другим процессом git (IDE, терминал) — повторить позже.
+    /// Индекс занят другим процессом git (IDE, терминал): повторить позже.
     IndexLocked,
     /// Файл изменился на диске после чтения (правка в просмотре изменений).
     Changed,
@@ -108,7 +108,7 @@ pub enum ErrorCode {
     NotFound,
     /// Файл слишком большой для правки.
     TooLarge,
-    /// Двоичный файл или не UTF-8 — правка невозможна.
+    /// Двоичный файл или не UTF-8: правка невозможна.
     Binary,
 }
 
@@ -164,7 +164,7 @@ fn parse_version(text: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// git в каталоге `cwd`; stdout целиком. Ошибка — код выхода не 0 или таймаут.
+/// git в каталоге `cwd`; stdout целиком. Ошибка: код выхода не 0 или таймаут.
 fn run(cwd: &Path, args: &[&str]) -> Result<Vec<u8>> {
     ensure_git()?;
     run_raw(Some(cwd), args, READ_TIMEOUT)
@@ -174,7 +174,7 @@ fn run_raw(cwd: Option<&Path>, args: &[&str], timeout: Duration) -> Result<Vec<u
     run_accepting(cwd, args, timeout, &[0])
 }
 
-/// Как `run_raw`, но успехом считаются и другие коды выхода (`diff --no-index` — 1, если файлы различаются).
+/// Как `run_raw`, но успехом считаются и другие коды выхода (`diff --no-index`: 1, если файлы различаются).
 fn run_accepting(
     cwd: Option<&Path>,
     args: &[&str],
@@ -198,7 +198,7 @@ pub(crate) struct Exec<'a> {
     pub input: Option<&'a [u8]>,
     /// Дополнительные переменные окружения.
     pub env: Vec<(&'static str, String)>,
-    /// Поднятый флаг — git останавливается, ошибка `cancelled`.
+    /// Поднятый флаг: git останавливается, ошибка `cancelled`.
     pub cancel: Option<&'a AtomicBool>,
     /// Строки stderr по мере появления (прогресс `--progress`, разделённый `\r`).
     pub progress: Option<&'a mut dyn FnMut(&str)>,
@@ -224,7 +224,7 @@ pub(crate) struct Output {
     pub stderr: String,
 }
 
-/// Строки прогресса git перезаписывают друг друга через `\r` — оставляем последнюю.
+/// Строки прогресса git перезаписывают друг друга через `\r`, оставляем последнюю.
 fn settle_progress(raw: &[u8]) -> String {
     String::from_utf8_lossy(raw)
         .split('\n')
@@ -243,7 +243,7 @@ pub(crate) fn exec(cwd: Option<&Path>, args: &[&str], mut opts: Exec) -> Result<
     cmd.args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        // Пути — буквально: `:(top)`, `*` и прочая магия pathspec из путей плагина не работает.
+        // Пути буквально: `:(top)`, `*` и прочая магия pathspec из путей плагина не работает.
         .env("GIT_LITERAL_PATHSPECS", "1")
         // Редактор не откроется: окна терминала нет, git ждал бы его вечно.
         .env("GIT_EDITOR", ":")
@@ -297,7 +297,7 @@ pub(crate) fn exec(cwd: Option<&Path>, args: &[&str], mut opts: Exec) -> Result<
 
     let started = Instant::now();
     let deadline = started + opts.timeout;
-    // В журнал — только операция и каталог: аргументы могут содержать текст пользователя.
+    // В журнал только операция и каталог: аргументы могут содержать текст пользователя.
     let what = args
         .iter()
         .find(|a| !a.starts_with('-'))
@@ -322,7 +322,7 @@ pub(crate) fn exec(cwd: Option<&Path>, args: &[&str], mut opts: Exec) -> Result<
     let stop = |child: &mut std::process::Child| {
         #[cfg(unix)]
         if let Ok(pid) = i32::try_from(child.id()) {
-            // SAFETY: kill(2) с отрицательным pid — сигнал группе, созданной для этого git.
+            // SAFETY: kill(2) с отрицательным pid: сигнал группе, созданной для этого git.
             unsafe { libc::kill(-pid, libc::SIGKILL) };
         }
         let _ = child.kill();
@@ -394,7 +394,7 @@ fn first_error_line(stderr: &str) -> &str {
         .unwrap_or("")
 }
 
-/// Код ошибки по тексту git (сообщения — на английском, `LC_MESSAGES=C`).
+/// Код ошибки по тексту git (сообщения на английском, `LC_MESSAGES=C`).
 fn classify_error(stderr: &str) -> ErrorCode {
     let has = |s: &str| stderr.contains(s);
     if has("not a git repository") {
@@ -456,7 +456,7 @@ fn read_in_thread(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Ve
     })
 }
 
-/// Сообщения git — на английском (их разбираем), остальная локаль — как у пользователя:
+/// Сообщения git на английском (их разбираем), остальная локаль как у пользователя:
 /// хуки репозитория должны работать с его кодировкой. `LC_ALL` перекрыл бы
 /// `LC_MESSAGES`, поэтому его значение переносим в `LANG`.
 fn set_message_locale(cmd: &mut Command) {
@@ -480,7 +480,7 @@ fn lines(out: &[u8]) -> Vec<String> {
 
 #[derive(Debug)]
 struct Discovered {
-    /// Рабочий каталог (для bare — `None`).
+    /// Рабочий каталог (для bare: `None`).
     toplevel: Option<PathBuf>,
     /// Общий каталог git (`.git` основного рабочего каталога).
     common_dir: PathBuf,
@@ -534,13 +534,13 @@ struct WorktreeEntry {
     branch: Option<String>,
     bare: bool,
     detached: bool,
-    /// Причина блокировки (`""` — без причины).
+    /// Причина блокировки (`""`: без причины).
     locked: Option<String>,
     /// Почему git предлагает удалить запись (каталога нет и т. п.).
     prunable: Option<String>,
 }
 
-/// `git worktree list --porcelain -z`: атрибуты через NUL, записи — через пустой атрибут.
+/// `git worktree list --porcelain -z`: атрибуты через NUL, записи через пустой атрибут.
 fn parse_worktrees(out: &[u8]) -> Vec<WorktreeEntry> {
     let mut list = Vec::new();
     let mut current: Option<WorktreeEntry> = None;
@@ -581,7 +581,7 @@ fn list_worktrees(repo: &Path) -> Result<Vec<WorktreeEntry>> {
     )?))
 }
 
-/// Рабочие каталоги репозитория с настоящими путями: первый — основной.
+/// Рабочие каталоги репозитория с настоящими путями: первый основной.
 /// Отсутствующие на диске пропускаются.
 fn worktrees(repo: &Path) -> Result<Vec<WorktreeEntry>> {
     Ok(list_worktrees(repo)?
@@ -594,7 +594,7 @@ fn worktrees(repo: &Path) -> Result<Vec<WorktreeEntry>> {
 }
 
 /// Путь, который запоминаем при добавлении: основной рабочий каталог репозитория.
-/// Если основной — bare (схема «bare + worktree»), запоминаем выбранный worktree.
+/// Если основной bare (схема «bare + worktree»), запоминаем выбранный worktree.
 fn repo_root(picked: &Path) -> Result<PathBuf> {
     let found = discover(picked)?;
     let Some(toplevel) = found.toplevel else {
@@ -635,7 +635,7 @@ fn authorize(repos: &[PathBuf], path: &Path) -> Result<PathBuf> {
         if *repo == real {
             return Ok(repo.clone());
         }
-        // Репозитория может не быть на диске — тогда и его worktree недоступны.
+        // Репозитория может не быть на диске; тогда и его worktree недоступны.
         let Ok(list) = worktrees(repo) else { continue };
         if list.iter().any(|w| !w.bare && w.path == real) {
             return Ok(repo.clone());
@@ -710,7 +710,7 @@ impl GitState {
     }
 }
 
-/// Тяжёлая работа (запуск git) — вне потока команд.
+/// Тяжёлая работа (запуск git) вне потока команд.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
@@ -765,8 +765,8 @@ pub fn git_repos(state: State<GitState>, plugin: String) -> Vec<RepoInfo> {
         .collect()
 }
 
-/// Системный диалог выбора каталога. Выбран подкаталог или связанный worktree —
-/// запоминается основной рабочий каталог репозитория. `None` — диалог закрыт.
+/// Системный диалог выбора каталога. Выбран подкаталог или связанный worktree:
+/// запоминается основной рабочий каталог репозитория. `None`: диалог закрыт.
 #[tauri::command]
 pub async fn git_add_repo(
     app: AppHandle,
@@ -777,7 +777,7 @@ pub async fn git_add_repo(
     if let Some(title) = title {
         dialog = dialog.set_title(title);
     }
-    // Команда async — выполняется не в главном потоке, блокирующий диалог здесь допустим.
+    // Команда async: выполняется не в главном потоке, блокирующий диалог здесь допустим.
     let Some(picked) = dialog.blocking_pick_folder() else {
         return Ok(None);
     };
@@ -841,9 +841,9 @@ pub async fn git_remove_repo(app: AppHandle, plugin: String, repo: String) -> Re
 #[derive(Serialize, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Head {
-    /// `None` — в ветке ещё нет коммитов.
+    /// `None`: в ветке ещё нет коммитов.
     oid: Option<String>,
-    /// `None` — detached HEAD.
+    /// `None`: detached HEAD.
     branch: Option<String>,
 }
 
@@ -877,7 +877,7 @@ pub struct Info {
     repo: String,
     head: Head,
     upstream: Option<Upstream>,
-    /// Незавершённая операция (merge, rebase…), `None` — нет.
+    /// Незавершённая операция (merge, rebase…), `None`: нет.
     operation: Option<Operation>,
 }
 
@@ -888,7 +888,7 @@ fn parse_branch(out: &[u8]) -> (Head, Option<Upstream>) {
     let mut ab: Option<(u32, u32)> = None;
     for entry in out.split(|&b| b == 0) {
         let entry = String::from_utf8_lossy(entry);
-        // Заголовки идут первыми; дальше — файлы, среди которых может быть путь «# …».
+        // Заголовки идут первыми; дальше файлы, среди которых может быть путь «# …».
         let Some(header) = entry.strip_prefix("# ") else {
             break;
         };
@@ -921,7 +921,7 @@ fn parse_branch(out: &[u8]) -> (Head, Option<Upstream>) {
     (head, upstream)
 }
 
-/// Незавершённая операция — по служебным файлам в каталоге git рабочего каталога.
+/// Незавершённая операция: по служебным файлам в каталоге git рабочего каталога.
 fn operation_in(git_dir: &Path) -> Option<Operation> {
     let has = |name: &str| git_dir.join(name).exists();
     if has("rebase-merge") || has("rebase-apply") {
@@ -977,7 +977,7 @@ pub async fn git_info(app: AppHandle, plugin: String, path: String) -> Result<In
 // ---------- команды: изменённые файлы ----------
 
 /// Больше записей статуса не отдаём: неигнорируемый каталог сборки или зависимостей
-/// не должен класть интерфейс. Признак — `truncated`.
+/// не должен класть интерфейс. Признак: `truncated`.
 const MAX_STATUS_ENTRIES: usize = 20_000;
 
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
@@ -985,7 +985,7 @@ const MAX_STATUS_ENTRIES: usize = 20_000;
 pub enum EntryKind {
     /// Изменён, добавлен, удалён, сменился тип.
     Changed,
-    /// Переименован или скопирован (в индексе); старый путь — `orig_path`.
+    /// Переименован или скопирован (в индексе); старый путь в `orig_path`.
     Renamed,
     /// Конфликт слияния.
     Unmerged,
@@ -1004,7 +1004,7 @@ pub struct FileStatus {
     /// Состояние в рабочем каталоге (`Y`).
     worktree: String,
     kind: EntryKind,
-    /// Запись — подмодуль.
+    /// Запись: подмодуль.
     submodule: bool,
 }
 
@@ -1028,7 +1028,7 @@ fn parse_status(out: &[u8], limit: usize) -> (Vec<FileStatus>, bool) {
         }
         let mut it = entry.splitn(2, ' ');
         let (kind, rest) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
-        // Число полей до пути: `1` — 7, `2` — 8, `u` — 9 (после типа записи).
+        // Число полей до пути: `1`: 7, `2`: 8, `u`: 9 (после типа записи).
         let (skip, kind) = match kind {
             "1" => (7, EntryKind::Changed),
             "2" => (8, EntryKind::Renamed),
@@ -1094,7 +1094,7 @@ pub async fn git_status(app: AppHandle, plugin: String, path: String) -> Result<
 pub struct Worktree {
     path: String,
     head: Option<String>,
-    /// Короткое имя ветки (`main`); `None` — detached HEAD или bare.
+    /// Короткое имя ветки (`main`); `None`: detached HEAD или bare.
     branch: Option<String>,
     detached: bool,
     bare: bool,
@@ -1140,7 +1140,7 @@ pub async fn git_worktrees(app: AppHandle, plugin: String, repo: String) -> Resu
 
 // ---------- команды: история ----------
 
-/// Больше коммитов за один запрос не отдаём; дальше — следующей порцией (`skip`).
+/// Больше коммитов за один запрос не отдаём; дальше следующей порцией (`skip`).
 const MAX_LOG_LIMIT: usize = 2_000;
 
 /// Хеш коммита (полный или сокращённый, не короче 4 знаков).
@@ -1167,7 +1167,7 @@ pub struct Commit {
     subject: String,
 }
 
-/// Поля коммита — через `\x1f`, коммиты — через `\x1e` (в тексте коммитов их не бывает).
+/// Поля коммита через `\x1f`, коммиты через `\x1e` (в тексте коммитов их не бывает).
 const LOG_FORMAT: &str = "--format=%x1e%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s";
 
 fn parse_log(out: &[u8]) -> Vec<Commit> {
@@ -1194,7 +1194,7 @@ fn parse_log(out: &[u8]) -> Vec<Commit> {
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct LogQuery {
-    /// Все ветки, теги и удалённые ветки; иначе — только HEAD рабочего каталога.
+    /// Все ветки, теги и удалённые ветки; иначе только HEAD рабочего каталога.
     #[serde(default)]
     all: bool,
     /// Ещё коммиты, которые надо показать (HEAD других worktree): только хеши.
@@ -1245,7 +1245,7 @@ fn log(path: &Path, q: &LogQuery) -> Result<Vec<Commit>> {
 }
 
 /// Поиск по сообщению, автору и хешу. git объединяет `--grep` и `--author` через «и»,
-/// поэтому — два запроса; совпадение по хешу — первым, остальные — от новых к старым.
+/// поэтому два запроса; совпадение по хешу первым, остальные от новых к старым.
 fn search(path: &Path, q: &LogQuery, text: &str) -> Result<Vec<Commit>> {
     let limit = q.limit.unwrap_or(500).clamp(1, MAX_LOG_LIMIT);
     let base = LogQuery {
@@ -1276,7 +1276,7 @@ fn search(path: &Path, q: &LogQuery, text: &str) -> Result<Vec<Commit>> {
         None
     };
     let mut found: Vec<Commit> = by_message.into_iter().chain(by_author).collect();
-    // Стабильная сортировка: при равном времени — порядок git.
+    // Стабильная сортировка: при равном времени порядок git.
     found.sort_by_key(|c| std::cmp::Reverse(c.author_time));
     let mut seen = BTreeSet::new();
     Ok(by_hash
@@ -1287,7 +1287,7 @@ fn search(path: &Path, q: &LogQuery, text: &str) -> Result<Vec<Commit>> {
         .collect())
 }
 
-/// Коммит по хешу или его началу; `None` — такого нет.
+/// Коммит по хешу или его началу; `None`: такого нет.
 fn find_commit(path: &Path, oid: &str) -> Result<Option<Commit>> {
     check_oid(oid)?;
     let rev = format!("{oid}^{{commit}}");
@@ -1317,7 +1317,7 @@ fn log_once(path: &Path, q: &LogQuery) -> Result<Vec<Commit>> {
         skip,
         limit,
     ];
-    // Значение поиска — часть того же аргумента, поэтому не может стать опцией git.
+    // Значение поиска: часть того же аргумента, поэтому не может стать опцией git.
     if let Some(grep) = q.grep.as_deref().filter(|s| !s.is_empty()) {
         args.extend([
             "--regexp-ignore-case".into(),
@@ -1347,7 +1347,7 @@ fn log_once(path: &Path, q: &LogQuery) -> Result<Vec<Commit>> {
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     match run(path, &argv) {
         Ok(out) => Ok(parse_log(&out)),
-        // В ветке ещё нет коммитов — история пуста, а не ошибка.
+        // В ветке ещё нет коммитов: история пуста, а не ошибка.
         Err(e)
             if e.stderr.contains("does not have any commits yet")
                 || e.stderr.contains("bad revision 'HEAD'") =>
@@ -1373,7 +1373,7 @@ pub async fn git_log(
     .await
 }
 
-/// Один коммит по хешу или его началу; `None` — такого нет.
+/// Один коммит по хешу или его началу; `None`: такого нет.
 #[tauri::command]
 pub async fn git_find_commit(
     app: AppHandle,
@@ -1404,7 +1404,7 @@ pub struct GitRef {
     /// Короткое имя (`main`, `origin/main`, `v1.0`).
     short: String,
     kind: RefKind,
-    /// Коммит, на который указывает ссылка (у аннотированного тега — коммит тега).
+    /// Коммит, на который указывает ссылка (у аннотированного тега: коммит тега).
     oid: String,
     /// Тег с сообщением (`git tag -a`).
     annotated: bool,
@@ -1414,7 +1414,7 @@ pub struct GitRef {
     upstream: Option<String>,
 }
 
-/// Поля ссылки — через `\x1f`; тема тега — последней (в ней может быть что угодно, кроме перевода строки).
+/// Поля ссылки через `\x1f`; тема тега последней (в ней может быть что угодно, кроме перевода строки).
 const REFS_FORMAT: &str = "--format=%(refname)%1f%(objectname)%1f%(*objectname)%1f%(objecttype)%1f%(symref)%1f%(upstream:short)%1f%(contents:subject)";
 
 fn parse_refs(out: &[u8]) -> Vec<GitRef> {
@@ -1425,7 +1425,7 @@ fn parse_refs(out: &[u8]) -> Vec<GitRef> {
             let [name, oid, peeled, kind_of, symref, upstream, subject] = f.as_slice() else {
                 return None;
             };
-            // `origin/HEAD` — псевдоним, а не ветка.
+            // `origin/HEAD` это псевдоним, а не ветка.
             if !symref.is_empty() {
                 return None;
             }
@@ -1496,7 +1496,7 @@ pub struct CommitDetails {
     files: Vec<CommitFile>,
 }
 
-/// `diff-tree --name-status -z`: буква (у переименований — с процентом), затем один или два пути.
+/// `diff-tree --name-status -z`: буква (у переименований с процентом), затем один или два пути.
 fn parse_name_status(out: &[u8]) -> Vec<CommitFile> {
     let mut fields = out
         .split(|&b| b == 0)
@@ -1589,7 +1589,7 @@ pub async fn git_commit(
 
 /// Больше не отдаём: дальше diff обрезается по границе строки (`truncated`).
 const MAX_DIFF_BYTES: usize = 8 << 20;
-/// «Весь файл» — столько строк контекста.
+/// «Весь файл»: столько строк контекста.
 const MAX_CONTEXT: u32 = 1_000_000;
 
 /// Путь внутри рабочего каталога: относительный, без `..` и `.`.
@@ -1673,7 +1673,7 @@ fn diff_args(q: &DiffQuery, parent: Option<&str>) -> Result<Vec<String>> {
             check_oid(oid)?;
             match parent {
                 Some(p) => args.extend(["diff".into(), p.to_string(), oid.to_string()]),
-                // Первый коммит — против пустого дерева.
+                // Первый коммит: против пустого дерева.
                 None => args.extend([
                     "diff-tree".into(),
                     "-p".into(),
@@ -1730,7 +1730,7 @@ fn diff(path: &Path, q: &DiffQuery) -> Result<DiffText> {
     let args = diff_args(q, parent.as_deref())?;
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     ensure_git()?;
-    // `--no-index` выходит с кодом 1, когда файлы различаются, — это не ошибка.
+    // `--no-index` выходит с кодом 1, когда файлы различаются; это не ошибка.
     let ok: &[i32] = if q.kind == DiffKind::Untracked {
         &[0, 1]
     } else {
@@ -1761,11 +1761,11 @@ pub async fn git_diff(
 
 // ---------- наблюдение ----------
 //
-// Две части. Общий каталог git каждого репозитория — рекурсивно: ссылки, индекс,
-// состояние merge/rebase, список worktree. Рабочие каталоги — только папки, где есть
+// Две части. Общий каталог git каждого репозитория рекурсивно: ссылки, индекс,
+// состояние merge/rebase, список worktree. Рабочие каталоги: только папки, где есть
 // отслеживаемые или новые неигнорируемые файлы (`ls-files -co --exclude-standard`),
 // каждая без вложенных: игнорируемые `node_modules`, `target` и подобные не
-// наблюдаются вовсе. Появилась или пропала папка — набор пересчитывается.
+// наблюдаются вовсе. Появилась или пропала папка: набор пересчитывается.
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -1778,7 +1778,7 @@ pub enum ChangeKind {
     State,
     /// Добавлен или удалён worktree.
     Worktrees,
-    /// Изменились файлы рабочего каталога (какого — в `worktrees` события).
+    /// Изменились файлы рабочего каталога (какого: в `worktrees` события).
     Files,
 }
 
@@ -1792,7 +1792,7 @@ const STATE_FILES: &[&str] = &[
 ];
 const REF_FILES: &[&str] = &["HEAD", "ORIG_HEAD", "FETCH_HEAD", "packed-refs"];
 
-/// Что изменилось по пути внутри общего каталога git; `None` — не интересно
+/// Что изменилось по пути внутри общего каталога git; `None`: не интересно
 /// (объекты, журналы, блокировки).
 fn classify(rel: &Path) -> Option<ChangeKind> {
     let parts: Vec<&str> = rel.iter().filter_map(|s| s.to_str()).collect();
@@ -1837,7 +1837,7 @@ impl Targets {
         if path.file_name().is_some_and(|n| n == ".git") {
             return hits;
         }
-        // Событие внутри наблюдаемой папки — или о ней самой (удалена).
+        // Событие внутри наблюдаемой папки (или о ней самой: удалена).
         let owners = path
             .parent()
             .and_then(|p| self.dirs.get(p))
@@ -1909,7 +1909,7 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), 
                     .iter()
                     .filter(|e| !matches!(e.kind, EventKind::Access(_)))
                 {
-                    // Папки появляются и пропадают — набор наблюдаемых надо пересчитать.
+                    // Папки появляются и пропадают: набор наблюдаемых надо пересчитать.
                     let structural = matches!(
                         event.kind,
                         EventKind::Create(_)
@@ -1960,7 +1960,7 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), 
         debouncer,
         watched: BTreeMap::new(),
     });
-    // Поиск каталогов запускает git — не задерживаем открытие окна.
+    // Поиск каталогов запускает git: не задерживаем открытие окна.
     schedule_sync(app);
     Ok(())
 }
@@ -1991,7 +1991,7 @@ fn sync_watches<R: Runtime>(app: &AppHandle<R>) {
         .collect();
     let mut targets = Targets::default();
     for repo in all {
-        // Репозитория нет на диске — попробуем при следующей синхронизации.
+        // Репозитория нет на диске: попробуем при следующей синхронизации.
         let found = match discover(&repo) {
             Ok(found) => found,
             Err(e) => {
@@ -2239,7 +2239,7 @@ pub(crate) mod tests {
         );
         let (files, truncated) = parse_status(out.as_bytes(), 2);
         assert_eq!((files.len(), truncated), (2, true));
-        // Ровно предел — не обрезано.
+        // Ровно предел: не обрезано.
         let (files, truncated) = parse_status(out.as_bytes(), 6);
         assert_eq!((files.len(), truncated), (6, false));
     }
@@ -2373,7 +2373,7 @@ pub(crate) mod tests {
             r("/r/wt/b.txt"),
             vec![(repo.clone(), ChangeKind::Files, Some(wt.clone()))]
         );
-        // Папка удалена: событие о ней самой и о её родителе — один и тот же владелец.
+        // Папка удалена: событие о ней самой и о её родителе, один и тот же владелец.
         assert_eq!(
             r("/r/main/src"),
             vec![
@@ -2381,7 +2381,7 @@ pub(crate) mod tests {
                 (repo.clone(), ChangeKind::Files, Some(repo.clone())),
             ]
         );
-        // Файл .git связанного worktree и вложенные игнорируемые папки — не изменения файлов.
+        // Файл .git связанного worktree и вложенные игнорируемые папки не изменения файлов.
         assert_eq!(r("/r/wt/.git"), vec![]);
         assert_eq!(r("/r/main/node_modules/x/y.js"), vec![]);
     }
@@ -2477,7 +2477,7 @@ pub(crate) mod tests {
             found.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(),
             vec!["Merge feature", "Feature: add F"]
         );
-        // Регулярное выражение не интерпретируется: точка — это точка.
+        // Регулярное выражение не интерпретируется: точка это точка.
         assert!(
             log(
                 &root,
@@ -2815,7 +2815,7 @@ pub(crate) mod tests {
     fn diff_worktree_staged_untracked_and_commits() {
         let (_d, dir) = tmp();
         repo_with_commit(&dir);
-        // Первый коммит — против пустого дерева.
+        // Первый коммит: против пустого дерева.
         let first = git(&dir, &["rev-parse", "HEAD"]);
         let mut c = q(DiffKind::Commit, "a.txt");
         c.oid = Some(first.clone());
@@ -2849,21 +2849,21 @@ pub(crate) mod tests {
         let t = diff(&dir, &c).unwrap().text;
         assert!(t.contains(" one\n+two"), "{t}");
 
-        // Новый файл: `--no-index` выходит с кодом 1 — это не ошибка.
+        // Новый файл: `--no-index` выходит с кодом 1, это не ошибка.
         fs::write(dir.join("new file.txt"), "hello\n").unwrap();
         let t = diff(&dir, &q(DiffKind::Untracked, "new file.txt"))
             .unwrap()
             .text;
         assert!(t.contains("+hello"), "{t}");
 
-        // Только пробелы — с `ignore_whitespace` изменений нет.
+        // Только пробелы: с `ignore_whitespace` изменений нет.
         fs::write(dir.join("a.txt"), "one  \ntwo\n").unwrap();
         let mut w = q(DiffKind::Worktree, "a.txt");
         assert!(!diff(&dir, &w).unwrap().text.is_empty());
         w.ignore_whitespace = true;
         assert!(diff(&dir, &w).unwrap().text.is_empty());
 
-        // Переименование в индексе — одним файлом.
+        // Переименование в индексе: одним файлом.
         git(&dir, &["checkout", "-q", "--", "a.txt"]);
         git(&dir, &["mv", "a.txt", "b.txt"]);
         let mut r = q(DiffKind::Staged, "b.txt");
@@ -2886,7 +2886,7 @@ pub(crate) mod tests {
         let mut c = q(DiffKind::Commit, "a.txt");
         c.oid = Some("--output=/tmp/x".into());
         assert_eq!(diff(&dir, &c).unwrap_err().code, ErrorCode::Invalid);
-        // Магия pathspec не работает: `:(top)*` — обычное (несуществующее) имя.
+        // Магия pathspec не работает: `:(top)*` это обычное (несуществующее) имя.
         fs::write(dir.join("a.txt"), "changed\n").unwrap();
         assert!(
             diff(&dir, &q(DiffKind::Worktree, ":(glob)*"))
@@ -2938,7 +2938,7 @@ pub(crate) mod tests {
         let first = git(&dir, &["rev-parse", "HEAD"]);
         fs::write(dir.join("b.txt"), "b\n").unwrap();
         git(&dir, &["add", "b.txt"]);
-        // Автор «Alice» — совпадение по автору, «test» в сообщении другого коммита — по сообщению.
+        // Автор «Alice»: совпадение по автору, «test» в сообщении другого коммита: по сообщению.
         let out = Command::new("git")
             .current_dir(&dir)
             .args([
@@ -2963,12 +2963,12 @@ pub(crate) mod tests {
             subjects(log(&dir, &q("alice")).unwrap()),
             vec!["about tests"]
         );
-        // «test» — в сообщении одного и в почте автора (test@example.com) другого: оба, без повторов.
+        // «test» в сообщении одного и в почте автора (test@example.com) другого: оба, без повторов.
         assert_eq!(
             subjects(log(&dir, &q("TEST")).unwrap()),
             vec!["about tests", "first"]
         );
-        // Начало хеша — совпадение первым.
+        // Начало хеша: совпадение первым.
         let found = log(&dir, &q(&first[..8])).unwrap();
         assert_eq!(found.first().map(|c| c.oid.clone()), Some(first.clone()));
         assert!(log(&dir, &q("nothing-like-this")).unwrap().is_empty());

@@ -1,7 +1,7 @@
 /**
  * Панели поверх редактора: карточка ссылки под курсором (открыть, изменить, копировать,
  * убрать), окно ссылки (Ctrl+K, «/ссылка», «/картинка») и панель таблицы.
- * Положение — от координат текста в CodeMirror, относительно обёртки редактора.
+ * Положение: от координат текста в CodeMirror, относительно обёртки редактора.
  */
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
@@ -94,7 +94,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
           onClick={(e) => void open(e.ctrlKey)}
           data-ml-link-url
         >
-          {missing ? `${label} — ${t("link.notFound")}` : label || t("link.empty")}
+          {missing ? `${label} (${t("link.notFound")})` : label || t("link.empty")}
         </button>
         <span className="mx-0.5 h-4 w-px shrink-0 bg-border" />
         {action("open", `${t("link.open")} (Ctrl+${t("link.click")})`, <ExternalLinkIcon />, () => void open(false))}
@@ -123,7 +123,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
     const req = session.ui.link!
     const [text, setText] = useState(req.text)
     const [url, setUrl] = useState(req.url)
-    // Подсветка в списке файлов: -1 — нет (Enter записывает ссылку).
+    // Подсветка в списке файлов: -1 значит нет (Enter записывает ссылку).
     const [active, setActive] = useState(-1)
     const [files, setFiles] = useState<string[]>(() => library.assets.files(session.file.root) ?? [])
     const panel = useRef<HTMLDivElement>(null)
@@ -141,7 +141,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
       session.ui.closeLink()
       if (focus) view.focus()
     }
-    // Клик мимо окна — закрыть без изменений.
+    // Клик мимо окна: закрыть без изменений.
     useEffect(() => {
       const onDown = (e: MouseEvent) => {
         if (panel.current && !panel.current.contains(e.target as Node)) session.ui.closeLink()
@@ -168,7 +168,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
     }
     const apply = () => {
       const info = req.info
-      // Адрес не трогали — записанный вид (`%20`, `<…>`) остаётся как был.
+      // Адрес не трогали: записанный вид (`%20`, `<…>`) остаётся как был.
       const value = info && url === displayUrl(info.url) ? info.url : url
       const spec = linkEditSpec(view.state, info, { from: req.from, to: req.to }, { text, url: value }, image)
       if (spec) view.dispatch(spec)
@@ -268,7 +268,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
     const t = useT(ctx)
     const { state } = view
     const main = state.selection.main
-    // Фокус в ячейке таблицы-виджета — панель для неё; иначе — для таблицы-разметки под курсором.
+    // Фокус в ячейке таблицы-виджета: панель для неё; иначе для таблицы-разметки под курсором.
     const cell = session.ui.cell && cellFocused(view) ? session.ui.cell : null
     let table: TableContext | null = null
     if (cell) {
@@ -297,7 +297,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
         view.focus()
       }
     }
-    /** «Разметка»: таблица текстом (курсор — в эту ячейку) или снова таблицей. */
+    /** «Разметка»: таблица текстом (курсор в эту ячейку) или снова таблицей. */
     const toggleRaw = () => {
       if (raw) {
         view.dispatch({ effects: setRawTable.of({ pos: target.from, on: false }) })
@@ -372,7 +372,7 @@ export function createEditorOverlays(ctx: PluginContext, library: Library) {
   /** Все панели редактора; перерисовываются при движении курсора и правках. */
   return function EditorOverlays({ session }: { session: DocSession }) {
     useObservable(session.ui)
-    // Вид подключает страница; обёртка (position: relative) — родитель узла, куда он встроен.
+    // Вид подключает страница; обёртка (position: relative): родитель узла, куда он встроен.
     const v = session.editorView
     const w = v?.dom.parentElement?.parentElement
     if (!v || !w) return null

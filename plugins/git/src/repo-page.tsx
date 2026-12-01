@@ -86,7 +86,7 @@ export function createRepoPage(
     )
   }
 
-  /** Факт в строке сводки; подпись — подсказкой и для экранного диктора. */
+  /** Факт в строке сводки; подпись подсказкой и для экранного диктора. */
   function Fact({ icon: Icon, label, children }: { icon: typeof CloudIcon; label: string; children: React.ReactNode }) {
     return (
       <span className="flex min-w-0 items-center gap-1.5" title={label}>
@@ -114,7 +114,7 @@ export function createRepoPage(
       >
         <span className="min-w-0 flex-1">
           <span className="font-medium">{t(`operation.${operation}`)}</span>
-          {" — "}
+          {": "}
           {conflicts > 0 ? t("operation.conflicts", { n: conflicts }) : t("operation.resolved")}
         </span>
         {can.continue && (
@@ -190,7 +190,7 @@ export function createRepoPage(
               </span>
             )}
           </h2>
-          {/* Путь — кнопкой: открыть каталог в файловом менеджере. */}
+          {/* Путь кнопкой: открыть каталог в файловом менеджере. */}
           <button
             type="button"
             className="group/path flex max-w-full min-w-0 items-center gap-1 self-start rounded-sm text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"

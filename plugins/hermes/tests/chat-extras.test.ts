@@ -26,7 +26,7 @@ test("картинки в сообщении: маркеры Hermes отдель
     text: "Выглядит плохо.",
     images: ["/home/u/.hermes/cache/documents/native-inputs/50717759/dashboard_image_92d221.png"],
   })
-  // Маркер внутри фразы — текст; без картинок [screenshot] не трогается.
+  // Маркер внутри фразы: текст; без картинок [screenshot] не трогается.
   const inline = "Explain [Image attached at: /not/an/attachment.png] in this sentence."
   assert.deepEqual(splitImageMarkers(inline), { text: inline, images: [] })
   assert.deepEqual(splitImageMarkers("[screenshot]"), { text: "[screenshot]", images: [] })
@@ -41,7 +41,7 @@ test("картинки в сообщении: маркеры Hermes отдель
 const single: ClarifyItem = { qid: "q1", question: "Проекты: чьи?", choices: ["Hermes (Recommended)", "Свои"], multi: false }
 const multi: ClarifyItem = { qid: "q2", question: "Что нужно?", choices: ["Создать", "Удалить"], multi: true }
 
-test("clarify: пакет вопросов из запроса gateway — каждый со своими вариантами", () => {
+test("clarify: пакет вопросов из запроса gateway, каждый со своими вариантами", () => {
   const s = addRequest(emptyChat(), {
     id: 7,
     method: "clarify",
@@ -60,7 +60,7 @@ test("clarify: пакет вопросов из запроса gateway — ка�
   assert.deepEqual(q.questions, [single, multi, { qid: "q3", question: "Свободный вопрос", choices: [], multi: false }])
 })
 
-test("clarify: ответ — вариант без метки, свой текст, несколько — JSON-списком; пустые — null", () => {
+test("clarify: ответ это вариант без метки, свой текст, несколько JSON-списком; пустые: null", () => {
   assert.equal(bareChoice("Hermes (Recommended)"), "Hermes")
   // Один выбор: вариант заменяет вариант, свой текст снимает вариант.
   let a = toggleChoice(single, EMPTY_STAGE, single.choices[0])
@@ -70,7 +70,7 @@ test("clarify: ответ — вариант без метки, свой тек�
   a = setDraft(single, a, "  третий  ")
   assert.deepEqual(a, { choices: [], draft: "  третий  " })
   assert.equal(stagedAnswer(single, a), "третий")
-  // Несколько: переключение, свой текст — ещё одним пунктом.
+  // Несколько: переключение, свой текст ещё одним пунктом.
   let b = toggleChoice(multi, EMPTY_STAGE, "Создать")
   b = toggleChoice(multi, b, "Удалить")
   b = toggleChoice(multi, b, "Создать")
@@ -88,7 +88,7 @@ test("превью: директива отдельной строкой вне 
     ["M:Макет:", "P:/tmp/a.html:null", 'M:И пример:\n```md\n::preview{file="/tmp/b.html"}\n```', "P:/tmp/c.html:480"],
   )
   assert.deepEqual(splitPreviews("просто текст"), [{ kind: "markdown", text: "просто текст" }])
-  // Внутри строки — не директива.
+  // Внутри строки: не директива.
   assert.equal(splitPreviews('см. ::preview{file="/x.html"} выше').length, 1)
 })
 

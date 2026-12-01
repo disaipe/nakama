@@ -57,7 +57,7 @@ test("ход как в живом gateway: поток, инструмент, и�
   assert.deepEqual(assistants(s).map((a) => [a.text, a.streaming]), [["nakama", false]])
 })
 
-test("итог — только последний кусок: текст до инструмента не теряется и не повторяется", () => {
+test("итог это только последний кусок: текст до инструмента не теряется и не повторяется", () => {
   const s = run(emptyChat(), [
     ev("message.start"),
     ev("message.delta", { text: "Сначала проверю. " }),
@@ -67,7 +67,7 @@ test("итог — только последний кусок: текст до �
     ev("message.complete", { content: "Готово." }),
   ])
   assert.deepEqual(assistants(s).map((a) => a.text), ["Сначала проверю. ", "Готово."])
-  // Итог совпал с уже показанным текстом до инструмента — новый блок не нужен.
+  // Итог совпал с уже показанным текстом до инструмента: новый блок не нужен.
   const t = run(emptyChat(), [
     ev("message.delta", { text: "Всё сделано." }),
     ev("tool.start", { tool_id: "t2", name: "todo" }),
@@ -91,7 +91,7 @@ test("повтор событий после переподключения пр
   let s = run(emptyChat(), [start, a, b])
   s = run(s, [a, b])
   assert.equal(assistants(s)[0].text, "раздва")
-  // Новая эпоха (gateway перезапущен) — нумерация заново, события принимаются.
+  // Новая эпоха (gateway перезапущен): нумерация заново, события принимаются.
   s = applyEvent(s, { ...ev("message.delta", { text: "три" }), seq: 1, replay_epoch: "e2" })
   assert.equal(assistants(s)[0].text, "раздватри")
 })
@@ -146,7 +146,7 @@ test("ход начался раньше ответа на prompt.submit: одн
   assert.equal(users[0].queued, false)
 })
 
-test("вопросы: запрос и событие об одном подтверждении — одна карточка; settled убирает", () => {
+test("вопросы: запрос и событие об одном подтверждении: одна карточка; settled убирает", () => {
   let s = addRequest(emptyChat(), {
     id: "srq-1",
     method: "approval",

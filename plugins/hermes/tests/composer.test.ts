@@ -4,7 +4,7 @@ import { test } from "node:test"
 import type { HermesEvent } from "@nakama/plugin-api"
 import { applyCompletion, applyEvent, applySnapshot, completionToken, emptyChat, filterModels, highlight, isImageName, pastedImageName, promptText, visibleItems, type Item } from "../src/model.ts"
 
-test("автодополнение: команда в начале, путь — слово у курсора", () => {
+test("автодополнение: команда в начале, путь это слово у курсора", () => {
   assert.deepEqual(completionToken("/mo", 3), { kind: "slash", query: "/mo", start: 0, end: 3 })
   assert.equal(completionToken("/model\nx", 8), null)
   assert.deepEqual(completionToken("look at @fi please", 11), { kind: "path", query: "@fi", start: 8, end: 11 })
@@ -73,7 +73,7 @@ test("выбор модели: текущий провайдер первым, �
       ["nous", ["anthropic/claude-opus-5.5"]],
     ],
   )
-  // Имя провайдера совпало — все его модели.
+  // Имя провайдера совпало: все его модели.
   assert.deepEqual(filterModels(providers, "litellm", null).map((g) => [g.slug, g.models.length]), [["litellm", 1]])
   // Текущий провайдер сессии важнее флага из ответа.
   assert.equal(filterModels(providers, "", "nous")[0].slug, "nous")
@@ -86,7 +86,7 @@ test("подсветка совпадения", () => {
   assert.deepEqual(highlight("gpt-6", ""), ["gpt-6"])
 })
 
-test("лента: пустые сообщения ассистента не рисуются, инструменты и рассуждения — по виду", () => {
+test("лента: пустые сообщения ассистента не рисуются, инструменты и рассуждения по виду", () => {
   const items: Item[] = [
     { kind: "user", id: "u", text: "q" },
     { kind: "assistant", id: "a1", text: "", streaming: false },

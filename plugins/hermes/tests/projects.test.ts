@@ -35,7 +35,7 @@ test("проект папки: самая глубокая папка, не пр
   assert.equal(projectForCwd(list, "/dev/old/x"), null)
 })
 
-test("дерево: «без проекта» первой, проекты по активности, пустые — в конце", () => {
+test("дерево: «без проекта» первой, проекты по активности, пустые в конце", () => {
   const assigned = sessionProjects({
     projects: [
       { id: "__no_project__", isNoProject: true, sessionIds: ["s4"] },
@@ -71,7 +71,7 @@ test("скрытые проекты: не видны вместе с сесси�
   assert.deepEqual(toggleHidden(["b", "a"], "b", false), ["a"])
 })
 
-test("порядок проектов: по имени (с числами, без регистра) и вручную, новые — сверху", () => {
+test("порядок проектов: по имени (с числами, без регистра) и вручную, новые сверху", () => {
   const a10 = toProject({ id: "a10", name: "app 10", folders: [{ path: "/a10" }] })!
   const a9 = toProject({ id: "a9", name: "App 9", folders: [{ path: "/a9" }] })!
   const b = toProject({ id: "b", name: "beta", folders: [{ path: "/b" }] })!
@@ -80,11 +80,11 @@ test("порядок проектов: по имени (с числами, бе�
     groupSessions(sessions, [a10, a9, b], new Map(), false, { sort, order }).map((g) => g.project?.id ?? null)
   assert.deepEqual(names("activity"), ["b", "a10", "a9"])
   assert.deepEqual(names("name"), ["a9", "a10", "b"])
-  // a9 нет в сохранённом порядке — новый проект, сверху; чужой id «zz» не мешает.
+  // a9 нет в сохранённом порядке: новый проект, сверху; чужой id «zz» не мешает.
   assert.deepEqual(names("manual", ["a10", "zz", "b"]), ["a9", "a10", "b"])
 })
 
-test("перестановка: перед/после цели, чужие проекты сохраняются, сдвиг у края — без изменений", () => {
+test("перестановка: перед/после цели, чужие проекты сохраняются, сдвиг у края без изменений", () => {
   const shown = ["a", "b", "c"]
   const saved = ["c", "other", "a", "b"]
   assert.deepEqual(moveProject(saved, shown, "c", "a", false), ["c", "a", "b", "other"])
@@ -121,7 +121,7 @@ test("только закреплённые и активные: неважны�
   assert.equal(previewLimit("recent"), 3)
 })
 
-test("группы источников: Telegram и cron — из проектов в конец, по активности; выключено — как раньше", () => {
+test("группы источников: Telegram и cron из проектов в конец, по активности; выключено: как раньше", () => {
   const src = (id: string, cwd: string, lastActive: number, source: string) => ({ ...s(id, cwd, lastActive), source })
   const sessions = [
     src("h1", "/dev/nakama", 10, "gui"),
@@ -148,7 +148,7 @@ test("группы источников: Telegram и cron — из проект�
   assert.deepEqual(myhost.map(groupKey), ["source:cron"])
 })
 
-// Форма настоящего Hermes (`projects.tree`): repos[].groups[] — основной каталог и worktree.
+// Форма настоящего Hermes (`projects.tree`): repos[].groups[]: основной каталог и worktree.
 const tree = {
   projects: [
     { id: "__no_project__", isNoProject: true, repos: [{ groups: [{ id: "__no_project__", label: "Home", path: null }] }] },
@@ -179,14 +179,14 @@ test("projectLanes: полосы проектов без «без проекта
   assert.deepEqual(projectLanes({}), new Map())
 })
 
-test("laneFor: worktree внутри репозитория — своя полоса, подпапка — полоса родителя", () => {
+test("laneFor: worktree внутри репозитория это своя полоса, подпапка это полоса родителя", () => {
   const lanes = projectLanes(tree).get("p1")!
   assert.equal(laneFor(lanes, "/dev/fo/.worktrees/fx/src")?.label, "fx")
   assert.equal(laneFor(lanes, "/dev/fo/app")?.label, "main")
   assert.equal(laneFor(lanes, "/dev/fox"), null)
 })
 
-test("splitByLane: одна полоса — не группировать; пустые полосы остаются; вне полос — первыми", () => {
+test("splitByLane: одна полоса, не группировать; пустые полосы остаются; вне полос первыми", () => {
   const lanes = projectLanes(tree).get("p1")!
   assert.equal(splitByLane([{ cwd: "/dev/x" }], projectLanes(tree).get("p2")!), null)
   const s = [{ id: "a", cwd: "/dev/fo/.worktrees/fx" }, { id: "b", cwd: "/elsewhere" }, { id: "c", cwd: "/dev/fo" }]
@@ -195,7 +195,7 @@ test("splitByLane: одна полоса — не группировать; пу
   assert.deepEqual(splitByLane([s[0]!], lanes)!.map((p) => [p.lane?.label, p.sessions.length]), [["main", 0], ["fx", 1]])
 })
 
-test("projectForCwd: worktree рядом с репозиторием (вне папок проекта) — по полосам", () => {
+test("projectForCwd: worktree рядом с репозиторием (вне папок проекта), по полосам", () => {
   const p = toProject({ id: "p1", name: "fo", folders: [{ path: "/dev/fo", is_primary: true }] })!
   const lanes = new Map([["p1", [{ id: "w", label: "fo-fix", path: "/dev/fo-fix", main: false }]]])
   assert.equal(projectForCwd([p], "/dev/fo-fix/src"), null)

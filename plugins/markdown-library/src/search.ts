@@ -22,7 +22,7 @@ export function findInText(text: string, query: string, limit = 200): Match[] {
   const lines = text.split(/\r?\n/)
   for (let line = 0; line < lines.length && out.length < limit; line++) {
     const lower = lines[line].toLocaleLowerCase()
-    // toLocaleLowerCase может менять длину строки (редко) — тогда позиции по исходной строке неточны,
+    // toLocaleLowerCase может менять длину строки (редко), тогда позиции по исходной строке неточны,
     // но совпадение в строке всё равно найдено.
     for (let at = lower.indexOf(q); at >= 0 && out.length < limit; at = lower.indexOf(q, at + q.length)) {
       out.push({ line, col: at, length: query.length, text: lines[line] })
@@ -48,7 +48,7 @@ const LINKISH = new Set(["Link", "Image", "LinkReference"])
 
 /**
  * Ссылки документа `docPath` на файл `target` (пути от корня): `[..](путь)`, `![..](путь)`,
- * `[id]: путь`, `[[имя]]`, `![[имя]]` — как их понимают просмотр и Obsidian. Код не считается.
+ * `[id]: путь`, `[[имя]]`, `![[имя]]`: как их понимают просмотр и Obsidian. Код не считается.
  */
 export function linksTo(text: string, docPath: string, target: string, files: readonly string[]): Match[] {
   const hits: { from: number; to: number }[] = []

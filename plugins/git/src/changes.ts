@@ -1,5 +1,5 @@
 /**
- * Изменённые файлы: группы как в git-клиентах и дерево папок — чистая логика без React
+ * Изменённые файлы: группы как в git-клиентах и дерево папок: чистая логика без React
  * и ctx (тесты в Node). Типы повторяют `GitFileStatus` структурно.
  */
 
@@ -14,7 +14,7 @@ export interface FileLike {
 export type Group = "conflicts" | "staged" | "unstaged" | "untracked"
 export const GROUPS: readonly Group[] = ["conflicts", "staged", "unstaged", "untracked"]
 
-/** Файл в группе: `code` — буква состояния именно для этой группы. */
+/** Файл в группе: `code`: буква состояния именно для этой группы. */
 export interface Entry<F extends FileLike = FileLike> {
   file: F
   group: Group
@@ -23,7 +23,7 @@ export interface Entry<F extends FileLike = FileLike> {
 
 /**
  * Файл может быть в двух группах сразу: часть изменений подготовлена, часть нет (`MM`).
- * Конфликтные и новые — только в своей группе.
+ * Конфликтные и новые только в своей группе.
  */
 export function groupChanges<F extends FileLike>(files: readonly F[]): Record<Group, Entry<F>[]> {
   const out: Record<Group, Entry<F>[]> = { conflicts: [], staged: [], unstaged: [], untracked: [] }
@@ -85,7 +85,7 @@ export type TreeNode<F extends FileLike = FileLike> =
 
 /**
  * Дерево папок из файлов группы. Цепочки папок с единственной вложенной папкой
- * склеиваются (`src/plugins/ui`), как в IDE. Папки — сверху, всё по имени.
+ * склеиваются (`src/plugins/ui`), как в IDE. Папки сверху, всё по имени.
  */
 export function buildTree<F extends FileLike>(entries: readonly Entry<F>[]): TreeNode<F>[] {
   type Dir = { dirs: Map<string, Dir>; files: Entry<F>[] }
@@ -107,7 +107,7 @@ export function buildTree<F extends FileLike>(entries: readonly Entry<F>[]): Tre
       .map(([name, sub]): TreeNode<F> => {
         let label = name
         let path = prefix ? `${prefix}/${name}` : name
-        // Папка без файлов с единственной вложенной папкой — склеиваем.
+        // Папка без файлов с единственной вложенной папкой склеиваем.
         while (sub.files.length === 0 && sub.dirs.size === 1) {
           const [childName, child] = [...sub.dirs.entries()][0]
           label = `${label}/${childName}`

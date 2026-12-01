@@ -4,7 +4,7 @@ import { ImageOffIcon, LoaderCircleIcon } from "lucide-react"
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path
 
-/** Картинка вложения: путь читает ядро (`ctx.hermes.readImage`), `data:` — как есть. Щелчок — во весь экран. */
+/** Картинка вложения: путь читает ядро (`ctx.hermes.readImage`), `data:` как есть. Щелчок: во весь экран. */
 export function MessageImage({ ctx, src, scope, onError }: { ctx: PluginContext; src: string; scope: HermesConnectionOptions; onError?: (e: unknown) => void }) {
   const t = useT(ctx)
   const inline = src.startsWith("data:") || /^https?:\/\//.test(src)

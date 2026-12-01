@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { isTerminalReport } from "../src/reports.ts"
 
-test("ответы терминала узнаются, нажатия клавиш — нет", () => {
+test("ответы терминала узнаются, нажатия клавиш нет", () => {
   // То, что xterm.js отвечал tmux в живом прогоне, и другие отчёты.
   for (const r of [
     "\x1b[?1;2c",

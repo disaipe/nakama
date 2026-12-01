@@ -16,7 +16,7 @@ function StateMark({ state }: { state: WorkState }) {
 }
 
 /**
- * Над полем ввода: субагенты и фоновые процессы сессии — сводка и раскрываемый список
+ * Над полем ввода: субагенты и фоновые процессы сессии: сводка и раскрываемый список
  * (команда процесса, хвост его вывода; цель субагента, последний инструмент).
  */
 export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; agent: Agent; id: string; running: boolean }) {
@@ -44,7 +44,7 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
   const active = now.subagents + now.processes > 0
   const hasFinished = subagents.some((a) => a.state !== "running") || processes.some((p) => p.state !== "running")
 
-  /** «процессы: в работе 1, готово 2» — только ненулевые состояния. */
+  /** «процессы: в работе 1, готово 2»: только ненулевые состояния. */
   const summary = (label: string, items: readonly { state: WorkState }[]) => {
     const c = stateCounts(items)
     const counts = (["running", "done", "failed"] as const).filter((s) => c[s] > 0).map((s) => t(`work.count.${s}`, { count: c[s] }))

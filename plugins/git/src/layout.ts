@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react"
 
-/** Окно шире `lg` (64rem) — колонки страницы стоят рядом. */
+/** Окно шире `lg` (64rem): колонки страницы стоят рядом. */
 const WIDE = "(min-width: 64rem)"
 export function useWide(): boolean {
   return useSyncExternalStore(
@@ -28,8 +28,8 @@ export function useWidth(ref: RefObject<HTMLElement | null>): number {
 }
 
 /**
- * Область прокрутки страницы — самый внешний предок со своей прокруткой (область контента
- * приложения); нет — `null` (окно). Не ближайший: у `overflow-x-auto` вычисленный overflowY тоже `auto`.
+ * Область прокрутки страницы: самый внешний предок со своей прокруткой (область контента
+ * приложения); нет: `null` (окно). Не ближайший: у `overflow-x-auto` вычисленный overflowY тоже `auto`.
  */
 function scrollerOf(el: HTMLElement): HTMLElement | null {
   let found: HTMLElement | null = null
@@ -41,8 +41,8 @@ function scrollerOf(el: HTMLElement): HTMLElement | null {
 
 /**
  * Высота элемента, при которой область прокрутки не прокручивается: элемент дотягивается до её низа
- * от своего места (над ним — шапка страницы, баннеры), под ним — только поля страницы.
- * Пересчёт — при изменении окна и размеров содержимого. `null` — выключено.
+ * от своего места (над ним шапка страницы, баннеры), под ним только поля страницы.
+ * Пересчёт при изменении окна и размеров содержимого. `null`: выключено.
  */
 export function useFitHeight(ref: RefObject<HTMLElement | null>, enabled: boolean, min = 320): number | null {
   const [height, setHeight] = useState<number | null>(null)
@@ -55,7 +55,7 @@ export function useFitHeight(ref: RefObject<HTMLElement | null>, enabled: boolea
     const scroller = scrollerOf(el)
     const page = document.scrollingElement ?? document.documentElement
     let frame = 0
-    // Под элементом — нижние отступы его предков до области прокрутки (поля страницы); элемент — последний в своих блоках.
+    // Под элементом находятся нижние отступы его предков до области прокрутки (поля страницы); элемент последний в своих блоках.
     let below = 0
     const chain: HTMLElement[] = []
     for (let p = el.parentElement; p; p = p.parentElement) {
@@ -76,7 +76,7 @@ export function useFitHeight(ref: RefObject<HTMLElement | null>, enabled: boolea
       frame = requestAnimationFrame(measure)
     }
     measure()
-    // Блок над элементом вырос (баннер) — растут и предки: следим за всей цепочкой до области прокрутки.
+    // Блок над элементом вырос (баннер), растут и предки: следим за всей цепочкой до области прокрутки.
     const observer = new ResizeObserver(schedule)
     for (const p of chain) observer.observe(p)
     window.addEventListener("resize", schedule)

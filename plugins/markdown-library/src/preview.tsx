@@ -51,17 +51,17 @@ type WikiProps = { "data-ml-path"?: string; "data-ml-wiki"?: string }
 
 export function createPreview(ctx: PluginContext, library: Library) {
   /**
-   * Картинка из библиотеки (у окна нет прямого доступа к диску): `![](путь)` — от папки документа,
-   * `![[имя]]` — путь уже найден `remarkWiki`. Загрузка — через общий кэш (тот же, что у редактора).
+   * Картинка из библиотеки (у окна нет прямого доступа к диску): `![](путь)` от папки документа,
+   * `![[имя]]`: путь уже найден `remarkWiki`. Загрузка через общий кэш (тот же, что у редактора).
    */
   function LibraryImage({ file, src, alt, title, width, height, ...rest }: ImgHTMLAttributes<HTMLImageElement> & WikiProps & { file: FileRef }) {
     const raw = typeof src === "string" ? src : ""
     const wiki = rest["data-ml-wiki"] !== undefined
     const path = wiki ? rest["data-ml-path"] || null : raw && !isExternal(raw) ? resolveRelative(file.path, stripUrl(raw)) : null
-    // Ревизия кэша: картинку изменили на диске — загрузить заново.
+    // Ревизия кэша: картинку изменили на диске: загрузить заново.
     useObservable(library.assets)
     const revision = library.assets.revision
-    // url: null — не удалось прочитать.
+    // url: null, не удалось прочитать.
     const [loaded, setLoaded] = useState<{ path: string; url: string | null } | null>(null)
     useEffect(() => {
       if (!path || !imageType(path)) return
@@ -82,7 +82,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
     const external = !wiki && isExternal(raw)
     const current = loaded && loaded.path === path ? loaded : null
     const shown = external ? raw : current?.url
-    // Ещё читается — пустое место, а не «[имя]»: иначе картинка выглядела бы ненайденной.
+    // Ещё читается: пустое место, а не «[имя]»: иначе картинка выглядела бы ненайденной.
     if (!shown && !external && path && imageType(path) && !current) return <span data-ml-image-loading={path} />
     return shown ? (
       <img src={shown} alt={alt} title={title} width={width} height={height} data-ml-image={path ?? raw} />
@@ -93,10 +93,10 @@ export function createPreview(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Ссылки не должны уводить окно приложения: внешние — в браузер, .md — открыть в библиотеке. */
+  /** Ссылки не должны уводить окно приложения: внешние в браузер, .md открыть в библиотеке. */
   function LibraryLink({ file, href, children, title, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & WikiProps & { file: FileRef }) {
     if (rest["data-ml-wiki"] !== undefined) {
-      // [[заметка]]: путь найден remarkWiki; не найдена — ссылка приглушена и никуда не ведёт.
+      // [[заметка]]: путь найден remarkWiki; не найдена, ссылка приглушена и никуда не ведёт.
       const path = rest["data-ml-path"] || null
       const open = (e: React.MouseEvent) => {
         e.preventDefault()
@@ -123,7 +123,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
         return
       }
       const path = resolveRelative(file.path, stripUrl(href))
-      // Ctrl+клик или средняя кнопка — в новой вкладке. Не заметки (картинка, PDF) — в просмотре.
+      // Ctrl+клик или средняя кнопка: в новой вкладке. Не заметки (картинка, PDF): в просмотре.
       if (path) library.open({ root: file.root, path }, e.ctrlKey || e.button === 1 ? "new" : "browse")
     }
     return (
@@ -143,8 +143,8 @@ export function createPreview(ctx: PluginContext, library: Library) {
     )
 
   /**
-   * Блок ``` — компонент shadcn code-block: шапка с языком, «Переносить строки» и «Копировать»,
-   * номера строк — настройкой. Подсветка — теми же разборщиками, что в редакторе.
+   * Блок ```: компонент shadcn code-block: шапка с языком, «Переносить строки» и «Копировать»,
+   * номера строк настройкой. Подсветка теми же разборщиками, что в редакторе.
    */
   function FencedCode({ code, lang, frontmatter }: { code: string; lang: string | undefined; frontmatter: boolean }) {
     const t = useT(ctx)
@@ -175,7 +175,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
     )
     return (
       <CodeBlock
-        // Вне prose: у typography свои отступы и фон для pre. Размер — от шрифта документа.
+        // Вне prose: у typography свои отступы и фон для pre. Размер от шрифта документа.
         className="not-prose my-[1.25em] text-[0.875em] data-[size=sm]:text-[0.8em]"
         size={frontmatter ? "sm" : "default"}
         data-ml-code={lang ?? ""}
@@ -233,7 +233,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
     return (
       <article
         data-testid="ml-preview"
-        // Шрифт и размер — из настроек (переменные задаёт страница редактора).
+        // Шрифт и размер из настроек (переменные задаёт страница редактора).
         style={{ fontFamily: "var(--ml-font, inherit)", fontSize: "var(--ml-font-size, var(--content-font-size))" }}
         className="prose prose-neutral dark:prose-invert max-w-none py-2 [&_:is(h1,h2,h3,h4,h5,h6)]:scroll-mt-28"
       >

@@ -64,7 +64,7 @@ export function createConnectionsPanel(ctx: PluginContext, profiles: Profiles) {
     const current = hosts?.find((h) => h.alias === value)
     const menu = (e: MouseEvent) => {
       if (!hosts?.length) return
-      // Группы `~/.ssh/config` — подменю (как в терминале), без группы — сразу в списке.
+      // Группы `~/.ssh/config`: подменю (как в терминале), без группы: сразу в списке.
       const groups = new Map<string, HermesSshHost[]>()
       for (const h of hosts) groups.set(h.group ?? "", [...(groups.get(h.group ?? "") ?? []), h])
       const item = (h: HermesSshHost): MenuItem => ({ label: label(h), checked: h.alias === value, onSelect: () => onChange(h.alias, h) })
@@ -105,7 +105,7 @@ export function createConnectionsPanel(ctx: PluginContext, profiles: Profiles) {
         const saved = await ctx.hermes.saveConnection({ ...target, id: d.id || undefined, name: d.name })
         await profiles.loadConnections()
         onDone()
-        // Новое подключение — сразу проверить (диалоги одобрения и входа — от ядра).
+        // Новое подключение сразу проверить (диалоги одобрения и входа от ядра).
         if (!editing) profiles.setConnection(saved.id)
         else void profiles.reconnect(saved.id)
       } catch (e) {

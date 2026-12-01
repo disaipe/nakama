@@ -1,6 +1,6 @@
 /**
- * Подсветка синтаксиса в diff разборщиками CodeMirror 6 (без редактора): язык — по имени файла.
- * Каждая сторона diff подсвечивается целиком, затем делится на строки — многострочные
+ * Подсветка синтаксиса в diff разборщиками CodeMirror 6 (без редактора): язык по имени файла.
+ * Каждая сторона diff подсвечивается целиком, затем делится на строки, многострочные
  * комментарии и строки внутри ханка окрашены верно.
  */
 import { css } from "@codemirror/lang-css"
@@ -27,7 +27,7 @@ const legacy = (parser: StreamParser<unknown>) => new LanguageSupport(StreamLang
 const lang = (name: string, extensions: string[], support: LanguageSupport, filename?: RegExp) =>
   LanguageDescription.of({ name, extensions, filename, support })
 
-/** Языки по расширению или имени файла; остальные файлы — без подсветки. */
+/** Языки по расширению или имени файла; остальные файлы без подсветки. */
 const languages: LanguageDescription[] = [
   lang("TypeScript", ["ts", "tsx", "mts", "cts"], javascript({ jsx: true, typescript: true })),
   lang("JavaScript", ["js", "jsx", "mjs", "cjs"], javascript({ jsx: true })),
@@ -55,7 +55,7 @@ export function languageFor(path: string): LanguageSupport | null {
   return LanguageDescription.matchFilename(languages, name)?.support ?? null
 }
 
-/** Классы токенов; цвета — токены темы `--syntax-*` (style.css). */
+/** Классы токенов; цвета: токены темы `--syntax-*` (style.css). */
 export const highlighter = tagHighlighter([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], class: "git-tok-keyword" },
   { tag: [t.string, t.special(t.string), t.regexp], class: "git-tok-string" },
@@ -73,16 +73,16 @@ export const highlighter = tagHighlighter([
 
 export interface Token {
   text: string
-  /** Классы `git-tok-*`; нет — простой текст. */
+  /** Классы `git-tok-*`; нет: простой текст. */
   cls?: string
 }
 
-/** Больше — без подсветки: разбор огромного файла заметно задержит показ. */
+/** Больше: без подсветки: разбор огромного файла заметно задержит показ. */
 const MAX_HIGHLIGHT_CHARS = 2_000_000
 
 /**
  * Подсветить строки одного файла (подряд, как в файле) и разбить токены по строкам.
- * `null` — язык неизвестен или текст слишком большой.
+ * `null`: язык неизвестен или текст слишком большой.
  */
 export function highlightLines(lines: string[], language: LanguageSupport | null): Token[][] | null {
   if (!language) return null
@@ -90,7 +90,7 @@ export function highlightLines(lines: string[], language: LanguageSupport | null
   if (code.length > MAX_HIGHLIGHT_CHARS) return null
   const tree = language.language.parser.parse(code)
   const out: Token[][] = lines.map(() => [])
-  // Начало каждой строки в `code` — для поиска строки токена.
+  // Начало каждой строки в `code` для поиска строки токена.
   const starts: number[] = []
   let p = 0
   for (const l of lines) {
@@ -118,7 +118,7 @@ export function highlightLines(lines: string[], language: LanguageSupport | null
   return out
 }
 
-/** Кусок строки: токен подсветки, возможно — в изменённой части (`mark`). */
+/** Кусок строки: токен подсветки, возможно, в изменённой части (`mark`). */
 export interface Segment extends Token {
   mark?: boolean
 }

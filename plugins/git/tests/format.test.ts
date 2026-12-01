@@ -28,7 +28,7 @@ test("tracking: нет upstream, удалён, совпадает, расход�
   })
 })
 
-test("errorKey: известные коды переводятся, остальные — сообщение git", () => {
+test("errorKey: известные коды переводятся, остальные: сообщение git", () => {
   assert.equal(errorKey("not_installed"), "error.notInstalled")
   assert.equal(errorKey("not_repo"), "error.notRepo")
   assert.equal(errorKey("denied"), "error.denied")

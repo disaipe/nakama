@@ -1,10 +1,10 @@
 /**
  * Правка файла рабочего каталога из просмотра изменений: текст, сравнение (индекс или HEAD),
- * автосохранение и согласование с диском — как документ в markdown-library.
+ * автосохранение и согласование с диском как документ в markdown-library.
  *
- * Файл на диске — источник истины. Пишем только после настоящей правки и с проверкой версии:
- * изменили снаружи — запись не выполняется, пользователь выбирает версию сам. Внешнее изменение
- * без своих правок подхватывается молча. Сам редактор (CodeMirror) — в `file-editor.tsx`:
+ * Файл на диске: источник истины. Пишем только после настоящей правки и с проверкой версии:
+ * изменили снаружи, запись не выполняется, пользователь выбирает версию сам. Внешнее изменение
+ * без своих правок подхватывается молча. Сам редактор (CodeMirror) в `file-editor.tsx`:
  * сессия переживает смену вида (две колонки, одна, весь файл).
  */
 import { GitError, type GitTextFile, type PluginContext } from "@nakama/plugin-api"
@@ -21,7 +21,7 @@ export type EditProblem =
   | { kind: "deleted" }
   | { kind: "save-failed"; message: string }
 
-/** Что правим: файл рабочего каталога и с чем сравниваем (`none` — новый файл). */
+/** Что правим: файл рабочего каталога и с чем сравниваем (`none`: новый файл). */
 export interface EditTarget {
   path: string
   file: string
@@ -33,7 +33,7 @@ export const editKey = (t: EditTarget) => `${t.path}\0${t.file}\0${t.base}`
 /** Минимум, который сессии нужен от `ctx.git`: удобно подменять в тестах. */
 export type EditGit = Pick<PluginContext["git"], "readFile" | "baseText" | "writeFile">
 
-/** Переводы строк файла: CRLF сохраняются как CRLF, иначе — LF. */
+/** Переводы строк файла: CRLF сохраняются как CRLF, иначе LF. */
 export function lineSeparatorOf(text: string): "\r\n" | undefined {
   return text.includes("\r\n") ? "\r\n" : undefined
 }
@@ -41,9 +41,9 @@ export function lineSeparatorOf(text: string): "\r\n" | undefined {
 export class EditSession extends Observable {
   status: EditStatus = "loading"
   problem: EditProblem | null = null
-  /** С чем сравниваем: индекс (нет в индексе — HEAD: конфликт), у нового файла — пусто. */
+  /** С чем сравниваем: индекс (нет в индексе: HEAD: конфликт), у нового файла пусто. */
   base = ""
-  /** Растёт, когда текст заменён снаружи (версия с диска) — редактор подменяет документ. */
+  /** Растёт, когда текст заменён снаружи (версия с диска): редактор подменяет документ. */
   textRevision = 0
   /** Растёт, когда изменилась версия для сравнения (подготовили, закоммитили). */
   baseRevision = 0
@@ -125,10 +125,10 @@ export class EditSession extends Observable {
     this.disposed = true
   }
 
-  /** Файлы рабочего каталога изменились — сверить с диском. */
+  /** Файлы рабочего каталога изменились: сверить с диском. */
   async onDiskChange() {
     if (this.disposed || this.status === "loading") return
-    // Наша собственная запись тоже приходит событием — дождёмся её и сверим версию.
+    // Наша собственная запись тоже приходит событием: дождёмся её и сверим версию.
     await this.saving
     let disk: GitTextFile
     try {
@@ -156,7 +156,7 @@ export class EditSession extends Observable {
     }
   }
 
-  /** Индекс или HEAD изменились — перечитать версию для сравнения. */
+  /** Индекс или HEAD изменились: перечитать версию для сравнения. */
   async onBaseChange() {
     if (this.disposed || this.status === "loading") return
     try {
@@ -193,7 +193,7 @@ export class EditSession extends Observable {
   private async loadBase(): Promise<string> {
     const { path, file, base } = this.target
     if (base === "none") return ""
-    // Конфликт: в индексе нет единой версии — сравниваем со своей (HEAD).
+    // Конфликт: в индексе нет единой версии, сравниваем со своей (HEAD).
     return (await this.git.baseText(path, file, "index")) ?? (await this.git.baseText(path, file, "head")) ?? ""
   }
 

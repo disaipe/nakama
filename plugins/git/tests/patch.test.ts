@@ -31,7 +31,7 @@ test("fileHeader: до первого ханка", () => {
   assert.equal(fileHeader("@@ -1 +1 @@\n"), null)
 })
 
-test("целый ханк — как в diff", () => {
+test("целый ханк: как в diff", () => {
   const h = new Set(file.hunks[1].lines)
   assert.equal(buildPatch(header, file.hunks, (l) => h.has(l), "forward"), header + "@@ -10,2 +10,3 @@\n j\n+new\n k\n")
 })
@@ -48,7 +48,7 @@ test("одна строка обратно: невыбранное добавл�
   assert.equal(p, header + "@@ -1,4 +1,4 @@\n a\n B\n c\n-d\n D\n")
 })
 
-test("ничего не выбрано — null; CRLF и «нет перевода строки» сохраняются", () => {
+test("ничего не выбрано: null; CRLF и «нет перевода строки» сохраняются", () => {
   assert.equal(buildPatch(header, file.hunks, () => false, "forward"), null)
   const crlf = parseDiff("diff --git a/w b/w\n--- a/w\n+++ b/w\n@@ -1 +1 @@\n-x\r\n+y\r\n\\ No newline at end of file\n")[0]
   const p = buildPatch("diff --git a/w b/w\n--- a/w\n+++ b/w\n", crlf.hunks, () => true, "forward")

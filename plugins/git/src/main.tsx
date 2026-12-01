@@ -29,7 +29,7 @@ export default definePlugin({
     const t = (key: string) => () => ctx.i18n.t(key)
     const diff = new DiffStore(ctx, repos)
     const edits = new EditStore(ctx, repos)
-    // Правка в просмотре изменений: несохранённое — на диск до закрытия окна.
+    // Правка в просмотре изменений: несохранённое на диск до закрытия окна.
     ctx.onDispose(ctx.app.onBeforeClose(() => edits.flush()))
     const ops = new Ops(ctx, repos, () => {
       ctx.settings.set<Tab>("tab", "changes")
@@ -46,7 +46,7 @@ export default definePlugin({
     const repoSettings = new RepoSettings(ctx, repos)
     ops.openSettings = (path) => repoSettings.open(path)
     seq.suggestDraft = (path, message) => ops.suggestDraft(path, message)
-    // Сменилось сообщение — у коммита новый хеш: выбор в истории переходит на него.
+    // Сменилось сообщение, у коммита новый хеш: выбор в истории переходит на него.
     seq.onReworded = (path, oid, created) => {
       if (history.path === path && history.selected === oid) void history.select(created)
     }
@@ -87,14 +87,14 @@ export default definePlugin({
     ctx.pages.register({
       id: REPO_PAGE,
       space: SPACE,
-      // Заголовок страницы — имя открытого репозитория или worktree.
+      // Заголовок страницы: имя открытого репозитория или worktree.
       title: () => {
         const current = repos.current
         return current ? treeName(current.tree) : ctx.i18n.t("pageTitle")
       },
       component: createRepoPage(ctx, repos, history, diff, ops, branches, menus, repoSettings, worktrees, seq, favorites, edits),
     })
-    // Подробности выбранного коммита — справа, пока открыта история.
+    // Подробности выбранного коммита справа, пока открыта история.
     ctx.sidebar.addSection({
       id: "commit",
       title: t("commit.title"),
@@ -112,10 +112,10 @@ export default definePlugin({
       diff.onRepoChange(change)
       edits.onRepoChange(change)
     })
-    // Ветка или HEAD worktree изменились — метки в истории тоже.
+    // Ветка или HEAD worktree изменились, метки в истории тоже.
     ctx.onDispose(repos.subscribe(() => history.onReposUpdate()))
 
-    // Удалённый или возвращённый каталог репозитория наблюдатель не видит —
+    // Удалённый или возвращённый каталог репозитория наблюдатель не видит,
     // замечаем, когда окно снова получает фокус.
     const onFocus = () => void repos.refreshAll()
     window.addEventListener("focus", onFocus)

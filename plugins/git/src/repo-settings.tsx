@@ -16,7 +16,7 @@ export class RepoSettings extends Observable {
 
   private ctx: PluginContext
   private repos: Repos
-  /** Кнопка, с которой открыли, — фокус вернётся на неё. */
+  /** Кнопка, с которой открыли: фокус вернётся на неё. */
   private opener: HTMLElement | null = null
 
   constructor(ctx: PluginContext, repos: Repos) {
@@ -55,12 +55,12 @@ export class RepoSettings extends Observable {
     this.notify()
   }
 
-  /** Текст ошибки для поля или `null` — получилось. */
+  /** Текст ошибки для поля или `null`: получилось. */
   private async run(work: () => Promise<void>): Promise<string | null> {
     try {
       await work()
       await this.load()
-      // Удалённые ветки и счётчики ↑↓ — сразу.
+      // Удалённые ветки и счётчики ↑↓ сразу.
       if (this.path) void this.repos.refresh(this.repos.repoOf(this.path)?.repo.path ?? this.path)
       return null
     } catch (e) {
@@ -75,7 +75,7 @@ export class RepoSettings extends Observable {
     return this.run(() => this.ctx.git.addRemote(this.path!, name.trim(), url.trim()))
   }
 
-  /** Переименовать и/или сменить адрес; пустой адрес — не менять. */
+  /** Переименовать и/или сменить адрес; пустой адрес: не менять. */
   edit(remote: GitRemote, name: string, url: string) {
     return this.run(async () => {
       const newName = name.trim()
@@ -114,7 +114,7 @@ export function createRepoSettingsDialog(ctx: PluginContext, repos: Repos, setti
     }, [editing])
     const start = () => {
       setName(remote.name)
-      // Адрес с паролем или токеном не показываем — его вводят заново.
+      // Адрес с паролем или токеном не показываем: его вводят заново.
       setUrl(remote.secret ? "" : remote.url)
       setError(null)
       setEditing(true)

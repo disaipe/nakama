@@ -21,7 +21,7 @@ test("tokens split by lines glue back into each line", () => {
   assert.ok(out[3].some((t) => t.text === "function" && t.cls === "git-tok-keyword"))
 })
 
-test("unknown language — no highlighting", () => {
+test("unknown language: no highlighting", () => {
   assert.equal(highlightLines(["a"], null), null)
 })
 

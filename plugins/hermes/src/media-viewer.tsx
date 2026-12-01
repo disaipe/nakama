@@ -12,7 +12,7 @@ function ViewerImage({ ctx, agent, path }: { ctx: PluginContext; agent: Agent; p
   const t = useT(ctx)
   const [url, setUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Картинки ядро показывает только из папки Hermes и выбранные пользователем; остальные — программой.
+  // Картинки ядро показывает только из папки Hermes и выбранные пользователем; остальные программой.
   const [denied, setDenied] = useState(false)
   useEffect(() => {
     let alive = true

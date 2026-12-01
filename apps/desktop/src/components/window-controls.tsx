@@ -10,7 +10,7 @@ import { useStore } from "@/lib/use-store"
 
 /**
  * Кнопки окна без системной рамки: свернуть, развернуть/восстановить, закрыть.
- * Закрытие — `close()`: срабатывают обработчики закрытия плагинов (сохранение), как у кнопки рамки.
+ * Закрытие через `close()`: срабатывают обработчики закрытия плагинов (сохранение), как у кнопки рамки.
  */
 export function WindowControls({ className, separator = false }: { className?: string; separator?: boolean }) {
   const { t } = useTranslation()
@@ -59,7 +59,7 @@ export function WindowControls({ className, separator = false }: { className?: s
   )
 }
 
-/** Тонкая рамка по краю окна без системной рамки (KWin не рисует тень такому окну); у развёрнутого — нет. */
+/** Тонкая рамка по краю окна без системной рамки (KWin не рисует тень такому окну); у развёрнутого её нет. */
 export function WindowBorder() {
   const custom = useCustomFrame()
   const maximized = useStore(windowMaximized)

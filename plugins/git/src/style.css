@@ -6,7 +6,7 @@
 
 @source "./";
 
-/* Цвета — токены темы приложения (apps/desktop/src/themes/default.css): --diff-*, --syntax-*, --palette-*.
+/* Цвета: токены темы приложения (apps/desktop/src/themes/default.css): --diff-*, --syntax-*, --palette-*.
    Свои значения цветов плагин не задаёт. */
 
 /* Буквы состояния файлов (src/changes.ts → toneOf). */
@@ -16,10 +16,10 @@
 .git-tone-renamed { color: var(--diff-renamed); }
 .git-tone-conflict { color: var(--diff-conflict); }
 
-/* Дорожки графа истории (src/graph-cell.tsx) — --palette-1…8; метки тегов, worktree и избранного. */
+/* Дорожки графа истории (src/graph-cell.tsx): --palette-1…8; метки тегов, worktree и избранного. */
 .git-badge-tag { color: var(--palette-5); border-color: color-mix(in oklch, var(--palette-5), transparent 50%); }
 .git-favorite { color: var(--favorite); }
-/* Залитая — чтобы не путать с тегом (у него только рамка). */
+/* Залитая, чтобы не путать с тегом (у него только рамка). */
 .git-badge-favorite { color: var(--favorite); border-color: var(--favorite); background: color-mix(in oklch, var(--favorite), transparent 85%); }
 .git-badge-worktree { color: var(--palette-6); border-color: color-mix(in oklch, var(--palette-6), transparent 50%); }
 
@@ -47,11 +47,11 @@
 .git-find-mark { background: color-mix(in oklch, var(--highlight) 45%, transparent); border-radius: 2px; }
 .git-find-current { background: color-mix(in oklch, var(--highlight-current) 75%, transparent); outline: 1px solid var(--highlight-current); }
 
-/* Блок diff: своя горизонтальная полоса скрыта — прокрутка через полосу у низа окна (data-git-diff-hbar). */
+/* Блок diff: своя горизонтальная полоса скрыта: прокрутка через полосу у низа окна (data-git-diff-hbar). */
 .git-diff-hscroll { scrollbar-width: none; }
 .git-diff-hscroll::-webkit-scrollbar { display: none; }
 
-/* Карта diff (src/diff-map.tsx): участки правок по всей длине, рамка — видимая часть. */
+/* Карта diff (src/diff-map.tsx): участки правок по всей длине, рамка: видимая часть. */
 .git-diff-map { position: sticky; width: 10px; border-radius: 3px; background: color-mix(in oklch, var(--muted), transparent 20%); cursor: pointer; overflow: hidden; touch-action: none; }
 .git-diff-map-add { background: var(--diff-added); min-height: 2px; }
 .git-diff-map-del { background: var(--diff-deleted); min-height: 2px; }
@@ -60,7 +60,7 @@
 .git-diff-map-hit-current { height: 3px; background: var(--highlight-current); }
 .git-diff-map-view { min-height: 6px; background: color-mix(in oklch, var(--foreground) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--foreground) 35%, transparent); border-radius: 2px; pointer-events: none; }
 
-/* Правка в просмотре изменений (src/code-editor.ts, @codemirror/merge): цвета — как у diff. */
+/* Правка в просмотре изменений (src/code-editor.ts, @codemirror/merge): цвета как у diff. */
 .git-editor > .cm-editor, .git-editor > .cm-mergeView { height: 100%; }
 .git-editor > .cm-mergeView { overflow-y: auto; }
 .git-editor .cm-merge-a .cm-changedLine, .git-editor .cm-deletedChunk { background: var(--diff-deleted-bg); }
@@ -76,6 +76,6 @@
   border-radius: 4px; color: var(--muted-foreground); cursor: pointer; font-size: 13px; line-height: 1;
 }
 .git-editor-revert:hover { background: var(--accent); color: var(--foreground); }
-/* «Файл»: только отметки на полях; удалённые строки — чертой на месте удаления. */
+/* «Файл»: только отметки на полях; удалённые строки чертой на месте удаления. */
 .git-editor-file .cm-changedLine { background: transparent; }
 .git-editor-file .cm-deletedChunk { height: 0; overflow: hidden; padding: 0; border-top: 2px solid var(--diff-deleted); background: none; }

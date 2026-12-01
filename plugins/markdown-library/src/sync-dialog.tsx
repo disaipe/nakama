@@ -1,6 +1,6 @@
 /**
  * Диалог «Синхронизация» папки библиотеки: подключение к серверу и выбор хранилища, а у
- * синхронизируемой папки — состояние, настройки хранилища, устройства и отключение.
+ * синхронизируемой папки: состояние, настройки хранилища, устройства и отключение.
  */
 import { useEffect, useState, type ReactNode } from "react"
 import { useT, type PluginContext, type SyncAccount, type SyncDevice, type SyncStatus, type SyncVault } from "@nakama/plugin-api"
@@ -282,7 +282,7 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Хранилище для папки: существующее (шифрованное — с паролем) или новое. */
+  /** Хранилище для папки: существующее (шифрованное с паролем) или новое. */
   function Bind({ root, name, account }: { root: string; name: string; account: SyncAccount }) {
     const t = useT(ctx)
     const [vaults, setVaults] = useState<SyncVault[] | null>(null)

@@ -31,7 +31,7 @@ test("aliases: sh, zsh, ts, yml, pgsql, blade", () => {
   for (const lang of ["sh", "zsh", "ts", "yml", "pgsql", "blade", "toml", "dockerfile", "diff"]) assert.ok(tokenize("x", lang), lang)
 })
 
-test("unknown language and no language — no highlighting", () => {
+test("unknown language and no language: no highlighting", () => {
   assert.equal(tokenize("graph TD; A-->B", "mermaid"), null)
   assert.equal(tokenize("plain", ""), null)
 })

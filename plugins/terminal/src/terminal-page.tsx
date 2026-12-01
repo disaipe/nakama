@@ -5,7 +5,7 @@ import { RotateCwIcon, SquareTerminalIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { TERM_PAGE, type Terminals } from "./terminals.ts"
 
-/** Страница терминала: xterm активной вкладки; без вкладки — выбор профиля. */
+/** Страница терминала: xterm активной вкладки; без вкладки выбор профиля. */
 export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
   return function TerminalPage() {
     const t = useT(ctx)

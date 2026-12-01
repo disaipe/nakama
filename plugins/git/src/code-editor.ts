@@ -1,9 +1,9 @@
 /**
  * Редактор файла в просмотре изменений (CodeMirror 6 + @codemirror/merge), без React:
  *
- * - `split` — две колонки: слева версия для сравнения (только чтение), справа файл;
- * - `unified` — одна колонка: удалённые строки между редактируемыми, у блока — «Откатить»;
- * - `file` — весь файл, изменённые строки отмечены на полях, удаления — чертой.
+ * - `split`: две колонки: слева версия для сравнения (только чтение), справа файл;
+ * - `unified`: одна колонка: удалённые строки между редактируемыми, у блока есть «Откатить»;
+ * - `file`: весь файл, изменённые строки отмечены на полях, удаления чертой.
  *
  * Переводы строк файла сохраняются: CRLF-файл правится с разделителем `\r\n`.
  */
@@ -21,7 +21,7 @@ export type EditorLayout = "split" | "unified" | "file"
 
 export interface EditorOptions {
   parent: HTMLElement
-  /** Путь файла — для подсветки по расширению. */
+  /** Путь файла для подсветки по расширению. */
   file: string
   text: string
   base: string
@@ -34,7 +34,7 @@ export interface EditorOptions {
 }
 
 export interface CodeEditor {
-  /** Редактор файла (в двух колонках — правый). */
+  /** Редактор файла (в двух колонках правый). */
   view: EditorView
   text(): string
   /** Заменить текст (версия с диска); остаётся в истории правок. */
@@ -48,7 +48,7 @@ export interface CodeEditor {
 }
 
 const theme = EditorView.theme({
-  // Шрифт, размер и высота строки — как у просмотра diff (font-mono text-xs leading-5 обёртки).
+  // Шрифт, размер и высота строки как у просмотра diff (font-mono text-xs leading-5 обёртки).
   "&": { fontSize: "inherit", color: "var(--foreground)", backgroundColor: "transparent" },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "inherit", lineHeight: "inherit" },
@@ -79,7 +79,7 @@ const latinOf = (code: string) => /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?
 
 /**
  * Сочетания в любой раскладке (как в markdown-library): в русской Ctrl+Z приходит как «я», и
- * WebKitGTK не даёт CodeMirror кода клавиши — повторяем событие с латинской буквой.
+ * WebKitGTK не даёт CodeMirror кода клавиши, поэтому повторяем событие с латинской буквой.
  */
 const layoutIndependentKeys = Prec.highest(
   EditorView.domEventHandlers({
@@ -194,7 +194,7 @@ export function mountEditor(o: EditorOptions): CodeEditor {
     highlightChanges: !file,
     syntaxHighlightDeletions: true,
     collapseUnchanged: file ? undefined : collapse,
-    // «Откатить» у блока; «принять» в unified-виде переносит правку в версию для сравнения —
+    // «Откатить» у блока; «принять» в unified-виде переносит правку в версию для сравнения,
     // здесь это бессмысленно (она из индекса), поэтому кнопки нет.
     mergeControls: file
       ? false

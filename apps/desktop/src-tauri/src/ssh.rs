@@ -1,11 +1,11 @@
 //! SSH для терминала: хосты из `~/.ssh/config` (быстрое подключение) и свои хосты,
 //! сохранённые в приложении.
 //!
-//! Конфиг только читается — ради списка и подписей (HostName, User, Port). Подключение —
+//! Конфиг только читается ради списка и подписей (HostName, User, Port). Подключение:
 //! обычный `ssh <alias>`: ключи, ProxyJump, agent и остальное `ssh` берёт из конфига сам.
 //! Шаблоны (`Host *`, `?`, `!`) в список не попадают.
 //!
-//! Группы: хосты файла из `Include` — группа с именем файла (`config.d/work.conf` → `work`);
+//! Группы: хосты файла из `Include`: группа с именем файла (`config.d/work.conf` → `work`);
 //! внутри любого файла явный заголовок-рамка начинает свою группу:
 //!
 //! ```text
@@ -15,7 +15,7 @@
 //! ```
 //!
 //! (строка из одних `#`, название, снова строка из одних `#`). Хосты основного `config`
-//! до первой рамки — без группы. Другой комментарий прямо над `Host` — описание хоста.
+//! до первой рамки без группы. Другой комментарий прямо над `Host`: описание хоста.
 //!
 //! argv собирает Rust, от плагина приходит только alias или id своего хоста; alias должен
 //! быть в конфиге, имя хоста и пользователь не начинаются с `-` (иначе `ssh` принял бы их
@@ -91,7 +91,7 @@ impl SavedHost {
         Ok(())
     }
 
-    /// argv подключения; `config` — другой конфиг ssh (e2e), иначе — настройки пользователя.
+    /// argv подключения; `config`: другой конфиг ssh (e2e), иначе настройки пользователя.
     pub fn argv(&self, config: Option<&SshConfig>) -> Vec<String> {
         let mut argv = vec!["ssh".to_string()];
         if let Some(c) = config.filter(|c| c.custom) {
@@ -116,8 +116,8 @@ impl SavedHost {
     }
 }
 
-/// Где конфиг: как у самого `ssh` — `~/.ssh/config` домашнего каталога из базы
-/// пользователей (не `$HOME`). `NAKAMA_SSH_CONFIG` — другой файл (e2e): тогда и `ssh`
+/// Где конфиг: как у самого `ssh`: `~/.ssh/config` домашнего каталога из базы
+/// пользователей (не `$HOME`). `NAKAMA_SSH_CONFIG`: другой файл (e2e): тогда и `ssh`
 /// получает его через `-F`, чтобы список и подключение не разошлись.
 #[derive(Debug, Clone)]
 pub struct SshConfig {
@@ -244,7 +244,7 @@ fn rule(line: &str) -> bool {
     l.len() >= 3 && l.bytes().all(|b| b == b'#')
 }
 
-/// Заголовок-рамка: строка из `#`, название, строка из `#` — название.
+/// Заголовок-рамка: строка из `#`, название, строка из `#`: название.
 fn banner(lines: &[String]) -> Option<String> {
     let first = lines.iter().position(|l| rule(l))?;
     let last = lines.iter().rposition(|l| rule(l))?;
@@ -312,12 +312,12 @@ impl Parser<'_> {
         let Ok(text) = fs::read_to_string(path) else {
             return;
         };
-        // Включённый файл — своя группа по имени файла; основной — без группы.
+        // Включённый файл: своя группа по имени файла; основной без группы.
         let mut group: Option<String> = (depth > 0)
             .then(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
             .flatten();
         let mut comments: Vec<String> = Vec::new();
-        // Хосты текущего блока `Host` (несколько alias — общие значения).
+        // Хосты текущего блока `Host` (несколько alias: общие значения).
         let mut current: Vec<usize> = Vec::new();
         for raw in text.lines() {
             let line = raw.trim();
@@ -329,7 +329,7 @@ impl Parser<'_> {
                 continue;
             }
             if line.starts_with('#') {
-                // Закомментированные параметры внутри блока (`  #HostName …`) — не заголовок.
+                // Закомментированные параметры внутри блока (`  #HostName …`) не заголовок.
                 if !raw.starts_with([' ', '\t']) {
                     comments.push(line.to_string());
                 }
@@ -340,7 +340,7 @@ impl Parser<'_> {
             };
             match key.as_str() {
                 "host" => {
-                    // Рамка прямо над `Host` — тоже заголовок группы, иначе — описание хоста.
+                    // Рамка прямо над `Host` тоже заголовок группы, иначе описание хоста.
                     let comment = match banner(&comments) {
                         Some(h) => {
                             group = Some(h);
@@ -401,7 +401,7 @@ impl Parser<'_> {
     }
 }
 
-/// Хосты из `<home>/.ssh/config` (нет файла — пусто).
+/// Хосты из `<home>/.ssh/config` (нет файла: пусто).
 #[cfg(test)]
 fn config_hosts(home: &Path) -> Vec<ConfigHost> {
     SshConfig {
@@ -437,7 +437,7 @@ Host srv-admin srv-admin2
   HostName 10.0.0.2
   HostName 10.0.0.3
 
-# Прочее — без рамки, не группа
+# Прочее без рамки, не группа
 
 # ноутбук
 Host laptop
@@ -505,7 +505,7 @@ Host home-pc
         assert_eq!(laptop.proxy_jump.as_deref(), Some("srv-main"));
         // После Match значения не относятся к прежнему хосту.
         assert_eq!(laptop.user, None);
-        // Включённый файл — группа по имени; рамка прямо над Host — группа.
+        // Включённый файл: группа по имени; рамка прямо над Host тоже группа.
         assert_eq!(hosts[5].group.as_deref(), Some("a"));
         assert_eq!(hosts[6].group.as_deref(), Some("loop"));
         assert_eq!(hosts[7].group.as_deref(), Some("Дом"));

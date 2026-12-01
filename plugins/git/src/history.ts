@@ -6,7 +6,7 @@ import { Observable } from "./observable.ts"
 import { badgesByCommit, existingBranches, type Badge } from "./refs.ts"
 import { REPO_PAGE, type Repos } from "./repos.ts"
 
-/** `branches` — только выбранные ветки (`History.branches`). */
+/** `branches`: только выбранные ветки (`History.branches`). */
 export type Scope = "all" | "current" | "branches"
 export const SCOPE_DEFAULT: Scope = "all"
 
@@ -16,7 +16,7 @@ export class History extends Observable {
   /** Рабочий каталог, чья история загружена. */
   path: string | null = null
   commits: GitCommit[] = []
-  /** Граф; `null` при поиске — найденные коммиты не связаны в линии. */
+  /** Граф; `null` при поиске: найденные коммиты не связаны в линии. */
   layout: GraphLayout | null = null
   badges = new Map<string, Badge[]>()
   loading = false
@@ -37,7 +37,7 @@ export class History extends Observable {
   /** Номер загрузки: ответы прежних загрузок отбрасываются. */
   private generation = 0
   private refs: GitRef[] = []
-  /** Неотправленные коммиты текущей ветки (от HEAD) — для «Отменить» и «Удалить коммит». */
+  /** Неотправленные коммиты текущей ветки (от HEAD) для «Отменить» и «Удалить коммит». */
   local: string[] = []
 
   constructor(
@@ -53,7 +53,7 @@ export class History extends Observable {
     return this.search.trim() !== ""
   }
 
-  /** Показать историю рабочего каталога (повторный вызов с тем же — ничего не делает). */
+  /** Показать историю рабочего каталога (повторный вызов с тем же ничего не делает). */
   open(path: string) {
     if (this.path === path) return
     this.path = path
@@ -74,12 +74,12 @@ export class History extends Observable {
     void this.reload()
   }
 
-  /** Ветки и удалённые ветки репозитория — для выбора в фильтре. */
+  /** Ветки и удалённые ветки репозитория для выбора в фильтре. */
   get branchRefs(): GitRef[] {
     return this.refs.filter((r) => r.kind !== "tag")
   }
 
-  /** Выбранные ветки, которые ещё существуют (пусто — фильтр показывает текущую ветку). */
+  /** Выбранные ветки, которые ещё существуют (пусто: фильтр показывает текущую ветку). */
   get selectedBranches(): string[] {
     return existingBranches(this.branches, this.refs)
   }
@@ -89,7 +89,7 @@ export class History extends Observable {
 
   /**
    * Клик по ветке в левой панели: история только этой ветки, её последний коммит выбран.
-   * `name` — полное имя ссылки (`refs/heads/x`, `refs/remotes/origin/x`).
+   * `name`: полное имя ссылки (`refs/heads/x`, `refs/remotes/origin/x`).
    */
   async showBranch(path: string, name: string, oid: string) {
     this.branches = [name]
@@ -110,13 +110,13 @@ export class History extends Observable {
     await this.reload()
     if (this.path !== path) return
     await this.select(oid)
-    // Правая панель «Коммит» видна только с выбранным коммитом — перечитываем открытую страницу.
+    // Правая панель «Коммит» видна только с выбранным коммитом, перечитываем открытую страницу.
     if (this.ctx.pages.current() === REPO_PAGE) this.ctx.pages.open(REPO_PAGE)
     this.revealed++
     this.notify()
   }
 
-  /** Отметить или снять ветку; ничего не выбрано — снова «Текущая ветка». */
+  /** Отметить или снять ветку; ничего не выбрано: снова «Текущая ветка». */
   toggleBranch(name: string) {
     const now = this.scope === "branches" ? this.selectedBranches : []
     const next = now.includes(name) ? now.filter((n) => n !== name) : [...now, name]
@@ -176,7 +176,7 @@ export class History extends Observable {
     }
     this.loading = false
     this.notify()
-    // Выбранный коммит мог измениться (например, amend) — подробности перечитаем.
+    // Выбранный коммит мог измениться (например, amend), подробности перечитаем.
     if (this.selected) void this.select(this.selected, true)
   }
 
@@ -204,7 +204,7 @@ export class History extends Observable {
   private async fetch(path: string, skip: number, limit: number): Promise<GitCommit[]> {
     const text = this.search.trim()
     const include = this.scope === "all" ? this.worktrees().flatMap((w) => (w.head && w.path !== path ? [w.head] : [])) : []
-    // Выбранных веток не осталось (удалили) — как «Текущая ветка».
+    // Выбранных веток не осталось (удалили): как «Текущая ветка».
     const refs = this.scope === "branches" ? this.selectedBranches : []
     return this.ctx.git.log(path, {
       all: this.scope === "all",
@@ -220,7 +220,7 @@ export class History extends Observable {
   private clearSelection() {
     this.selected = null
     this.details = null
-    // Видимость секции пересчитывается при навигации — перечитываем открытую страницу.
+    // Видимость секции пересчитывается при навигации, перечитываем открытую страницу.
     if (this.ctx.pages.current() === REPO_PAGE) this.ctx.pages.open(REPO_PAGE)
   }
 
@@ -243,7 +243,7 @@ export class History extends Observable {
     this.notify()
   }
 
-  /** Ветки или HEAD изменились — перечитать; поменялась ветка рабочего каталога — только метки. */
+  /** Ветки или HEAD изменились: перечитать; поменялась ветка рабочего каталога: только метки. */
   onRepoChange(repo: string, what: readonly string[]) {
     if (!this.path) return
     const mine = this.repos.list.find((r) => r.repo.path === repo)?.trees.some((t) => t.wt.path === this.path)
@@ -251,7 +251,7 @@ export class History extends Observable {
     if (what.some((w) => w === "refs" || w === "worktrees")) void this.reload()
   }
 
-  /** Состояние репозиториев обновилось (ветка, HEAD worktree) — пересчитать метки. */
+  /** Состояние репозиториев обновилось (ветка, HEAD worktree): пересчитать метки. */
   onReposUpdate() {
     if (!this.path || this.refs.length === 0) return
     this.relabel()

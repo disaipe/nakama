@@ -46,7 +46,7 @@ test("movedKeys: переименование и удаление", () => {
   assert.deepEqual(movedKeys(m, "/n/a.md", null), { "/n/dir/b.md": "column", "/n/dir2/c.md": "full" })
 })
 
-test("hasOnlyFileUris: текст — только адреса file://", () => {
+test("hasOnlyFileUris: текст только из адресов file://", () => {
   assert.ok(hasOnlyFileUris("file:///home/u/a.png"))
   assert.ok(hasOnlyFileUris("file:///a\nfile:///b\n"))
   assert.ok(!hasOnlyFileUris("см. file:///a"))

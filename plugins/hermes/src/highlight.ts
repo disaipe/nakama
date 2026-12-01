@@ -1,6 +1,6 @@
 /**
- * Подсветка блоков кода в ответах разборщиками CodeMirror 6 (без редактора): язык — по строке
- * после ``` (`ts`, `python`, `bash`…). Неизвестный язык — простой текст.
+ * Подсветка блоков кода в ответах разборщиками CodeMirror 6 (без редактора): язык по строке
+ * после ``` (`ts`, `python`, `bash`…). Неизвестный язык: простой текст.
  */
 import { css } from "@codemirror/lang-css"
 import { html } from "@codemirror/lang-html"
@@ -77,7 +77,7 @@ export function languageFor(info: string): LanguageSupport | null {
   return lang
 }
 
-/** Классы токенов; цвета — токены темы `--syntax-*` (style.css). */
+/** Классы токенов; цвета: токены темы `--syntax-*` (style.css). */
 const highlighter = tagHighlighter([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.controlKeyword, t.definitionKeyword], class: "hm-tok-keyword" },
   { tag: [t.string, t.special(t.string), t.regexp], class: "hm-tok-string" },
@@ -94,7 +94,7 @@ export interface Token {
   cls?: string
 }
 
-/** Больше — без подсветки: разбор огромного блока задержит показ ответа. */
+/** Больше: без подсветки: разбор огромного блока задержит показ ответа. */
 const MAX_CHARS = 200_000
 
 export function highlight(code: string, info: string): Token[] | null {

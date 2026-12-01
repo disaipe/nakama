@@ -62,9 +62,9 @@ export interface NodeRef {
 /** Переименование в дереве; новый файл открывается после ввода имени (иначе редактор заберёт фокус). */
 export type RenameTarget = NodeRef & { openAfter?: boolean }
 
-/** Ресурс вкладки документа — абсолютный путь файла. */
+/** Ресурс вкладки документа: абсолютный путь файла. */
 export const resourceOf = (file: FileRef) => `${file.root}/${file.path}`
-/** Текст вкладки — имя файла без .md. */
+/** Текст вкладки: имя файла без .md. */
 export const tabTitleOf = (resource: string) => (resource.split("/").pop() ?? resource).replace(MD_EXT, "")
 
 export class Library extends Observable {
@@ -73,7 +73,7 @@ export class Library extends Observable {
   error?: string
   /**
    * Документы открытых вкладок (по ресурсу): у каждого своё состояние редактора и история правок.
-   * Создаётся, когда вкладку впервые делают активной; закрыли вкладку — документ сохраняется и уходит.
+   * Создаётся, когда вкладку впервые делают активной; закрыли вкладку: документ сохраняется и уходит.
    */
   private sessions = new Map<string, DocSession>()
   private sessionSubs = new Map<DocSession, () => void>()
@@ -81,7 +81,7 @@ export class Library extends Observable {
   renaming: RenameTarget | null = null
 
   private expanded: Set<string>
-  /** Корни раскрыты по умолчанию — запоминаем свёрнутые. */
+  /** Корни раскрыты по умолчанию: запоминаем свёрнутые. */
   private collapsedRoots: Set<string>
   private reloading = new Map<string, Promise<void>>()
 
@@ -99,7 +99,7 @@ export class Library extends Observable {
     this.expanded = new Set(ctx.settings.get<string[]>("expanded", []))
     this.collapsedRoots = new Set(ctx.settings.get<string[]>("collapsedRoots", []))
     ctx.onDispose(ctx.tabs.subscribe(() => this.syncSessions()))
-    // «Показывать все файлы» переключили — деревья перечитать.
+    // «Показывать все файлы» переключили: деревья перечитать.
     let all = this.showAll()
     ctx.onDispose(
       ctx.settings.subscribe(() => {
@@ -112,7 +112,7 @@ export class Library extends Observable {
 
   // ---------- поиск по библиотеке и ссылки на файл ----------
 
-  /** Секция «Поиск» открыта (Ctrl+Shift+F); `focus` меняется — поле ввода получает фокус. */
+  /** Секция «Поиск» открыта (Ctrl+Shift+F); `focus` меняется: поле ввода получает фокус. */
   search = { open: false, focus: 0, query: "", running: false, results: [] as ResultGroup[], truncated: false }
   backlinks: { target: FileRef; running: boolean; results: ResultGroup[] } | null = null
   pendingReveal: Reveal | null = null
@@ -130,7 +130,7 @@ export class Library extends Observable {
     this.notify()
   }
 
-  /** Текст документа: открытый — из редактора (с несохранённым), иначе с диска (с кэшем до изменения файла). */
+  /** Текст документа: открытый из редактора (с несохранённым), иначе с диска (с кэшем до изменения файла). */
   private async textOf(file: FileRef): Promise<string> {
     const s = this.sessionOf(file)
     if (s?.state) return s.text()
@@ -183,7 +183,7 @@ export class Library extends Observable {
       () => run === this.searchRun,
     )
     if (run !== this.searchRun) return
-    // Порядок — как в дереве: по папке библиотеки и пути.
+    // Порядок как в дереве: по папке библиотеки и пути.
     const order = new Map(this.roots.map((r, i) => [r.info.path, i]))
     groups.sort((a, b) => (order.get(a.file.root) ?? 0) - (order.get(b.file.root) ?? 0) || a.file.path.localeCompare(b.file.path))
     this.search = { ...this.search, running: false, results: groups, truncated: total >= LIMIT }
@@ -217,14 +217,14 @@ export class Library extends Observable {
     this.notify()
   }
 
-  /** Открыть документ на совпадении: редактор выделит его, просмотр — подсветит (поиск). */
+  /** Открыть документ на совпадении: редактор выделит его, просмотр подсветит (поиск). */
   openAt(file: FileRef, m: Match, query?: string, how: TabOpenMode = "browse") {
     this.pendingReveal = { resource: resourceOf(file), line: m.line, col: m.col, length: m.length, query }
     this.open(file, how)
     this.notify()
   }
 
-  /** Заголовки документа `path` (`null` — открытого в сессии `s`) для подсказок ссылок. */
+  /** Заголовки документа `path` (`null`: открытого в сессии `s`) для подсказок ссылок. */
   private async headingsOf(s: DocSession, path: string | null): Promise<string[]> {
     if (path === null || path === s.file.path) return s.state ? headingsOf(s.state).map((h) => h.text) : []
     if (fileKind(path) !== "note") return []
@@ -237,8 +237,8 @@ export class Library extends Observable {
   }
 
   /**
-   * Открыть ссылку из редактора: внешнюю — в браузере, файл библиотеки — во вкладке,
-   * `#раздел` — на этом заголовке (и в этом же документе).
+   * Открыть ссылку из редактора: внешнюю в браузере, файл библиотеки во вкладке,
+   * `#раздел` на этом заголовке (и в этом же документе).
    */
   async openLink(from: FileRef, link: LinkInfo, newTab = false) {
     const how: TabOpenMode = newTab ? "new" : "browse"
@@ -290,7 +290,7 @@ export class Library extends Observable {
 
   // ---------- копирование, перемещение (буфер дерева и перетаскивание) ----------
 
-  /** Скопированный или вырезанный в дереве элемент (Ctrl+C / Ctrl+X); вставка — Ctrl+V на папке. */
+  /** Скопированный или вырезанный в дереве элемент (Ctrl+C / Ctrl+X); вставка: Ctrl+V на папке. */
   clipboard: { op: "copy" | "cut"; node: NodeRef } | null = null
   /** Что тянут мышью и над чем сейчас (подсветка папки назначения). */
   dragging: NodeRef | null = null
@@ -318,14 +318,14 @@ export class Library extends Observable {
     this.notify()
   }
 
-  /** Куда класть: в папку — в неё, на файл — в его папку, на корень — в корень. */
+  /** Куда класть: в папку: в неё, на файл: в его папку, на корень: в корень. */
   static destOf(target: NodeRef): { root: string; dir: string } {
     return { root: target.root, dir: target.kind === "dir" ? target.path : target.path.split("/").slice(0, -1).join("/") }
   }
 
   /**
    * Можно ли положить `node` в папку `dir` корня `root`: не в саму себя и не внутрь себя.
-   * Перетаскивание (`drag`) в папку, где он и так лежит, — ничего не делать, даже с Ctrl:
+   * Перетаскивание (`drag`) в папку, где он и так лежит, ничего не делать, даже с Ctrl:
    * копию рядом с собой делают Ctrl+C / Ctrl+V.
    */
   static canDrop(node: NodeRef, root: string, dir: string, op: "copy" | "move", drag = false) {
@@ -346,7 +346,7 @@ export class Library extends Observable {
     return this.transfer(c.node, root, dir, "copy")
   }
 
-  /** Открытые документы внутри перемещённого `node` — принять новую версию файлов на диске. */
+  /** Открытые документы внутри перемещённого `node`: принять новую версию файлов на диске. */
   private async resyncUnder(node: FileRef) {
     const prefix = resourceOf(node)
     await Promise.all([...this.sessions].filter(([r]) => r === prefix || r.startsWith(`${prefix}/`)).map(([, s]) => s.resync()))
@@ -361,7 +361,7 @@ export class Library extends Observable {
   /**
    * Переместить или скопировать файл/папку в папку `dir` корня `root`. Внутри одной папки
    * библиотеки ссылки на перемещённое (и внутри перемещённых документов) исправляются,
-   * у копий документов — ведут на те же файлы, что у оригиналов.
+   * у копий документов ведут на те же файлы, что у оригиналов.
    */
   transfer(node: NodeRef, root: string, dir: string, op: "copy" | "move", drag = false) {
     if (!Library.canDrop(node, root, dir, op, drag)) return Promise.resolve()
@@ -380,8 +380,8 @@ export class Library extends Observable {
 
   private async moveTo(node: NodeRef, root: string, dir: string, before: string[]) {
     if (root !== node.root) {
-      // В другую папку библиотеки: документы закрываются (с сохранением), отметки — снимаются;
-      // ссылки между папками библиотеки не исправляются — пути у них разные.
+      // В другую папку библиотеки: документы закрываются (с сохранением), отметки снимаются;
+      // ссылки между папками библиотеки не исправляются: пути у них разные.
       await this.dropSessionsUnder(resourceOf(node))
       this.ctx.tabs.close(EDITOR_PAGE, resourceOf(node))
       await this.ctx.files.move(node.root, node.path, root, dir)
@@ -406,7 +406,7 @@ export class Library extends Observable {
     if (dir) this.setExpanded(root, dir, true)
     await this.reloadTree(root)
     if (root !== node.root) return
-    // Копии документов в другой папке: относительные ссылки — на те же файлы, что у оригинала.
+    // Копии документов в другой папке: относительные ссылки на те же файлы, что у оригинала.
     const index = buildNameIndex(before)
     const none: Rename = { from: "\0", to: "\0", kind: "file" }
     const copies = this.markdownFiles(root).filter((p) => p === path || p.startsWith(`${path}/`))
@@ -424,7 +424,7 @@ export class Library extends Observable {
 
   // ---------- ширина текста документа ----------
 
-  /** Своя ширина документа; `null` — как в настройках. */
+  /** Своя ширина документа; `null`: как в настройках. */
   docLayout(file: FileRef): Layout | null {
     return this.ctx.settings.get<Record<string, Layout>>("docLayout", {})[resourceOf(file)] ?? null
   }
@@ -439,7 +439,7 @@ export class Library extends Observable {
 
   // ---------- вложения ----------
 
-  /** Папка вложений корня (путь от корня); `""` — сам корень (и если выбранную папку убрали). */
+  /** Папка вложений корня (путь от корня); `""`: сам корень (и если выбранную папку убрали). */
   attachmentDir(root: string): string {
     const dir = this.ctx.settings.get<Record<string, string>>("attachmentDirs", {})[root] ?? ""
     if (!dir) return ""
@@ -456,19 +456,19 @@ export class Library extends Observable {
 
   /**
    * Вставка из буфера в документ `file`: файлы из файлового менеджера копирует приложение
-   * (`pasteFiles`), данные картинки (`files`) записываются в папку вложений. Ссылки — для
-   * вставки в текст; пустой список — вставлять нечего (обычная вставка).
+   * (`pasteFiles`), данные картинки (`files`) записываются в папку вложений. Ссылки для
+   * вставки в текст; пустой список: вставлять нечего (обычная вставка).
    */
   async pasteAttachments(file: FileRef, clip: { files: File[]; fileUris: boolean; image: boolean }): Promise<string[]> {
     const dir = this.attachmentDir(file.root)
     const now = new Date()
     try {
       const saved: string[] = []
-      // Адреса из буфера плагину не видны (WebKit их прячет) — список файлов берёт ядро.
+      // Адреса из буфера плагину не видны (WebKit их прячет): список файлов берёт ядро.
       if (clip.fileUris || clip.files.length > 0) {
         saved.push(...(await this.ctx.files.pasteFiles(file.root, dir)).map((f) => f.path))
       } else if (clip.image) {
-        // Картинку WebKitGTK тоже не отдал — ядро запишет её PNG в папку вложений.
+        // Картинку WebKitGTK тоже не отдал: ядро запишет её PNG в папку вложений.
         this.ctx.log.info("paste without data: reading the image from the clipboard")
         const imageName = pastedName("", "image/png", now)
         saved.push(...(await this.ctx.files.pasteFiles(file.root, dir, { imageName })).map((f) => f.path))
@@ -527,7 +527,7 @@ export class Library extends Observable {
     this.saveFavorites(toggleFavorite(this.storedFavorites(), node))
   }
 
-  /** Узел дерева по пути; `undefined` — дерево ещё не прочитано, `null` — такого нет. */
+  /** Узел дерева по пути; `undefined`: дерево ещё не прочитано, `null`: такого нет. */
   nodeAt(root: string, path: string): FileNode | null | undefined {
     const tree = this.roots.find((r) => r.info.path === root)?.tree
     if (!tree) return undefined
@@ -547,7 +547,7 @@ export class Library extends Observable {
     return this.ctx.settings.get<boolean>("showAllFiles", false)
   }
 
-  /** Файл активной вкладки, если это не заметка (картинка, PDF, другое) — для просмотра. */
+  /** Файл активной вкладки, если это не заметка (картинка, PDF, другое), для просмотра. */
   get activeFile(): FileRef | null {
     const r = this.ctx.tabs.active(EDITOR_PAGE)
     const file = r ? this.fileOf(r) : null
@@ -560,7 +560,7 @@ export class Library extends Observable {
     return r ? (this.sessions.get(r) ?? null) : null
   }
 
-  /** Файл по ресурсу вкладки: папка библиотеки — самый длинный подходящий префикс. */
+  /** Файл по ресурсу вкладки: папка библиотеки: самый длинный подходящий префикс. */
   fileOf(resource: string): FileRef | null {
     const root = this.roots
       .map((r) => r.info.path)
@@ -569,12 +569,12 @@ export class Library extends Observable {
     return root ? { root, path: resource.slice(root.length + 1) } : null
   }
 
-  /** Вкладки изменились: документ для активной — создать, для закрытых — сохранить и убрать. */
+  /** Вкладки изменились: документ для активной создать, для закрытых сохранить и убрать. */
   private syncSessions() {
     const active = this.ctx.tabs.active(EDITOR_PAGE)
     if (active && !this.sessions.has(active)) {
       const file = this.fileOf(active)
-      // Документ с текстом — только у заметок; остальное показывает просмотр (activeFile).
+      // Документ с текстом только у заметок; остальное показывает просмотр (activeFile).
       if (file && fileKind(file.path) === "note") this.addSession(active, file)
     }
     const open = new Set(this.ctx.tabs.list(EDITOR_PAGE))
@@ -606,9 +606,9 @@ export class Library extends Observable {
     this.sessionSubs.set(
       session,
       session.subscribe(() => {
-        // Первая правка — временная вкладка становится постоянной.
+        // Первая правка: временная вкладка становится постоянной.
         if (session.status === "dirty") this.ctx.tabs.keep(EDITOR_PAGE, resourceOf(session.file))
-        // Изменения документа (заголовок, статус) — изменения библиотеки для подписчиков.
+        // Изменения документа (заголовок, статус): изменения библиотеки для подписчиков.
         this.notify()
       }),
     )
@@ -624,7 +624,7 @@ export class Library extends Observable {
     this.notify()
   }
 
-  /** Сохранить и убрать документы внутри `prefix` (папку удаляют) — до самой операции с диском. */
+  /** Сохранить и убрать документы внутри `prefix` (папку удаляют), до самой операции с диском. */
   private async dropSessionsUnder(prefix: string) {
     const hit = [...this.sessions].filter(([r]) => r === prefix || r.startsWith(`${prefix}/`))
     await Promise.all(hit.map(([r, s]) => this.dropSession(r, s)))
@@ -651,7 +651,7 @@ export class Library extends Observable {
       const infos = await this.ctx.files.roots()
       this.roots = infos.map((info) => ({ info, tree: null }))
       this.ready = true
-      // Папки известны — документ восстановленной вкладки можно открыть.
+      // Папки известны: документ восстановленной вкладки можно открыть.
       this.syncSessions()
       void this.sync.load()
       await Promise.all(infos.map((r) => this.reloadTree(r.path)))
@@ -673,7 +673,7 @@ export class Library extends Observable {
   }
 
   async removeRoot(root: string) {
-    // Папка уходит из библиотеки — и из синхронизации (файлы на диске и на сервере остаются).
+    // Папка уходит из библиотеки, и из синхронизации (файлы на диске и на сервере остаются).
     if (this.sync.statusOf(root)) {
       try {
         await this.ctx.sync.unbind(root)
@@ -737,13 +737,13 @@ export class Library extends Observable {
     this.ctx.settings.set("collapsedRoots", [...this.collapsedRoots])
   }
 
-  /** Файл — документ активной вкладки (подсветка в дереве). */
+  /** Файл: документ активной вкладки (подсветка в дереве). */
   isOpen(file: FileRef) {
     return this.ctx.tabs.active(EDITOR_PAGE) === resourceOf(file)
   }
 
   /**
-   * Открыть файл во вкладке: `browse` — клик в дереве, `keep` — двойной клик, `new` — новая вкладка.
+   * Открыть файл во вкладке: `browse`: клик в дереве, `keep`: двойной клик, `new`: новая вкладка.
    * Что именно произойдёт (временная вкладка, текущая), решает настройка приложения.
    */
   open(file: FileRef, how: TabOpenMode = "browse") {
@@ -756,7 +756,7 @@ export class Library extends Observable {
     const file = this.fileOf(resource)
     if (!file) return
     this.collapsedRoots.delete(file.root)
-    // Папку из «Избранного» — раскрыть вместе с ней самой.
+    // Папку из «Избранного» раскрыть вместе с ней самой.
     const parts = opts.expand ? file.path.split("/") : file.path.split("/").slice(0, -1)
     parts.forEach((_, i) => this.expanded.add(nodeKey(file.root, parts.slice(0, i + 1).join("/"))))
     this.saveExpanded()
@@ -769,7 +769,7 @@ export class Library extends Observable {
 
   // ---------- операции с файлами ----------
 
-  /** Операция из меню: ошибка — в уведомление приложения. */
+  /** Операция из меню: ошибка в уведомление приложения. */
   private async attempt(op: () => Promise<void>) {
     try {
       await op()
@@ -781,7 +781,7 @@ export class Library extends Observable {
     }
   }
 
-  /** Свободное имя: «Без названия.md», «Без названия 1.md», ... — создание повторяется при `exists`. */
+  /** Свободное имя: «Без названия.md», «Без названия 1.md», ...: создание повторяется при `exists`. */
   private async createUnique(base: string, ext: string, create: (name: string) => Promise<{ path: string }>) {
     for (let i = 0; i < 1000; i++) {
       const name = `${base}${i ? ` ${i}` : ""}${ext}`
@@ -830,7 +830,7 @@ export class Library extends Observable {
   }
 
   /**
-   * Переименовать. Для файлов правится имя без расширения — `.md` сохраняется,
+   * Переименовать. Для файлов правится имя без расширения, `.md` сохраняется,
    * если пользователь не ввёл своё. Возвращает текст ошибки (поле ввода остаётся) или null.
    */
   async commitRename(node: RenameTarget, input: string): Promise<string | null> {
@@ -841,7 +841,7 @@ export class Library extends Observable {
       this.cancelRename()
       return null
     }
-    // Список файлов до переименования — по нему разрешаются [[имя]] в документах.
+    // Список файлов до переименования: по нему разрешаются [[имя]] в документах.
     const before = this.allFiles(node.root)
     try {
       const { path } = await this.ctx.files.rename(node.root, node.path, newName)
@@ -874,7 +874,7 @@ export class Library extends Observable {
 
   /**
    * Ссылки на переименованный файл или папку во всех документах этой папки-корня.
-   * Открытый документ правится в редакторе (с Ctrl+Z и автосохранением), остальные —
+   * Открытый документ правится в редакторе (с Ctrl+Z и автосохранением), остальные
    * на диске с проверкой версии: изменённый снаружи файл не затирается, а попадает в список ошибок.
    */
   private async updateLinks(root: string, rename: Rename, before: string[]) {
@@ -884,7 +884,7 @@ export class Library extends Observable {
     const failed: string[] = []
     const one = async (path: string) => {
       const oldPath = oldPathOf(path, rename)
-      // Документ переехал сам (внутри перемещённой папки) — его ссылки проверяются все.
+      // Документ переехал сам (внутри перемещённой папки): его ссылки проверяются все.
       const compute = (text: string) =>
         oldPath !== path || mayLink(text, rename) ? linkEdits(text, oldPath, rename, index, path) : []
       const s = this.sessionOf({ root, path })
@@ -920,7 +920,7 @@ export class Library extends Observable {
     }
   }
 
-  /** После переименования: открытые документы, их вкладки и раскрытые папки — на новые пути. */
+  /** После переименования: открытые документы, их вкладки и раскрытые папки на новые пути. */
   private movePaths(root: string, from: string, to: string) {
     for (const [r, s] of [...this.sessions]) {
       const rest = s.file.root === root ? under(s.file.path, from) : null
@@ -946,7 +946,7 @@ export class Library extends Observable {
     this.notify()
   }
 
-  /** Ширина документов и папка вложений следуют за переименованием; `to === null` — удалено. */
+  /** Ширина документов и папка вложений следуют за переименованием; `to === null`: удалено. */
   private moveSettings(root: string, from: string, to: string | null) {
     const layouts = this.ctx.settings.get<Record<string, Layout>>("docLayout", {})
     const fromR = resourceOf({ root, path: from })
@@ -994,7 +994,7 @@ export class Library extends Observable {
     return this.attempt(() => this.ctx.files.reveal(root, path))
   }
 
-  /** Абсолютный путь — в буфер обмена. */
+  /** Абсолютный путь в буфер обмена. */
   copyPath(root: string, path: string) {
     return this.copyText(path ? `${root}/${path}` : root)
   }
@@ -1008,8 +1008,8 @@ export class Library extends Observable {
   }
 
   /**
-   * Файл, на который ведёт ссылка из `from`: путь, `null` — в библиотеке его нет,
-   * `undefined` — внешняя ссылка или список файлов ещё не прочитан.
+   * Файл, на который ведёт ссылка из `from`: путь, `null`: в библиотеке его нет,
+   * `undefined`: внешняя ссылка или список файлов ещё не прочитан.
    */
   linkPath(from: FileRef, link: LinkInfo): string | null | undefined {
     const files = this.assets.files(from.root)
@@ -1023,7 +1023,7 @@ export class Library extends Observable {
     if (!path) return from.path
     const abs = resolveRelative(from.path, stripUrl(path))
     if (!abs) return null
-    // Список файлов — только знакомых типов: про остальные не знаем.
+    // Список файлов только знакомых типов: про остальные не знаем.
     if (fileKind(abs) === "other") return undefined
     return files ? (files.includes(abs) ? abs : null) : undefined
   }

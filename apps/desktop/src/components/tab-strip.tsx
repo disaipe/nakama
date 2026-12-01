@@ -58,12 +58,12 @@ function useTitle(): (tab: Tab) => string {
   }
 }
 
-/** Клавиши вкладок: Ctrl+W (в `[data-capture-keys]` — Ctrl+Shift+W), Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T. */
+/** Клавиши вкладок: Ctrl+W (в `[data-capture-keys]`: Ctrl+Shift+W), Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T. */
 function useTabKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.ctrlKey || e.altKey || e.metaKey) return
-      // Открыт диалог — вкладки под ним не трогаем.
+      // Открыт диалог, вкладки под ним не трогаем.
       if (document.querySelector("[role=dialog], [role=alertdialog]")) return
       const act = (fn: () => void) => {
         e.preventDefault()
@@ -85,7 +85,7 @@ function useTabKeys() {
 
 /**
  * Полоса вкладок в шапке (как в VS Code): ярлыки пространств, закреплённые первыми, перетаскивание, меню,
- * средняя кнопка. `title` — вкладок нет: вместо них заголовок открытой страницы.
+ * средняя кнопка. `title`: вкладок нет: вместо них заголовок открытой страницы.
  */
 export function TabStrip({ title: pageTitle }: { title?: string }) {
   const { t } = useTranslation()
@@ -94,7 +94,7 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
   const title = useTitle()
   const all = useStore(pages)
   const spaceList = useSpaces()
-  // Закреплённые видны во всех пространствах — у них иконка своего пространства.
+  // Закреплённые видны во всех пространствах, у них иконка своего пространства.
   const everywhere = useStore(pinnedTabsScope) === "all"
   const strip = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null)
@@ -123,7 +123,7 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
   const menu = (e: React.MouseEvent, tab: Tab) => {
     e.preventDefault()
     const i = tabs.indexOf(tab)
-    // Пространство вкладки — ярлыком на полосу (закреплённая может быть из чужого пространства).
+    // Пространство вкладки показано ярлыком на полосу (закреплённая может быть из чужого пространства).
     const space = spaceList.find((s) => s.key === (tabSpace(tab.id) ?? activeSpace()))
     const spacePinned = !!space && launchers.some((s) => s.key === space.key)
     const items: MenuItem[] = [
@@ -309,7 +309,7 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
 
 /**
  * Ярлык пространства на полосе вкладок: название и отметка пространства (число, крутящийся значок);
- * щелчок — открыть пространство с его последней вкладкой. Ctrl+W и «Закрыть все» его не трогают.
+ * щелчок: открыть пространство с его последней вкладкой. Ctrl+W и «Закрыть все» его не трогают.
  */
 function SpaceLauncher({ space }: { space: SpaceView }) {
   const { t } = useTranslation()

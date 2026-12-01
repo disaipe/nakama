@@ -3,22 +3,22 @@
 //! **Профили** хранит ядро (`<app_data_dir>/terminal.json`): название, программа,
 //! аргументы, папка, переменные окружения. Плагин запускает профиль только по id,
 //! команду собирает Rust. Профиль запускается, лишь когда пользователь одобрил
-//! именно эту команду: одобрение — отпечаток (хеш) команды, папки и окружения;
+//! именно эту команду: одобрение: отпечаток (хеш) команды, папки и окружения;
 //! любое изменение профиля требует нового одобрения (диалог рисует ядро, `host.ts`).
-//! Профиль по умолчанию — оболочка пользователя из `$SHELL` — одобрен сразу.
+//! Профиль по умолчанию (оболочка пользователя из `$SHELL`) одобрен сразу.
 //!
 //! Плагины не изолированы (см. `plugins.rs`): одобрение защищает от ошибки плагина
 //! и от тихого запуска чужой команды, а не от злого умысла.
 //!
-//! **Папка запуска**, переданная плагином, — существующий каталог внутри домашнего;
+//! **Папка запуска**, переданная плагином, это существующий каталог внутри домашнего;
 //! папка самого профиля одобрена вместе с ним и может быть любой.
 //!
 //! **Сеанс** живёт в Rust, а не в окне: перезагрузка плагина или окна не убивает
-//! оболочку — плагин снова подключается (`attach`) и получает последний вывод
+//! оболочку: плагин снова подключается (`attach`) и получает последний вывод
 //! (до `RING_MAX` байт). Вывод уходит в `Channel` пачками; окно подтверждает
 //! обработанные байты (`ack`), и при `HIGH_WATER` неподтверждённых чтение из PTY
-//! приостанавливается — программа с бесконечным выводом не раздувает память.
-//! Завершение процесса — событие `terminal://exit`. Профиль с `tmux` запускается внутри
+//! приостанавливается, и программа с бесконечным выводом не раздувает память.
+//! Завершение процесса: событие `terminal://exit`. Профиль с `tmux` запускается внутри
 //! сеанса tmux своего сервера (`tmux.rs`): закрытие приложения его не завершает, и вкладка
 //! потом подключается к нему снова (`terminal_spawn` с `tmux`). Выход из приложения закрывает
 //! PTY, и ядро ОС шлёт процессам сеанса SIGHUP, как при закрытии окна терминала.
@@ -46,7 +46,7 @@ use crate::tmux::{self, Tmux, TmuxSession};
 /// Событие для диалога ядра: `ssh` спрашивает пароль, passphrase или подтверждение.
 pub const ASKPASS_EVENT: &str = "terminal://askpass";
 
-/// Событие для фронтенда: сохранённые секреты ssh изменились — список хостов перечитать.
+/// Событие для фронтенда: сохранённые секреты ssh изменились, список хостов перечитать.
 pub const SSH_CHANGED_EVENT: &str = "terminal://ssh-changed";
 
 /// Событие для фронтенда: процесс сеанса завершился.
@@ -54,7 +54,7 @@ pub const EXIT_EVENT: &str = "terminal://exit";
 
 /// Сколько последнего вывода хранить для повторного подключения.
 const RING_MAX: usize = 1024 * 1024;
-/// Неподтверждённых окном байт больше — чтение из PTY ждёт.
+/// Неподтверждённых окном байт больше, чтение из PTY ждёт.
 const HIGH_WATER: usize = 1024 * 1024;
 /// Сколько копить вывод перед отправкой: меньше сообщений при потоке.
 const COALESCE: Duration = Duration::from_millis(4);
@@ -112,7 +112,7 @@ fn new_id(prefix: char) -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
-    /// Пустой при создании — id выдаёт Rust.
+    /// Пустой при создании: id выдаёт Rust.
     #[serde(default)]
     pub id: String,
     pub name: String,
@@ -120,7 +120,7 @@ pub struct Profile {
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
-    /// Папка запуска; `~` — домашняя. Пусто — домашняя или папка, переданная плагином.
+    /// Папка запуска; `~`: домашняя. Пусто: домашняя или папка, переданная плагином.
     #[serde(default)]
     pub cwd: String,
     #[serde(default)]
@@ -128,8 +128,8 @@ pub struct Profile {
     /// Запускать внутри tmux (сеанс переживает закрытие приложения).
     #[serde(default)]
     pub tmux: bool,
-    /// Вид терминала (в отпечаток не входят — ничего не запускают): копировать выделенное
-    /// сразу и показывать по правому клику меню приложения (иначе — меню tmux или ничего).
+    /// Вид терминала (в отпечаток не входят: ничего не запускают): копировать выделенное
+    /// сразу и показывать по правому клику меню приложения (иначе меню tmux или ничего).
     #[serde(default)]
     pub copy_on_select: bool,
     #[serde(default = "enabled")]
@@ -197,7 +197,7 @@ struct Store {
     /// Свои SSH-хосты (не из `~/.ssh/config`).
     #[serde(default)]
     hosts: Vec<SavedHost>,
-    /// Хосты с «Запоминать пароль» и имена сохранённых запросов (секреты — в хранилище).
+    /// Хосты с «Запоминать пароль» и имена сохранённых запросов (секреты в хранилище).
     #[serde(default)]
     askpass: Remembered,
 }
@@ -217,7 +217,7 @@ pub struct ProfilesInfo {
     default: String,
 }
 
-/// Профили и одобрения; файл — `terminal.json`.
+/// Профили и одобрения; файл: `terminal.json`.
 pub struct Profiles {
     store: Mutex<Store>,
     path: PathBuf,
@@ -250,7 +250,7 @@ impl Profiles {
             })
             .unwrap_or_default();
         if store.profiles.is_empty() {
-            // Оболочка пользователя — его собственный выбор, одобрять нечего.
+            // Оболочка пользователя: его собственный выбор, одобрять нечего.
             let shell = login_shell();
             let name = Path::new(&shell)
                 .file_name()
@@ -375,7 +375,7 @@ impl Profiles {
             .map_err(|m| TerminalError::new(ErrorCode::Invalid, m))?;
         host.identity_file = host.identity_file.filter(|k| !k.is_empty());
         let mut store = self.store.lock().unwrap();
-        // Ключ — только выбранный пользователем в диалоге (или прежний этого хоста).
+        // Ключ только выбранный пользователем в диалоге (или прежний этого хоста).
         if let Some(key) = &host.identity_file {
             let same = store
                 .hosts
@@ -436,7 +436,7 @@ impl Profiles {
         self.save(&store)
     }
 
-    /// Одобрить профиль — только ту его версию, которую видел пользователь (`fingerprint`).
+    /// Одобрить профиль можно только в ту его версию, которую видел пользователь (`fingerprint`).
     pub fn approve(&self, id: &str, fingerprint: &str) -> Result<()> {
         let mut store = self.store.lock().unwrap();
         let profile = store
@@ -521,7 +521,7 @@ fn resolve_cwd(profile: &Profile, requested: Option<&str>) -> Result<PathBuf> {
     home().ok_or_else(|| TerminalError::new(ErrorCode::NotFound, "no home directory"))
 }
 
-/// Что запустить: argv, папка, окружение; `tmux` — сервер и имя сеанса, если внутри него.
+/// Что запустить: argv, папка, окружение; `tmux`: сервер и имя сеанса, если внутри него.
 #[derive(Debug, Clone)]
 pub struct Launch {
     pub argv: Vec<String>,
@@ -543,7 +543,7 @@ fn launch_of(profile: &Profile, cwd: PathBuf) -> Launch {
 
 // ---------- сеансы ----------
 
-/// Получатель вывода; `false` — получатель пропал (окно закрыто).
+/// Получатель вывода; `false`: получатель пропал (окно закрыто).
 pub type Sink = Box<dyn Fn(Vec<u8>) -> bool + Send + Sync>;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -565,7 +565,7 @@ pub struct SessionInfo {
 
 #[derive(Default)]
 struct Output {
-    /// Последний вывод — для повторного подключения.
+    /// Последний вывод для повторного подключения.
     ring: VecDeque<u8>,
     /// Ещё не отправленное получателю.
     pending: Vec<u8>,
@@ -587,7 +587,7 @@ struct Session {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     /// Сервер и имя сеанса tmux: закрытие вкладки завершает и его.
     tmux: Option<(Tmux, String)>,
-    /// Корневой процесс (оболочка) — для `activity.rs`.
+    /// Корневой процесс (оболочка) для `activity.rs`.
     pid: Option<u32>,
 }
 
@@ -596,7 +596,7 @@ impl Session {
         self.info.lock().unwrap().exit.is_some()
     }
 
-    /// Ввод программе; после её выхода — молча ничего.
+    /// Ввод программе; после её выхода молча ничего.
     fn input(&self, data: &[u8]) -> Result<()> {
         if self.exited() {
             return Ok(());
@@ -748,8 +748,8 @@ impl Sessions {
             .name(format!("pty-wait-{id}"))
             .spawn(move || {
                 let status = child.wait();
-                // Остаток вывода — до события о выходе. Фоновый процесс может держать
-                // PTY открытым — тогда не ждём его дольше секунды.
+                // Остаток вывода до события о выходе. Фоновый процесс может держать
+                // PTY открытым, тогда не ждём его дольше секунды.
                 let end = std::time::Instant::now() + Duration::from_secs(1);
                 while !reading.is_finished() && std::time::Instant::now() < end {
                     thread::sleep(Duration::from_millis(10));
@@ -817,7 +817,7 @@ impl Sessions {
         Ok(())
     }
 
-    /// Команда `terminal_write` пишет вне потока команд; здесь — для тестов.
+    /// Команда `terminal_write` пишет вне потока команд; здесь для тестов.
     #[cfg(test)]
     fn write(&self, plugin: &str, id: &str, data: &[u8]) -> Result<()> {
         self.get(plugin, id)?.input(data)
@@ -832,8 +832,8 @@ impl Sessions {
         Ok(())
     }
 
-    /// Закрыть сеанс: процессу — SIGHUP (как при закрытии окна терминала), сеанс забыть.
-    /// Сеанс tmux завершается вместе с ним, а с `keep_tmux` — остаётся работать в фоне.
+    /// Закрыть сеанс: процессу SIGHUP (как при закрытии окна терминала), сеанс забыть.
+    /// Сеанс tmux завершается вместе с ним, а с `keep_tmux` остаётся работать в фоне.
     pub fn close(&self, plugin: &str, id: &str, keep_tmux: bool) -> Result<()> {
         let s = self.get(plugin, id)?;
         self.map.lock().unwrap().remove(id);
@@ -897,7 +897,7 @@ fn read_loop(s: &Session, mut reader: Box<dyn Read + Send>) {
         let over = out.ring.len().saturating_sub(RING_MAX);
         if over > 0 {
             out.ring.drain(..over);
-            // Начало буфера — с новой строки, а не с середины escape-последовательности.
+            // Начало буфера с новой строки, а не с середины escape-последовательности.
             if let Some(nl) = out.ring.iter().position(|&b| b == b'\n') {
                 out.ring.drain(..=nl);
             }
@@ -906,7 +906,7 @@ fn read_loop(s: &Session, mut reader: Box<dyn Read + Send>) {
             out.pending.extend_from_slice(data);
         }
         s.wake.notify_all();
-        // Окно не успевает — не читаем дальше, программа подождёт на записи в PTY.
+        // Окно не успевает: не читаем дальше, программа подождёт на записи в PTY.
         while out.sink.is_some() && out.unacked >= HIGH_WATER && !out.eof {
             out = s.wake.wait(out).unwrap();
         }
@@ -941,7 +941,7 @@ pub struct TerminalState {
     tmux: Tmux,
     /// Занятость терминалов (опрос раз в секунду, `activity.rs`).
     activity: Arc<Mutex<Tracker>>,
-    /// Запросы ssh через `SSH_ASKPASS`; не запустился — пароли спрашивает ssh в терминале.
+    /// Запросы ssh через `SSH_ASKPASS`; не запустился: пароли спрашивает ssh в терминале.
     askpass: Option<Arc<Askpass>>,
 }
 
@@ -998,7 +998,7 @@ impl TerminalState {
 /// Событие для фронтенда: терминал занят или освободился (`activity.rs`).
 pub const ACTIVITY_EVENT: &str = "terminal://activity";
 
-/// Раз в секунду: процессы переднего плана терминалов; панели tmux — раз в три секунды.
+/// Раз в секунду: процессы переднего плана терминалов; панели tmux раз в три секунды.
 fn watch_activity<R: Runtime>(
     app: AppHandle<R>,
     sessions: Arc<Sessions>,
@@ -1066,7 +1066,7 @@ pub fn terminal_approve(
     state.profiles.approve(&id, &fingerprint)
 }
 
-/// Новый сеанс по профилю или — `tmux` — подключение к работающему сеансу tmux плагина
+/// Новый сеанс по профилю или (`tmux`) подключение к работающему сеансу tmux плагина
 /// (после перезапуска приложения; ничего нового не запускает, одобрение не нужно).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -1105,7 +1105,7 @@ pub async fn terminal_spawn(
             .spawn(&plugin, &profile, launch, cols, rows, on_exit);
     }
     let (id, mut launch, in_tmux) = match ssh {
-        // SSH: argv собирает Rust из alias конфига или своего хоста, папка — домашняя.
+        // SSH: argv собирает Rust из alias конфига или своего хоста, папка домашняя.
         Some(target) => {
             let config = SshConfig::locate().ok_or_else(|| io_err("no home directory"))?;
             let (argv, label) = match &target {
@@ -1123,7 +1123,7 @@ pub async fn terminal_spawn(
                     (host.argv(Some(&config)), host.name)
                 }
             };
-            // «Запоминать пароль» — запросы ssh идут в диалог ядра и хранилище секретов.
+            // «Запоминать пароль»: запросы ssh идут в диалог ядра и хранилище секретов.
             let env: BTreeMap<String, String> = state
                 .askpass
                 .as_ref()
@@ -1145,7 +1145,7 @@ pub async fn terminal_spawn(
             (p.id.clone(), launch_of(&p, dir), p.tmux)
         }
     };
-    // Токен askpass живёт, пока жив ssh: без tmux — до выхода процесса, в tmux — пока
+    // Токен askpass живёт, пока жив ssh: без tmux до выхода процесса, в tmux пока
     // работает приложение (ssh в сеансе tmux переживает клиента).
     let on_exit: OnExit = match (&state.askpass, in_tmux) {
         (Some(a), false) if launch.env.contains_key(crate::askpass::TOKEN_ENV) => {
@@ -1185,7 +1185,7 @@ pub enum SshTarget {
 }
 
 impl SshTarget {
-    /// `config:<alias>` или `saved:<id>` — как ключ избранного в плагине.
+    /// `config:<alias>` или `saved:<id>`: как ключ избранного в плагине.
     pub fn key(&self) -> String {
         match self {
             Self::Config { alias } => format!("config:{alias}"),
@@ -1253,7 +1253,7 @@ pub fn terminal_remove_host(state: State<TerminalState>, id: String) -> Result<(
     Ok(())
 }
 
-/// Ключ для своего хоста — в системном диалоге (папка `~/.ssh`); `null` — отмена.
+/// Ключ для своего хоста в системном диалоге (папка `~/.ssh`); `null`: отмена.
 #[tauri::command]
 pub async fn terminal_pick_identity(
     app: AppHandle,
@@ -1291,7 +1291,7 @@ pub fn terminal_ssh_remember(
     a.set_remember(&target.key(), enabled).map_err(io_err)
 }
 
-/// Ответ из диалога ядра на запрос ssh (`null` — отмена).
+/// Ответ из диалога ядра на запрос ssh (`null`: отмена).
 #[tauri::command]
 pub fn terminal_askpass_reply(
     state: State<TerminalState>,
@@ -1304,7 +1304,7 @@ pub fn terminal_askpass_reply(
     }
 }
 
-/// Правый клик в терминале tmux: меню приложения (`true` — tmux своё меню не показывает)
+/// Правый клик в терминале tmux: меню приложения (`true`: tmux своё меню не показывает)
 /// или меню tmux. Настройка сеанса tmux `@nakama_app_menu`, её читает привязка в `tmux.conf`.
 #[tauri::command]
 pub async fn terminal_tmux_app_menu(
@@ -1323,7 +1323,7 @@ pub async fn terminal_tmux_app_menu(
     Ok(())
 }
 
-/// Программа в терминале tmux сама обрабатывает мышь (mc, htop): правый клик — ей.
+/// Программа в терминале tmux сама обрабатывает мышь (mc, htop): правый клик идёт ей.
 #[tauri::command]
 pub async fn terminal_tmux_mouse(
     state: State<'_, TerminalState>,
@@ -1348,13 +1348,13 @@ pub async fn terminal_tmux_version() -> Option<String> {
         .flatten()
 }
 
-/// Какие терминалы плагина сейчас заняты (после перезагрузки плагина; дальше — события).
+/// Какие терминалы плагина сейчас заняты (после перезагрузки плагина; дальше события).
 #[tauri::command]
 pub fn terminal_activity(state: State<TerminalState>, plugin: String) -> Vec<Activity> {
     state.activity.lock().unwrap().current(&plugin)
 }
 
-/// Сеансы tmux плагина на своём сервере — в том числе без вкладки (оставленные в фоне).
+/// Сеансы tmux плагина на своём сервере, в том числе без вкладки (оставленные в фоне).
 #[tauri::command]
 pub async fn terminal_tmux_sessions(
     state: State<'_, TerminalState>,
@@ -1366,7 +1366,7 @@ pub async fn terminal_tmux_sessions(
         .map_err(io_err)
 }
 
-/// Имя сеанса tmux плагина от пользователя (пустое — снять); видно в списке сеансов.
+/// Имя сеанса tmux плагина от пользователя (пустое: снять); видно в списке сеансов.
 #[tauri::command]
 pub async fn terminal_tmux_rename(
     state: State<'_, TerminalState>,
@@ -1446,7 +1446,7 @@ pub async fn terminal_write(
     id: String,
     data: String,
 ) -> Result<()> {
-    // Запись может ждать, пока программа читает ввод, — не в потоке команд.
+    // Запись может ждать, пока программа читает ввод, не в потоке команд.
     let session = state.sessions.get(&plugin, &id)?;
     tauri::async_runtime::spawn_blocking(move || session.input(data.as_bytes()))
         .await
@@ -1526,7 +1526,7 @@ mod tests {
         let err = p.launchable(Some(&made.id)).unwrap_err();
         assert_eq!(err.code, ErrorCode::NotApproved);
 
-        // Одобрение — только для показанной версии.
+        // Одобрение только для показанной версии.
         assert_eq!(
             p.approve(&made.id, "stale").unwrap_err().code,
             ErrorCode::NotApproved
@@ -1534,7 +1534,7 @@ mod tests {
         p.approve(&made.id, &made.fingerprint()).unwrap();
         assert!(p.launchable(Some(&made.id)).is_ok());
 
-        // Переименование одобрение не снимает, смена команды — снимает.
+        // Переименование одобрение не снимает, смена команды снимает.
         let mut renamed = made.clone();
         renamed.name = "Py".into();
         p.put(renamed.clone()).unwrap();
@@ -1629,7 +1629,7 @@ mod tests {
             resolve_cwd(&p, Some(home.to_str().unwrap())).unwrap(),
             home.canonicalize().unwrap()
         );
-        // Папку профиля одобрил пользователь — она может быть любой.
+        // Папку профиля одобрил пользователь, она может быть любой.
         let mut own = draft("x", "sh");
         own.cwd = "/".into();
         assert_eq!(resolve_cwd(&own, None).unwrap(), PathBuf::from("/"));
@@ -1637,7 +1637,7 @@ mod tests {
         assert_eq!(resolve_cwd(&own, None).unwrap(), home);
     }
 
-    /// Получатель для тестов: всё полученное — в канал.
+    /// Получатель для тестов: всё полученное: в канал.
     fn collector() -> (Sink, mpsc::Receiver<Vec<u8>>) {
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
@@ -1766,14 +1766,14 @@ mod tests {
         }
         assert!(got >= HIGH_WATER / 2, "got {got}");
         assert!(got < HIGH_WATER + 256 * 1024, "got {got}");
-        // Подтвердили — поток продолжается.
+        // Подтвердили, поток продолжается.
         sessions.ack("terminal", &info.id, got).unwrap();
         let more = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(!more.is_empty());
         sessions.close("terminal", &info.id, false).unwrap();
     }
 
-    /// Сервер tmux теста — останавливается в конце, даже если тест упал.
+    /// Сервер tmux теста останавливается в конце, даже если тест упал.
     struct TmuxServer(tempfile::TempDir);
     impl Drop for TmuxServer {
         fn drop(&mut self) {
@@ -1790,7 +1790,7 @@ mod tests {
     #[test]
     fn tmux_session_survives_client_and_reattaches() {
         if tmux::version().is_none() {
-            eprintln!("tmux 3.2+ не установлен — тест пропущен");
+            eprintln!("tmux 3.2+ не установлен, тест пропущен");
             return;
         }
         let dir = tempfile::tempdir().unwrap();
@@ -1809,7 +1809,7 @@ mod tests {
                     ("NAKAMA_T".into(), "in tmux".into()),
                     ("PS1".into(), "> ".into()),
                 ]),
-                // Оболочка без настроек: приглашение — из PS1 профиля (через `sh -c` оно бы пропало).
+                // Оболочка без настроек: приглашение из PS1 профиля (через `sh -c` оно бы пропало).
                 &["/bin/bash".into(), "--norc".into(), "--noprofile".into()],
             ),
             cwd: std::env::temp_dir(),
@@ -1827,7 +1827,7 @@ mod tests {
         // Не «> »: если клиент подключился после приглашения, tmux перерисует экран целиком,
         // а пробел в конце строки не выводит.
         assert!(read_until(&rx, ">", &mut acc), "{acc}");
-        // Под нагрузкой (тесты параллельно) оболочка в tmux может ещё не читать ввод — повторить.
+        // Под нагрузкой (тесты параллельно) оболочка в tmux может ещё не читать ввод, повторить.
         let mut seen = false;
         for _ in 0..5 {
             sessions

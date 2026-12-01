@@ -1,6 +1,6 @@
 /**
- * Источники сессий Hermes (`source` строки сессии): откуда пришла сессия — сам Hermes (окно,
- * терминал), мессенджер, расписание. Чистые функции — без `ctx`, проверяются модульными тестами.
+ * Источники сессий Hermes (`source` строки сессии): откуда пришла сессия: сам Hermes (окно,
+ * терминал), мессенджер, расписание. Чистые функции без `ctx`, проверяются модульными тестами.
  */
 
 /** Ключ источника «Hermes»: сессии, начатые в самом Hermes на машине подключения. */
@@ -8,7 +8,7 @@ export const HERMES_SOURCE = "hermes"
 
 /**
  * Источники, которые считаются самим Hermes (как `LOCAL_SESSION_SOURCE_IDS` Hermes Desktop,
- * плюс `gui` — окно Hermes и nakama); пустой источник — тоже Hermes.
+ * плюс `gui`: окно Hermes и nakama); пустой источник тоже Hermes.
  */
 const HERMES_SOURCES = new Set(["", "gui", "desktop", "local", "cli", "tui", "acp", "codex", "gateway", "kanban", "oneshot"])
 
@@ -38,14 +38,14 @@ export function sourceKey(source: string | null | undefined): string {
   return HERMES_SOURCES.has(id) ? HERMES_SOURCE : id
 }
 
-/** Подпись источника; неизвестный — имя с заглавной буквы (`respeaker` → «Respeaker»). */
+/** Подпись источника; неизвестный: имя с заглавной буквы (`respeaker` → «Respeaker»). */
 export function sourceLabel(key: string): string {
   if (key === HERMES_SOURCE) return "Hermes"
   return LABELS[key] ?? key.replace(/[_-]+/g, " ").replace(/(^|\s)\S/g, (c) => c.toUpperCase())
 }
 
 /**
- * Видимые сессии: без скрытых источников. `keep` — сессия текущей вкладки: видна всегда, чтобы
+ * Видимые сессии: без скрытых источников. `keep`: сессия текущей вкладки: видна всегда, чтобы
  * открытый разговор не пропадал из списка.
  */
 export function visibleSessions<S extends { id: string; source: string }>(sessions: S[], hidden: readonly string[], keep: string | null): S[] {

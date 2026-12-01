@@ -26,7 +26,7 @@ const collapsedSections = persistedStore(
 const toggleSection = (key: string) =>
   collapsedSections.update((keys) => (keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]))
 
-/** Видимые секции панели по порядку; перерисовка — при смене секций, страницы и пространства. */
+/** Видимые секции панели по порядку; перерисовка при смене секций, страницы и пространства. */
 function useVisibleSections(side: "left" | "right") {
   const sections = useStore(sidebarSections)
   useStore(navigationRevision) // visible() часто зависит от открытой страницы
@@ -36,7 +36,7 @@ function useVisibleSections(side: "left" | "right") {
   const space = activeSpace()
   return (
     sections
-      // Слева — только секции открытого пространства; правая панель следует за страницей.
+      // Слева только секции открытого пространства; правая панель следует за страницей.
       .filter((s) => s.side === side && (side === "right" || s.space === space) && isSectionVisible(s))
       .map((s) => ({ ...s, label: resolveLabel(s.pluginId, s.title) }))
       .sort((a, b) => a.order - b.order || a.label.localeCompare(b.label))
@@ -49,7 +49,7 @@ export function PluginSidebarSections({ side = "left" }: { side?: "left" | "righ
   const sorted = useVisibleSections(side)
   const collapsed = useStore(collapsedSections)
 
-  // Справа страница может показать секцию, но сейчас нечего (например, коммит не выбран) — заглушка, а не пустота.
+  // Справа страница может показать секцию, но сейчас нечего (например, коммит не выбран): заглушка, а не пустота.
   if (side === "right" && sorted.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground" data-testid="right-sidebar-empty">
@@ -65,7 +65,7 @@ export function PluginSidebarSections({ side = "left" }: { side?: "left" | "righ
     const folded = section.collapsible && collapsed.includes(section.key)
     return (
       <SidebarGroup key={section.key} data-plugin-section={section.key} data-collapsed={folded || undefined}>
-        {/* Длинный заголовок обрезается многоточием и не заезжает под кнопку действия; целиком — в подсказке. */}
+        {/* Длинный заголовок обрезается многоточием и не заезжает под кнопку действия; целиком виден в подсказке. */}
         {section.collapsible ? (
           <SidebarGroupLabel asChild className={cn("min-w-0 gap-1 hover:text-sidebar-foreground", action && "pr-8")} title={section.label}>
             <button type="button" aria-expanded={!folded} data-section-toggle onClick={() => toggleSection(section.key)}>

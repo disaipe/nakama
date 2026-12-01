@@ -17,13 +17,13 @@ import { answerHermesSecret, hermesSecretDialog, type HermesSecretRequest } from
 
 /**
  * Пароль sudo или секрет, который просит агент Hermes, и пароль входа в подключение «адрес».
- * Рисует ядро — введённое уходит прямо в Rust (и gateway), плагин его не видит.
+ * Рисует ядро: введённое уходит прямо в Rust (и gateway), плагин его не видит.
  */
 export function HermesSecretDialog() {
   const req = useStore(hermesSecretDialog)
   return (
     <AlertDialog open={!!req} onOpenChange={(open) => !open && answerHermesSecret(null)}>
-      {/* key — новое поле на каждый запрос: прежний ввод не остаётся. */}
+      {/* key даёт новое поле на каждый запрос: прежний ввод не остаётся. */}
       {req && <SecretContent key={String(req.id)} req={req} />}
     </AlertDialog>
   )

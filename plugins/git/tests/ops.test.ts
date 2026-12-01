@@ -30,7 +30,7 @@ test("pickTarget: upstream, single remote, choose, none, explicit", () => {
   assert.deepEqual(pickTarget(null, ["origin"]), { kind: "remote", remote: "origin", setUpstream: true })
   assert.deepEqual(pickTarget(null, ["origin", "fork"]), { kind: "choose", remotes: ["origin", "fork"] })
   assert.deepEqual(pickTarget(null, []), { kind: "none" })
-  // Явный выбор: свой удалённый — как обычно; другой — без смены отслеживаемой ветки.
+  // Явный выбор: свой удалённый: как обычно; другой: без смены отслеживаемой ветки.
   assert.deepEqual(pickTarget("origin/main", [], "origin"), { kind: "upstream" })
   assert.deepEqual(pickTarget("origin/main", [], "fork"), { kind: "remote", remote: "fork", setUpstream: false })
   assert.deepEqual(pickTarget(null, [], "fork"), { kind: "remote", remote: "fork", setUpstream: true })

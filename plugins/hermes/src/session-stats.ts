@@ -1,12 +1,12 @@
 /**
- * Правая панель чата: сведения о сессии (`/status` числами — `session.stats`) и файлы агента
- * (`MEDIA:` из загруженной истории). Только разбор и подсчёт — без запросов и DOM.
+ * Правая панель чата: сведения о сессии (`/status` числами, `session.stats`) и файлы агента
+ * (`MEDIA:` из загруженной истории). Только разбор и подсчёт без запросов и DOM.
  */
 
 import { mediaPaths } from "./media.ts"
 import type { Item } from "./model.ts"
 
-/** Счётчики `session.stats` (`gateway/session_usage.py::usage_stats`); чего нет в ответе — `null`. */
+/** Счётчики `session.stats` (`gateway/session_usage.py::usage_stats`); чего нет в ответе: `null`. */
 export interface SessionStats {
   model: string
   provider: string
@@ -53,7 +53,7 @@ export function parseStats(raw: unknown): SessionStats {
 
 export const sameStats = (a: SessionStats | null, b: SessionStats | null) => JSON.stringify(a) === JSON.stringify(b)
 
-/** Что уже знает чат без `session.stats` (события `session.info`/`session.usage`) — оно свежее. */
+/** Что уже знает чат без `session.stats` (события `session.info`/`session.usage`): оно свежее. */
 export interface LiveFacts {
   model: string | null
   provider: string | null
@@ -80,7 +80,7 @@ export const compact = (n: number, lang: string) => new Intl.NumberFormat(lang, 
 const percent = (part: number, whole: number) => `${Math.round((part / whole) * 100)}%`
 
 /**
- * Строки блока «Сессия» по порядку; пустые не показываются. Модель, уровень и контекст — из живого
+ * Строки блока «Сессия» по порядку; пустые не показываются. Модель, уровень и контекст из живого
  * состояния чата, если оно есть (меняются `/model` и ходом раньше, чем перечитана статистика).
  */
 export function sessionFacts(stats: SessionStats | null, live: LiveFacts, lang: string, fmt: { rate: (n: string) => string; seconds: (n: string) => string }): Facts {

@@ -1,6 +1,6 @@
-//! Запросы и ответы HTTP API сервера (`/v1/...`). JSON, поля — camelCase.
+//! Запросы и ответы HTTP API сервера (`/v1/...`). JSON, поля в camelCase.
 //!
-//! Время — миллисекунды Unix. `seq` — сквозной номер изменения на сервере:
+//! Время: миллисекунды Unix. `seq` это сквозной номер изменения на сервере:
 //! растёт с каждой записью, по нему клиент забирает «всё после N».
 
 use serde::{Deserialize, Serialize};
@@ -32,9 +32,9 @@ pub enum ErrorCode {
     TooLarge,
     /// Хеш принятого содержимого не совпал с адресом.
     HashMismatch,
-    /// В изменении — содержимое, которого нет на сервере (сначала `PUT blobs`).
+    /// В изменении содержимое, которого нет на сервере (сначала `PUT blobs`).
     MissingBlob,
-    /// Слишком много неверных кодов приглашения — подождать.
+    /// Слишком много неверных кодов приглашения, нужно подождать.
     RateLimited,
     Internal,
 }
@@ -83,9 +83,9 @@ pub struct Device {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultSettings {
-    /// Предел размера файла в байтах; больше — не синхронизируется.
+    /// Предел размера файла в байтах; больше: не синхронизируется.
     pub max_file_size: u64,
-    /// Сколько дней хранить прежние и конфликтные версии; 0 — только текущие.
+    /// Сколько дней хранить прежние и конфликтные версии; 0: только текущие.
     pub history_days: u32,
 }
 
@@ -98,7 +98,7 @@ impl Default for VaultSettings {
     }
 }
 
-/// Параметры сквозного шифрования хранилища (`None` — без шифрования).
+/// Параметры сквозного шифрования хранилища (`None`: без шифрования).
 /// Сервер их только хранит и отдаёт: ключ выводит клиент из пароля.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -122,7 +122,7 @@ pub struct Vault {
     pub encryption: Option<Encryption>,
     pub settings: VaultSettings,
     pub created: i64,
-    /// Последний `seq` записей хранилища (0 — пусто).
+    /// Последний `seq` записей хранилища (0: пусто).
     pub head: u64,
 }
 
@@ -133,7 +133,7 @@ pub struct CreateVault {
     pub name: String,
     #[serde(default)]
     pub encryption: Option<Encryption>,
-    /// Не задано — значения сервера по умолчанию.
+    /// Не задано: значения сервера по умолчанию.
     #[serde(default)]
     pub settings: Option<VaultSettings>,
 }
@@ -159,13 +159,13 @@ pub struct Entry {
     /// Путь (без шифрования) или HMAC пути (с шифрованием).
     pub key: String,
     pub seq: u64,
-    /// Хеш содержимого; `None` — файл удалён (надгробие).
+    /// Хеш содержимого; `None`: файл удалён (надгробие).
     pub blob: Option<String>,
-    /// Размер содержимого на сервере (для зашифрованных — шифротекста).
+    /// Размер содержимого на сервере (для зашифрованных размер шифротекста).
     pub size: u64,
     /// Время изменения файла на устройстве.
     pub mtime: i64,
-    /// Зашифрованные метаданные (путь), base64; без шифрования — `None`.
+    /// Зашифрованные метаданные (путь), base64; без шифрования: `None`.
     pub meta: Option<String>,
     /// Устройство, записавшее версию.
     pub device: String,
@@ -178,9 +178,9 @@ pub struct Entry {
 #[serde(rename_all = "camelCase")]
 pub struct ChangeInput {
     pub key: String,
-    /// `seq` версии, поверх которой правили; `None` — записи у клиента не было.
+    /// `seq` версии, поверх которой правили; `None`: записи у клиента не было.
     pub base: Option<u64>,
-    /// `None` — удалить.
+    /// `None`: удалить.
     pub blob: Option<String>,
     #[serde(default)]
     pub mtime: i64,
@@ -198,10 +198,10 @@ pub struct CommitRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum CommitResult {
-    /// Записано (или уже было таким же): текущая версия — `seq`.
+    /// Записано (или уже было таким же): текущая версия: `seq`.
     Applied { seq: u64 },
     /// `base` устарел: изменение сохранено конфликтной версией `seq` (в истории),
-    /// текущая версия сервера — `head`.
+    /// текущая версия сервера: `head`.
     Conflict { seq: u64, head: Entry },
     /// Не принято.
     Rejected { code: ErrorCode, message: String },

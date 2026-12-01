@@ -3,14 +3,14 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 /* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
 @import "@nakama/plugin-api/theme.css";
-/* prose — ответы агента в Markdown. */
+/* prose: ответы агента в Markdown. */
 @plugin "@tailwindcss/typography";
 
 @source "./";
 
-/* Цвета — токены темы приложения (apps/desktop/src/themes/default.css); свои значения плагин не задаёт. */
+/* Цвета: токены темы приложения (apps/desktop/src/themes/default.css); свои значения плагин не задаёт. */
 
-/* Точки состояния сессий: ждёт ответа — предупреждение, новый ответ — успех (как в Hermes desktop). */
+/* Точки состояния сессий: ждёт ответа: предупреждение, новый ответ: успех (как в Hermes desktop). */
 .hm-dot-waiting { background-color: var(--warning); }
 .hm-dot-unread { background-color: var(--success); }
 

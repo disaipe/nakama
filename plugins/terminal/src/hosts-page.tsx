@@ -30,7 +30,7 @@ const GROUP_EXAMPLE = `Include config.d/*.conf   # группа = имя фай�
 #   Сервера   #
 ###############
 
-# комментарий прямо над Host — описание хоста
+# комментарий прямо над Host: описание хоста
 Host web
   HostName web.example.org`
 
@@ -163,7 +163,7 @@ export function createHostsPage(ctx: PluginContext, terms: Terminals) {
     )
   }
 
-  /** «Запоминать пароль и passphrase» — сразу, без «Сохранить». */
+  /** «Запоминать пароль и passphrase»: сразу, без «Сохранить». */
   function RememberBox({ target }: { target: TerminalSshTarget }) {
     const t = useT(ctx)
     const key = targetKey(target)

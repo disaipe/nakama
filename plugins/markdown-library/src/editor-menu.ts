@@ -1,6 +1,6 @@
 /**
  * Контекстное меню редактора: оформление выделения (или слова под курсором), ссылка,
- * вид абзаца и буфер обмена. Рисует ядро (`ctx.ui.contextMenu`); пункты — те же действия,
+ * вид абзаца и буфер обмена. Рисует ядро (`ctx.ui.contextMenu`); пункты: те же действия,
  * что у сочетаний клавиш и меню «/».
  */
 import type { IconComponent, MenuItem } from "@nakama/plugin-api"
@@ -55,7 +55,7 @@ const BLOCKS: { kind: BlockKind; key: string; icon: IconComponent }[] = [
   { kind: "quote", key: "slash.quote", icon: TextQuoteIcon },
 ]
 
-/** Текст всех выделений (несколько — через перевод строки, как копирует CodeMirror). */
+/** Текст всех выделений (несколько через перевод строки, как копирует CodeMirror). */
 function selectedText(view: EditorView): string {
   const { state } = view
   return state.selection.ranges

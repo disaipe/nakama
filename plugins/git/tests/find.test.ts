@@ -9,7 +9,7 @@ const all = (text: string, query: string, o = {}) => {
   return findInText(text, re).map((m) => text.slice(m.start, m.end))
 }
 
-test("без учёта регистра по умолчанию; спецсимволы запроса — буквально", () => {
+test("без учёта регистра по умолчанию; спецсимволы запроса буквально", () => {
   assert.deepEqual(all("Foo foo FOO", "foo"), ["Foo", "foo", "FOO"])
   assert.deepEqual(all("a.b axb", "a.b"), ["a.b"])
   assert.equal(compileFind("", D), null)
@@ -19,12 +19,12 @@ test("с учётом регистра", () => {
   assert.deepEqual(all("Foo foo", "foo", { caseSensitive: true }), ["foo"])
 })
 
-test("слово целиком — и для кириллицы", () => {
+test("слово целиком, и для кириллицы", () => {
   assert.deepEqual(all("cat concat cat_x cat.", "cat", { wholeWord: true }), ["cat", "cat"])
   assert.deepEqual(all("кот котик кот", "кот", { wholeWord: true }), ["кот", "кот"])
 })
 
-test("регулярное выражение; ошибка — Error; пустые совпадения пропускаются", () => {
+test("регулярное выражение; ошибка: Error; пустые совпадения пропускаются", () => {
   assert.deepEqual(all("a1 b22 c", "\\d+", { regex: true }), ["1", "22"])
   assert.ok(compileFind("(", { ...D, regex: true }) instanceof Error)
   assert.deepEqual(all("abc", "x*", { regex: true }), [])

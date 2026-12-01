@@ -1,10 +1,10 @@
 /**
  * Ветки сессий (`/branch`, «Ветка в новый чат»): родитель каждой ветки и вложение веток под родителя
- * в списке — как `flattenSessionsWithBranches` Hermes desktop (`apps/desktop/src/lib/session-branch-tree.ts`).
+ * в списке как `flattenSessionsWithBranches` Hermes desktop (`apps/desktop/src/lib/session-branch-tree.ts`).
  *
- * Связь отдаёт только `projects.tree` (`previewSessions[]`, строки `_project_tree_row`), а `session.list` — нет.
+ * Связь отдаёт только `projects.tree` (`previewSessions[]`, строки `_project_tree_row`), а `session.list` нет.
  * Ветку узнаём по `_branched_from`: `parent_session_id` есть и у продолжения после сжатия, и у `/new`
- * (`_reset_from`) — это не ветки.
+ * (`_reset_from`) это не ветки.
  */
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "")
@@ -16,7 +16,7 @@ export function branchParents(tree: unknown): Map<string, string> {
     const list = obj(p).previewSessions
     return Array.isArray(list) ? list.map(obj) : []
   })
-  // Родитель мог сжаться после ветвления: его старый id — в `_lineage_ids` нынешней строки.
+  // Родитель мог сжаться после ветвления: его старый id в `_lineage_ids` нынешней строки.
   const visible = new Map<string, string>()
   for (const r of rows) {
     const id = str(r.id)
@@ -44,9 +44,9 @@ export interface BranchSession {
 }
 
 /**
- * Ветки — сразу под родителем (ветка ветки — под своей веткой), свежие ветки выше. Корни сохраняют
+ * Ветки сразу под родителем (ветка ветки под своей веткой), свежие ветки выше. Корни сохраняют
  * порядок списка (закреплённые сверху), но группа «родитель + ветки» поднимается по самой свежей
- * сессии в ней: ответ в ветке поднимает и родителя. Родителя нет в списке — ветка остаётся корнем.
+ * сессии в ней: ответ в ветке поднимает и родителя. Родителя нет в списке: ветка остаётся корнем.
  */
 export function nestBranches<S extends BranchSession>(sessions: S[], parentOf: Map<string, string>): S[] {
   if (sessions.length < 2 || parentOf.size === 0) return sessions
@@ -81,12 +81,12 @@ export function nestBranches<S extends BranchSession>(sessions: S[], parentOf: M
     for (const c of children.get(s.id) ?? []) emit(c)
   }
   for (const { s } of roots) emit(s)
-  // Цикл родителей (не должно быть) — ничего не теряем.
+  // Цикл родителей (не должно быть): ничего не теряем.
   for (const s of sessions) if (!seen.has(s.id)) out.push(s)
   return out
 }
 
-/** Отметка ветки в показанном списке: `├─` / `└─` у ветки, чей родитель показан выше; `depth` — уровень (1 — ветка корня). */
+/** Отметка ветки в показанном списке: `├─` / `└─` у ветки, чей родитель показан выше; `depth`: уровень (1: ветка корня). */
 export interface BranchStem {
   last: boolean
   depth: number

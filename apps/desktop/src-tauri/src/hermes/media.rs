@@ -1,12 +1,12 @@
 //! Что показать в чате, но лежит на диске: картинки вложений и HTML-превью агента.
 //!
-//! Плагин файлов не читает — просит ядро, и только узкий набор:
-//! - **картинка** (`png`, `jpg`, `gif`, `webp`, до 20 МБ) — внутри папки Hermes (`$HERMES_HOME`
+//! Плагин файлов не читает, просит ядро, и только узкий набор:
+//! - **картинка** (`png`, `jpg`, `gif`, `webp`, до 20 МБ): внутри папки Hermes (`$HERMES_HOME`
 //!   и `~/.hermes`: туда gateway кладёт вложения всех клиентов) или выбранная пользователем
-//!   для вложения (`attach.rs`); ответ — `data:`-адрес;
-//! - **HTML-превью** (`::preview{file="…"}` в ответе агента; `.html`/`.htm`, до 5 МБ) — по
+//!   для вложения (`attach.rs`); ответ: `data:`-адрес;
+//! - **HTML-превью** (`::preview{file="…"}` в ответе агента; `.html`/`.htm`, до 5 МБ): по
 //!   любому абсолютному пути: агент пишет его куда угодно, а HTML-страница сама по себе не
-//!   секрет; ответ — текст. Окно показывает его в песочнице (`iframe sandbox`).
+//!   секрет; ответ: текст. Окно показывает его в песочнице (`iframe sandbox`).
 //!
 //! Путь проверяется после разрешения ссылок (`canonicalize`): ссылка из папки Hermes наружу
 //! не откроет чужой файл.
@@ -23,7 +23,7 @@ use super::{ErrorCode, HermesError, Result};
 /// Наибольшее HTML-превью.
 pub const HTML_MAX_BYTES: u64 = 5 * 1024 * 1024;
 
-/// Папки, где лежат вложения Hermes: `$HERMES_HOME` и `~/.hermes` (профили — внутри).
+/// Папки, где лежат вложения Hermes: `$HERMES_HOME` и `~/.hermes` (профили внутри).
 pub fn hermes_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(h) = std::env::var_os("HERMES_HOME").map(PathBuf::from)
@@ -56,17 +56,17 @@ fn is_html(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
 }
 
-/// MIME картинки по расширению пути (на хосте удалённого подключения — по настоящему пути).
+/// MIME картинки по расширению пути (на хосте удалённого подключения по настоящему пути).
 pub fn image_mime_of(path: &str) -> Option<&'static str> {
     image_mime(Path::new(path))
 }
 
-/// Имя картинки (по расширению) — для пути на хосте удалённого подключения.
+/// Имя картинки (по расширению) для пути на хосте удалённого подключения.
 pub fn image_name(path: &str) -> bool {
     image_mime(Path::new(path)).is_some()
 }
 
-/// Имя HTML-файла — для пути на хосте удалённого подключения.
+/// Имя HTML-файла для пути на хосте удалённого подключения.
 pub fn html_name(path: &str) -> bool {
     is_html(Path::new(path))
 }
@@ -132,7 +132,7 @@ pub fn read_image(path: &str, roots: &[PathBuf], picked: &BTreeSet<String>) -> R
 }
 
 /// Папка для файлового менеджера (папка проекта Hermes): существующий каталог по абсолютному
-/// пути, после разрешения ссылок. Файл не открывается — «программа по умолчанию» запустила бы его.
+/// пути, после разрешения ссылок. Файл не открывается, «программа по умолчанию» запустила бы его.
 pub fn folder_to_open(path: &str) -> Result<PathBuf> {
     if !Path::new(path).is_absolute() {
         return Err(HermesError::new(
@@ -148,7 +148,7 @@ pub fn folder_to_open(path: &str) -> Result<PathBuf> {
 }
 
 /// Файл агента (`MEDIA:`) для программы по умолчанию: существующий обычный файл по абсолютному
-/// пути, после разрешения ссылок. Исполняемые файлы и ярлыки (`files::launchable`) — `denied`:
+/// пути, после разрешения ссылок. Исполняемые файлы и ярлыки (`files::launchable`): `denied`:
 /// «открыть» их значило бы запустить.
 pub fn file_to_open(path: &str) -> Result<PathBuf> {
     if !Path::new(path).is_absolute() {

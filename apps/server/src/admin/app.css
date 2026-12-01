@@ -134,7 +134,7 @@ dialog form { margin: 0; gap: 10px; }
   .card { padding: 16px; }
   .card-head { flex-direction: column; gap: 4px; }
   .code { font-size: 22px; }
-  /* Таблицы — карточками: подпись столбца перед значением, кнопки отдельной строкой. */
+  /* Таблицы показываются карточками: подпись столбца перед значением, кнопки отдельной строкой. */
   .table-wrap { overflow: visible; }
   table, tbody, tr, td { display: block; width: 100%; }
   thead { display: none; }

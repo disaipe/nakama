@@ -34,7 +34,7 @@ const row =
 
 const indent = (depth: number) => ({ paddingLeft: sidebarPx(8 + depth * 14) })
 
-/** Имя файла без расширения — как в Obsidian (у не-заметок расширение — отдельной меткой); полное имя в подсказке. */
+/** Имя файла без расширения, как в Obsidian (у не-заметок расширение отдельной меткой); полное имя в подсказке. */
 const displayName = (name: string) => {
   const ext = extOf(name)
   return ext ? name.slice(0, name.length - ext.length - 1) : name
@@ -54,10 +54,10 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
   const opOf = (e: { ctrlKey: boolean; metaKey: boolean }): "copy" | "move" => (e.ctrlKey || e.metaKey ? "copy" : "move")
 
   /**
-   * Обработчики строки дерева: правый клик — меню, F2 — переименовать, Delete — в корзину,
-   * Ctrl+C / Ctrl+X / Ctrl+V — копировать, вырезать, вставить (по физической клавише — в любой
-   * раскладке), Esc — забыть скопированное. Перетаскивание: строка — источник (не корень),
-   * папка и корень — цель (на файл — в его папку); с Ctrl — копия.
+   * Обработчики строки дерева: правый клик: меню, F2: переименовать, Delete: в корзину,
+   * Ctrl+C / Ctrl+X / Ctrl+V: копировать, вырезать, вставить (по физической клавише, в любой
+   * раскладке), Esc: забыть скопированное. Перетаскивание: строка служит источником (не корень),
+   * папка и корень: цель (на файл в его папку); с Ctrl копия.
    */
   function rowHandlers(node: NodeRef, isRoot = false) {
     const dest = Library.destOf(node)
@@ -138,14 +138,14 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
     }
   }
 
-  /** Подсветка папки (или корня), куда упадёт перетаскиваемое; вырезанное — приглушено. */
+  /** Подсветка папки (или корня), куда упадёт перетаскиваемое; вырезанное приглушено. */
   const rowState = (node: NodeRef) =>
     cn(
       node.kind === "dir" && library.dropTarget === `${node.root}\0${node.path}` && "bg-sidebar-accent ring-2 ring-sidebar-ring ring-inset",
       library.isCut(node) && "opacity-50",
     )
 
-  /** Имя прямо в дереве: Enter — сохранить, Esc — отменить, уход фокуса — сохранить. */
+  /** Имя прямо в дереве: Enter: сохранить, Esc: отменить, уход фокуса: сохранить. */
   function RenameInput({ node, depth, icon }: { node: RenameTarget; depth: number; icon: React.ReactNode }) {
     const tr = useT(ctx)
     const original = node.path.split("/").pop() ?? node.path
@@ -260,7 +260,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
           data-ml-node={node.path}
           data-kind={kind}
           data-active={active || undefined}
-          // Клик — «browse», двойной — постоянная вкладка, средняя кнопка — новая (что именно — настройка приложения).
+          // Клик: «browse», двойной: постоянная вкладка, средняя кнопка: новая (что именно, решает настройка приложения).
           onClick={() => library.open({ root, path: node.path })}
           onDoubleClick={() => library.open({ root, path: node.path }, "keep")}
           onAuxClick={(e) => {
@@ -347,7 +347,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
             <span className="truncate">{info.name}</span>
             <SyncBadge root={info.path} />
           </button>
-          {/* Меню папки — те же пункты, что по правому клику (в том числе «Убрать из библиотеки»). */}
+          {/* Меню папки: те же пункты, что по правому клику (в том числе «Убрать из библиотеки»). */}
           <Button
             variant="ghost"
             size="icon-xs"
@@ -379,7 +379,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
   }
 
   /**
-   * «Избранное» над папками (как «Закладки» в Obsidian): клик по файлу — открыть, по папке —
+   * «Избранное» над папками (как «Закладки» в Obsidian): клик по файлу открыть, по папке
    * показать её в дереве раскрытой. Delete убирает из избранного (сам файл не трогает).
    */
   function FavoritesGroup() {
@@ -421,7 +421,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
                 type="button"
                 className={cn(row, active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground", missing && "opacity-50")}
                 style={indent(1)}
-                title={missing ? `${rootName} / ${f.path} — ${tr("favoriteMissing")}` : `${rootName} / ${f.path}`}
+                title={missing ? `${rootName} / ${f.path} (${tr("favoriteMissing")})` : `${rootName} / ${f.path}`}
                 data-ml-favorite={f.path}
                 data-root={f.root}
                 data-missing={missing || undefined}

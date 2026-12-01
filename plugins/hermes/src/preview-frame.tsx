@@ -8,7 +8,7 @@ import { ackMessage, clampHeight, PREVIEW_DEFAULT_HEIGHT, previewDocument, readF
 const MAX_WIDTH = 960
 const THEME_VARS = ["--foreground", "--muted-foreground", "--accent", "--border", "--card"]
 
-/** Текущая тема приложения: значения токенов, шрифт, тёмная ли. Меняется — документ рамки пересобирается. */
+/** Текущая тема приложения: значения токенов, шрифт, тёмная ли. Меняется, и документ рамки пересобирается. */
 function useTheme(): PreviewTheme {
   const read = (): PreviewTheme => {
     const root = getComputedStyle(document.documentElement)
@@ -29,7 +29,7 @@ function useTheme(): PreviewTheme {
 
 /**
  * `::preview{file="…"}` из ответа агента: HTML-файл живым виджетом в песочнице. Файл читает ядро
- * (`ctx.hermes.readPreview`), высота — по содержимому, `hermes.send` из виджета — сообщение агенту.
+ * (`ctx.hermes.readPreview`), высота по содержимому, `hermes.send` из виджета становится сообщением агенту.
  */
 export function PreviewFrame({
   ctx,

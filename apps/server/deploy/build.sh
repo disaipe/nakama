@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Статический бинарник nakama-server (musl) для сервера: кросс-сборка через cargo-zigbuild.
 #   npm run build:server [-- arm64|amd64]   (по умолчанию arm64)
-# Результат — bin/nakama-server-<архитектура> в корне репозитория.
+# Результат: bin/nakama-server-<архитектура> в корне репозитория.
 # Нужны rustup с целью aarch64-unknown-linux-musl (x86_64-…), zig и cargo-zigbuild в отдельном
-# каталоге NAKAMA_CROSS (по умолчанию ~/.local/share/rust-cross) — docs/sync-server.md.
+# каталоге NAKAMA_CROSS (по умолчанию ~/.local/share/rust-cross), см. Docs/sync-server.md.
 set -euo pipefail
 
 arch=${1:-arm64}
@@ -14,7 +14,7 @@ case "$arch" in
 esac
 
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-# Кросс-тулчейн — только для этой сборки: не в ~/.cargo/bin, иначе системный cargo
+# Кросс-тулчейн только для этой сборки: не в ~/.cargo/bin, иначе системный cargo
 # находит там заглушки rustup вместо своих cargo-fmt/cargo-clippy.
 cross=${NAKAMA_CROSS:-$HOME/.local/share/rust-cross}
 export RUSTUP_HOME="$cross/rustup"

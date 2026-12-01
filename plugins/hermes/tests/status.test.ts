@@ -12,10 +12,10 @@ test("состояние: вопрос громче работы, работа �
   assert.equal(sessionStatus({ waiting: false, running: false, unread: false }), "idle")
 })
 
-test("отметки: новая сессия прочитана, видимая — прочитывается, остальные копят новое", () => {
+test("отметки: новая сессия прочитана, видимая прочитывается, остальные копят новое", () => {
   const first = nextMarks({}, [{ id: "a", lastActive: 10 }, { id: "b", lastActive: 20 }], () => false)
   assert.deepEqual(first, { a: 10, b: 20 })
-  // Ничего не изменилось — null (настройки не переписываются).
+  // Ничего не изменилось: null (настройки не переписываются).
   assert.equal(nextMarks(first!, [{ id: "a", lastActive: 10 }], () => false), null)
   // В «a» пришёл ответ, пользователь смотрит «b».
   const rows = [{ id: "a", lastActive: 15 }, { id: "b", lastActive: 25 }]
@@ -23,7 +23,7 @@ test("отметки: новая сессия прочитана, видимая
   assert.deepEqual(next, { a: 10, b: 25 })
   assert.ok(isUnread(next, "a", 15))
   assert.ok(!isUnread(next, "b", 25))
-  assert.ok(!isUnread(next, "zz", 99), "без отметки — не новое")
+  assert.ok(!isUnread(next, "zz", 99), "без отметки не новое")
 })
 
 test("отметки сверх предела: сессии из списка и самые свежие остаются", () => {
@@ -43,7 +43,7 @@ test("subagent.roster: счётчики по сессиям, пустые и к�
   assert.ok(!sameRoster(r, parseRoster({ sessions: [{ session_id: "a", subagents: 1, background: 0 }, { session_id: "b", subagents: 0, background: 1 }] })))
 })
 
-test("отметка пространства: в работе — ход и фоновая работа, отдельно ждут ответа; новое и покой не в счёт", () => {
+test("отметка пространства: в работе ход и фоновая работа, отдельно ждут ответа; новое и покой не в счёт", () => {
   assert.deepEqual(countWork(["working", "background", "waiting", "unread", "idle", "working"]), { working: 3, waiting: 1 })
   assert.deepEqual(countWork([]), { working: 0, waiting: 0 })
   assert.deepEqual(addWork({ working: 1, waiting: 2 }, { working: 3, waiting: 0 }), { working: 4, waiting: 2 })

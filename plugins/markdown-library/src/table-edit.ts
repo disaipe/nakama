@@ -1,5 +1,5 @@
 /**
- * Таблицы в редакторе: Tab / Shift+Tab — по ячейкам, Enter — строка ниже, Alt+стрелки —
+ * Таблицы в редакторе: Tab / Shift+Tab: по ячейкам, Enter: строка ниже, Alt+стрелки:
  * перенос строк и колонок, операции панели таблицы. Колонки выравниваются только у таблицы,
  * которую правят, и только изменившиеся строки (остальной файл не трогается).
  */
@@ -33,7 +33,7 @@ export interface TableContext {
   /** Общий префикс строк (`> ` цитаты, отступ списка). */
   prefix: string
   model: TableModel
-  /** Строка модели (0 — заголовок) и колонка курсора. */
+  /** Строка модели (0: заголовок) и колонка курсора. */
   row: number
   col: number
 }
@@ -53,7 +53,7 @@ export function tableAt(state: EditorState, pos: number): TableContext | null {
   const lines: string[] = []
   for (let n = first.number; n <= last.number; n++) {
     const text = state.doc.line(n).text
-    // Строки с другим префиксом (не та цитата, другой отступ) — не трогаем таблицу.
+    // Строки с другим префиксом (не та цитата, другой отступ): не трогаем таблицу.
     if (!text.startsWith(prefix)) return null
     lines.push(text.slice(prefix.length))
   }
@@ -67,7 +67,7 @@ export function tableAt(state: EditorState, pos: number): TableContext | null {
 
 /**
  * Записать таблицу `model` на место `t` и поставить курсор в ячейку (`row`, `col`).
- * Меняются только строки, текст которых стал другим. `select: false` — курсор редактора
+ * Меняются только строки, текст которых стал другим. `select: false`: курсор редактора
  * не трогать (правка из ячеек таблицы-виджета).
  */
 export function writeTable(view: EditorView, t: TableContext, model: TableModel, row: number, col: number, select = true) {
@@ -84,11 +84,11 @@ export function writeTable(view: EditorView, t: TableContext, model: TableModel,
   if (lines.length > old) changes.push({ from: t.to, to: t.to, insert: "\n" + lines.slice(old).join("\n") })
   else if (lines.length < old) changes.push({ from: state.doc.line(first + lines.length - 1).to, to: t.to, insert: "" })
   if (!select) {
-    // Операция над таблицей — свой шаг отмены (не склеивается с набором в ячейке).
+    // Операция над таблицей: свой шаг отмены (не склеивается с набором в ячейке).
     if (changes.length) view.dispatch({ changes, userEvent: "input.table", annotations: isolateHistory.of("full") })
     return
   }
-  // Позиция курсора — в новом тексте таблицы.
+  // Позиция курсора в новом тексте таблицы.
   const index = textLine(Math.min(row, model.rows.length - 1))
   let offset = t.from
   for (let i = 0; i < index; i++) offset += lines[i].length + 1
@@ -96,7 +96,7 @@ export function writeTable(view: EditorView, t: TableContext, model: TableModel,
   const cell = cells[Math.min(col, cells.length - 1)]
   const anchor = offset + t.prefix.length + cell.textFrom
   const head = offset + t.prefix.length + cell.textTo
-  // Текст ячейки выделяется (как в редакторах таблиц): Tab — и сразу набирать новое значение.
+  // Текст ячейки выделяется (как в редакторах таблиц): Tab, и сразу набирать новое значение.
   view.dispatch({
     changes,
     selection: EditorSelection.single(anchor, head),
@@ -120,8 +120,8 @@ export type TableOp =
   | `align-${Align}`
 
 /**
- * Операция над таблицей `t` (по умолчанию — под курсором). Возвращает ячейку, где
- * продолжать (`null` — курсор не в таблице или операция невозможна). `select: false` —
+ * Операция над таблицей `t` (по умолчанию под курсором). Возвращает ячейку, где
+ * продолжать (`null`: курсор не в таблице или операция невозможна). `select: false`:
  * курсор редактора не трогать (таблица-виджет сама поставит фокус в ячейку).
  */
 export function runTableOp(
@@ -209,7 +209,7 @@ function prevCell(view: EditorView): boolean {
   return true
 }
 
-/** Enter: ячейка ниже; в последней строке — новая строка; в пустой последней — выйти из таблицы. */
+/** Enter: ячейка ниже; в последней строке новая строка; в пустой последней выйти из таблицы. */
 function nextRow(view: EditorView): boolean {
   const t = inTable(view)
   if (!t || !view.state.selection.main.empty) return false
@@ -219,7 +219,7 @@ function nextRow(view: EditorView): boolean {
     return true
   }
   if (t.row > 0 && t.model.rows[t.row].every((c) => !c)) {
-    // Пустую строку убрать, курсор — на новую строку под таблицей.
+    // Пустую строку убрать, курсор на новую строку под таблицей.
     const line = view.state.doc.lineAt(view.state.selection.main.head)
     view.dispatch({
       changes: { from: line.from, to: line.to, insert: t.prefix.trimEnd() },
@@ -235,7 +235,7 @@ function nextRow(view: EditorView): boolean {
 
 const op = (o: TableOp) => (view: EditorView) => !!inTable(view) && runTableOp(view, o) !== null
 
-/** Клавиши таблиц: выше обычных (Tab — отступ, Alt+↑ — перенос строки), ниже подсказок. */
+/** Клавиши таблиц: выше обычных (Tab: отступ, Alt+↑: перенос строки), ниже подсказок. */
 export function tableKeys(): Extension {
   return Prec.high(
     keymap.of([

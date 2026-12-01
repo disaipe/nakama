@@ -2,10 +2,10 @@
 //!
 //! Поток подключается (`attach` → WebSocket с одноразовым тикетом в подпротоколе), объявляет,
 //! что отвечает на запросы агента (`client.capabilities`), читает `runtime.describe`, заново
-//! подписывается на сессии плагина (`session.resume`) и дальше пересылает: запросы плагина —
-//! в gateway, ответы — плагину, события и запросы агента — в `Sink` окна. Разрыв — новое
+//! подписывается на сессии плагина (`session.resume`) и дальше пересылает: запросы плагина
+//! в gateway, ответы плагину, события и запросы агента в `Sink` окна. Разрыв: новое
 //! подключение с паузой (`Timing::backoff`); запросы, ждущие ответа, получают `disconnected`
-//! (исход неизвестен — gateway сам не выполнит повтор с тем же `input_id` дважды). Запросы,
+//! (исход неизвестен: gateway сам не выполнит повтор с тем же `input_id` дважды). Запросы,
 //! пришедшие без соединения, ждут его до своего срока.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -31,13 +31,13 @@ use super::{ErrorCode, HermesError, Result};
 pub const PROTOCOL: &str = "hermes-gateway-v1";
 
 /// Куда подключаться: результат `hermes gateway attach` или подключения к хосту (`backend.rs`).
-/// `protocols` и `url` (`?token=`) содержат тикет или ключ — в журнал и окно не попадают
+/// `protocols` и `url` (`?token=`) содержат тикет или ключ: в журнал и окно не попадают
 /// (`Debug` их скрывает).
 pub struct Endpoint {
     pub url: String,
     pub protocols: Vec<String>,
     /// Вход по ключу сессии (`?token=`, свой `hermes serve`): старый Hermes не возвращает
-    /// подпротокол в ответе — тогда это допустимо.
+    /// подпротокол в ответе, тогда это допустимо.
     pub token_auth: bool,
     /// Адрес не на этом компьютере (подключение «адрес»): разрешены другие хосты и `wss://`.
     pub remote: bool,
@@ -46,7 +46,7 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Локальный gateway (`hermes gateway attach`); версию у него не спрашиваем — она та же,
+    /// Локальный gateway (`hermes gateway attach`); версию у него не спрашиваем: она та же,
     /// что у программы этого компьютера.
     pub fn local(url: String, protocols: Vec<String>) -> Self {
         Self {
@@ -82,19 +82,19 @@ impl Default for Meta {
     }
 }
 
-/// Получить адрес и тикет для профиля (`None` — профиль по умолчанию).
+/// Получить адрес и тикет для профиля (`None`: профиль по умолчанию).
 pub type Attach = Arc<dyn Fn(Option<&str>) -> Result<Endpoint> + Send + Sync>;
 
-/// Получатель сообщений окна; `false` — окно ушло (получатель забывается).
+/// Получатель сообщений окна; `false`: окно ушло (получатель забывается).
 pub type Sink = Box<dyn Fn(Value) -> bool + Send>;
 
 #[derive(Clone)]
 pub struct Timing {
     /// Как часто слать `gateway.ping`.
     pub heartbeat: Duration,
-    /// Ничего не пришло дольше — соединение считается потерянным.
+    /// Ничего не пришло дольше, соединение считается потерянным.
     pub dead_after: Duration,
-    /// Паузы перед повторными подключениями (последняя — для всех следующих).
+    /// Паузы перед повторными подключениями (последняя для всех следующих).
     pub backoff: Vec<Duration>,
     /// Окно склейки пустых `sessions.changed` и подобных.
     pub coalesce: Duration,
@@ -132,7 +132,7 @@ pub enum State {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
-    /// Подключение (`local` — этот компьютер).
+    /// Подключение (`local`: этот компьютер).
     pub connection: String,
     /// Hermes на другой машине: файлы этого компьютера ему не видны.
     pub remote: bool,
@@ -148,7 +148,7 @@ pub struct Status {
     pub retry_in_ms: Option<u64>,
     /// Версия Hermes (`/api/status`), если он её сообщил.
     pub version: Option<String>,
-    /// Hermes старше этого клиента: нет `runtime.describe` — часть функций недоступна.
+    /// Hermes старше этого клиента: нет `runtime.describe`, часть функций недоступна.
     pub outdated: bool,
 }
 
@@ -260,10 +260,10 @@ impl Conn {
             .emit(json!({ "kind": "status", "status": status }));
     }
 
-    /// Запрос плагина; ждёт ответа до `timeout` (без соединения — ждёт и его).
+    /// Запрос плагина; ждёт ответа до `timeout` (без соединения ждёт и его).
     pub fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
         if !policy::ALLOWED.contains(&method) {
-            // Отказ сразу, без очереди (подробная проверка параметров — при отправке).
+            // Отказ сразу, без очереди (подробная проверка параметров при отправке).
             return policy::prepare(method, params, &CreateContract::default());
         }
         let (reply, rx) = mpsc::channel();
@@ -418,8 +418,8 @@ impl Worker {
         self.shared.stopped.load(Ordering::SeqCst)
     }
 
-    /// Пауза перед новой попыткой: команды копятся в очереди, просроченные — отказ.
-    /// `false` — пришла остановка.
+    /// Пауза перед новой попыткой: команды копятся в очереди, просроченные получают отказ.
+    /// `false`: пришла остановка.
     fn wait(&mut self, delay: Duration) -> bool {
         let until = Instant::now() + delay;
         loop {
@@ -470,7 +470,7 @@ impl Worker {
         let endpoint = (self.attach)(self.profile.as_deref())?;
         let ws = open_socket(&endpoint, &self.timing)?;
         let mut live = Live::new(ws, &self.timing, self.label.clone());
-        // Первое сообщение gateway — `gateway.ready`.
+        // Первое сообщение gateway: `gateway.ready`.
         let deadline = Instant::now() + self.timing.handshake;
         loop {
             if Instant::now() >= deadline {
@@ -555,7 +555,7 @@ impl Worker {
         Ok(live)
     }
 
-    /// Свой запрос во время подключения: ответ ждём здесь, остальное — как обычно.
+    /// Свой запрос во время подключения: ответ ждём здесь, остальное как обычно.
     fn call(&mut self, live: &mut Live, method: &str, params: Value) -> Result<Value> {
         let params = policy::bind_profile(method, params, self.profile.as_deref());
         let id = live.send_request(method, params)?;
@@ -784,7 +784,7 @@ struct Pending {
     params: Value,
     deadline: Instant,
     started: Instant,
-    /// `None` — свой запрос (`gateway.ping`).
+    /// `None`: свой запрос (`gateway.ping`).
     reply: Option<Reply>,
 }
 
@@ -832,9 +832,9 @@ impl Live {
         Ok(id)
     }
 
-    /// Кадры, пришедшие за шаг опроса (пусто — ничего). Ошибка — соединение потеряно.
+    /// Кадры, пришедшие за шаг опроса (пусто: ничего). Ошибка: соединение потеряно.
     fn read(&mut self) -> std::result::Result<Vec<Value>, String> {
-        // Ответ на ping WebSocket (pong) tungstenite ставит в очередь — дописать.
+        // Ответ на ping WebSocket (pong) tungstenite ставит в очередь: дописать.
         match self.ws.flush() {
             Ok(()) => {}
             Err(tungstenite::Error::Io(e))
@@ -844,7 +844,7 @@ impl Live {
         match self.ws.read() {
             Ok(Message::Text(text)) => {
                 self.last_in = Instant::now();
-                // Внутри сообщения — JSON-RPC построчно.
+                // Внутри сообщения JSON-RPC построчно.
                 Ok(text
                     .lines()
                     .filter(|l| !l.trim().is_empty())
@@ -894,7 +894,7 @@ impl Live {
                 if kind == "request.cancel"
                     && let Some(id) = event["payload"].get("id")
                 {
-                    // Gateway отозвал вопрос: ответ на него — уже `not_found`.
+                    // Gateway отозвал вопрос: ответ на него уже `not_found`.
                     self.asked.remove(&id.to_string());
                 }
                 shared.emit(json!({ "kind": "event", "event": event }));

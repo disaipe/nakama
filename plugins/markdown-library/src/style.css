@@ -8,10 +8,10 @@
 
 @source "./";
 
-/* Цвета — токены темы приложения (apps/desktop/src/themes/default.css): --syntax-*, --diff-*,
+/* Цвета: токены темы приложения (apps/desktop/src/themes/default.css): --syntax-*, --diff-*,
    состояния. Свои значения цветов плагин не задаёт. */
 
-/* Подсветка кода в просмотре (src/highlight.tsx) — те же токены, что в редакторе (src/editor.ts). */
+/* Подсветка кода в просмотре (src/highlight.tsx): те же токены, что в редакторе (src/editor.ts). */
 .ml-tok-keyword { color: var(--syntax-keyword); }
 .ml-tok-string { color: var(--syntax-string); }
 .ml-tok-number { color: var(--syntax-number); }
@@ -24,19 +24,19 @@
 .ml-tok-link { color: var(--syntax-link); }
 
 /* Картинки под строками в редакторе (src/editor-images.ts). */
-/* Слева 2px — как у строк редактора (src/editor.ts): картинка по краю текста. */
+/* Слева 2px, как у строк редактора (src/editor.ts): картинка по краю текста. */
 .ml-cm-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; padding: 0.25rem 0 0.5rem 2px; }
 .ml-cm-images img { max-width: 100%; height: auto; border-radius: var(--radius-md, 6px); }
 .ml-cm-image-missing { color: var(--muted-foreground); font-size: 0.875em; }
 
 /* Живой просмотр в редакторе (src/live-preview.ts): разметка вне строки с курсором спрятана. */
-/* Выноски: note — сведения, tip — успех, important — палитра, warning — предупреждение, caution — опасность. */
+/* Выноски: note: сведения, tip: успех, important: палитра, warning: предупреждение, caution: опасность. */
 .ml-live .ml-lp-link { color: var(--syntax-link); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ml-live .ml-lp-inline-code { font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.9em; background: var(--muted); border-radius: 4px; padding: 0.1em 0.3em; }
 .ml-live .ml-lp-bullet { display: inline-block; width: 1ch; color: var(--muted-foreground); font-weight: 700; text-align: center; }
 .ml-live .ml-lp-checkbox { width: 0.95em; height: 0.95em; margin: 0 0.35em 0 0; vertical-align: -0.1em; accent-color: var(--primary); cursor: pointer; }
 .ml-live .ml-lp-done { color: var(--muted-foreground); text-decoration: line-through; }
-/* Цитата и выноска — полоса слева; строки без `>` выровнены по тексту. */
+/* Цитата и выноска: полоса слева; строки без `>` выровнены по тексту. */
 .ml-live .cm-line.ml-lp-quote { border-left: 3px solid var(--border); padding-left: 0.9em; color: var(--muted-foreground); }
 .ml-live .cm-line.ml-lp-callout { --c: var(--info); border-left: 3px solid var(--c); padding-left: 0.9em; background: color-mix(in oklch, var(--c), transparent 90%); }
 .ml-live .cm-line.ml-lp-callout-tip { --c: var(--success); }
@@ -50,23 +50,23 @@
 .ml-live .ml-lp-callout-label-warning::before { content: "⚠"; }
 .ml-live .ml-lp-callout-label-caution::before { content: "⛔"; }
 .ml-live .cm-line.ml-lp-hr { background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat; }
-/* Блок кода — фон на всю ширину, язык — справа в первой строке. */
+/* Блок кода: фон на всю ширину, язык справа в первой строке. */
 .ml-live .cm-line.ml-lp-codeblock { background: var(--muted); font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.875em; padding-left: 0.75em; padding-right: 0.75em; }
 .ml-live .cm-line.ml-lp-codeblock-first { border-top-left-radius: 8px; border-top-right-radius: 8px; padding-top: 0.25em; }
 .ml-live .cm-line.ml-lp-codeblock-last { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; padding-bottom: 0.25em; }
 .ml-live .ml-lp-code-lang { float: right; font-size: 0.8em; color: var(--muted-foreground); }
-/* Таблица без курсора — настоящая таблица; клик по ячейке — правка разметки. */
+/* Таблица без курсора: настоящая таблица; клик по ячейке: правка разметки. */
 .ml-live .ml-lp-table { overflow-x: auto; padding: 0.25em 0 0.5em 2px; }
 .ml-live .ml-lp-table table { border-collapse: collapse; font-size: 0.95em; }
 .ml-live .ml-lp-table th, .ml-live .ml-lp-table td { border: 1px solid var(--border); padding: 0.3em 0.7em; text-align: left; cursor: text; min-width: 3em; }
 .ml-live .ml-lp-table th { background: var(--muted); font-weight: 600; }
 .ml-live .ml-lp-table td:hover, .ml-live .ml-lp-table th:hover { background: color-mix(in oklch, var(--accent), transparent 40%); }
-/* Ячейку правят на месте (src/table-widget.ts): в фокусе — рамка и разметка ячейки. */
+/* Ячейку правят на месте (src/table-widget.ts): в фокусе рамка и разметка ячейки. */
 .ml-live .ml-lp-table [data-ml-cell] { white-space: pre-wrap; outline: none; caret-color: var(--foreground); }
 .ml-live .ml-lp-table [data-ml-cell]:focus { background: var(--background); box-shadow: inset 0 0 0 2px var(--ring); }
 
 /* Слияние конфликта синхронизации (src/sync-views.tsx): слева сервер (--diff-incoming-*), справа итог (--diff-added-*). */
-/* Высота — до низа окна, одна вертикальная прокрутка у обеих колонок (строки переносятся). */
+/* Высота до низа окна, одна вертикальная прокрутка у обеих колонок (строки переносятся). */
 .ml-merge { height: calc(100svh - var(--app-header) - 14rem); min-height: 12rem; overflow: hidden; }
 .ml-merge .cm-gutters { background: transparent; border-right: 1px solid var(--border); color: var(--muted-foreground); }
 .ml-merge > .cm-mergeView { height: 100%; overflow-y: auto; }

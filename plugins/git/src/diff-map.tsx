@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEve
 
 import { segmentAt, type MapSegment } from "./diff-map.ts"
 
-/** Ближайший предок со своей вертикальной прокруткой; нет — `null` (окно). */
+/** Ближайший предок со своей вертикальной прокруткой; нет: `null` (окно). */
 function scrollerOf(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p
@@ -19,15 +19,15 @@ interface Geometry {
   /** Где прилипает карта (под шапкой diff) и её высота, px. */
   top: number
   height: number
-  /** Видимая часть diff — доли всей высоты. */
+  /** Видимая часть diff в долях всей высоты. */
   from: number
   to: number
 }
 
 /**
  * Карта файла справа от diff (как обзорная линейка редакторов): участки правок по всей длине
- * показанных строк, рамка — видимая часть. Клик по участку — переход к нему, клик мимо или
- * перетаскивание — к этому месту. Прилипает под шапкой diff и высотой — в видимую область.
+ * показанных строк, рамка: видимая часть. Клик по участку: переход к нему, клик мимо или
+ * перетаскивание: к этому месту. Прилипает под шапкой diff и высотой вписывается в видимую область.
  */
 export function DiffMap({
   list,
@@ -54,7 +54,7 @@ export function DiffMap({
   /** Сколько снизу занимает прилипшая полоса горизонтальной прокрутки, px. */
   bottomInset: number
   label: string
-  /** Выбрана строка; `segment` — попали в участок правок. */
+  /** Выбрана строка; `segment`: попали в участок правок. */
   onPick: (row: number, segment: MapSegment | null) => void
 }) {
   const self = useRef<HTMLDivElement>(null)
@@ -73,7 +73,7 @@ export function DiffMap({
     const measure = () => {
       const view = scroller?.getBoundingClientRect() ?? { top: 0 }
       const viewHeight = scroller ? scroller.clientHeight : window.innerHeight
-      // Шапка diff прилипает со своим отступом (под шапкой приложения) — видимая часть начинается под ней.
+      // Шапка diff прилипает со своим отступом (под шапкой приложения), видимая часть начинается под ней.
       const bar = toolbar()
       const head = bar ? (parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight : 0
       const total = Math.max(1, rows * row)
@@ -124,7 +124,7 @@ export function DiffMap({
     const r = rowAt(e.clientY)
     const slack = box ? Math.ceil((SLACK / box.height) * rows) : 0
     onPick(r, segmentAt(segments, r, slack))
-    // Перетаскивание — по window (не setPointerCapture): курсор уходит с узкой полосы.
+    // Перетаскивание по window (не setPointerCapture): курсор уходит с узкой полосы.
     const move = (ev: PointerEvent) => onPick(rowAt(ev.clientY), null)
     const up = () => {
       window.removeEventListener("pointermove", move)

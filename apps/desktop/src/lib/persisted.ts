@@ -10,7 +10,7 @@ export function persistedStore<T>(key: string, fallback: T, valid: (v: unknown) 
       if (valid(parsed)) initial = parsed
     }
   } catch {
-    // повреждённое значение — берём значение по умолчанию
+    // повреждённое значение: берём значение по умолчанию
   }
   const store = new Store<T>(initial)
   store.subscribe(() => localStorage.setItem(key, JSON.stringify(store.get())))

@@ -1,15 +1,15 @@
 /**
  * Таблицы GFM в исходном тексте: разбор строк, выравнивание колонок и операции
- * (строки, колонки, выравнивание). Чистые функции — правку в редактор вносит table-edit.ts.
+ * (строки, колонки, выравнивание). Чистые функции: правку в редактор вносит table-edit.ts.
  *
- * Ячейки хранятся как есть (с экранированием `\|`, разметкой) — меняются только пробелы
+ * Ячейки хранятся как есть (с экранированием `\|`, разметкой), меняются только пробелы
  * вокруг них и строка-разделитель.
  */
 
 export type Align = "none" | "left" | "center" | "right"
 
 export interface TableModel {
-  /** Строки таблицы: 0 — заголовок, дальше — тело (разделитель не хранится). */
+  /** Строки таблицы: 0: заголовок, дальше тело (разделитель не хранится). */
   rows: string[][]
   aligns: Align[]
 }
@@ -43,7 +43,7 @@ export function splitRow(line: string): Cell[] {
   const bars = pipes(line)
   const lead = line.length - line.trimStart().length
   const end = line.trimEnd().length
-  // Ведущая и завершающая `|` — не границы ячеек.
+  // Ведущая и завершающая `|` не границы ячеек.
   const start = line[lead] === "|" ? lead + 1 : lead
   const stop = end - 1 >= start && bars.includes(end - 1) ? end - 1 : end
   const inner = bars.filter((b) => b >= start && b < stop)
@@ -89,7 +89,7 @@ export function parseTable(lines: string[]): TableModel | null {
   }
 }
 
-/** Ширина строки на экране моноширинным шрифтом: широкие символы (CJK, эмодзи) — 2, комбинируемые — 0. */
+/** Ширина строки на экране моноширинным шрифтом: широкие символы (CJK, эмодзи): 2, комбинируемые: 0. */
 export function displayWidth(s: string): number {
   let w = 0
   for (const ch of s) {
@@ -134,12 +134,12 @@ export function formatTable(model: TableModel): string[] {
   return [rows[0], line(delim), ...rows.slice(1)]
 }
 
-/** Номер строки текста таблицы (0 — заголовок, 1 — разделитель) → номер строки модели. */
+/** Номер строки текста таблицы (0: заголовок, 1: разделитель) → номер строки модели. */
 export const modelRow = (lineIndex: number) => (lineIndex <= 1 ? 0 : lineIndex - 1)
 /** Номер строки модели → номер строки текста. */
 export const textLine = (row: number) => (row === 0 ? 0 : row + 1)
 
-/** Колонка, в которой стоит позиция `offset` строки (за краями — крайняя). */
+/** Колонка, в которой стоит позиция `offset` строки (за краями крайняя). */
 export function cellAt(line: string, offset: number): number {
   const cells = splitRow(line)
   for (let i = 0; i < cells.length; i++) if (offset <= cells[i].to) return i
@@ -217,7 +217,7 @@ export function newTable(cols: number, rows: number, header: (i: number) => stri
 
 /**
  * Текст с табуляциями (копия из таблицы, где нет HTML) → таблица markdown или `null`.
- * Первая строка — заголовок; `|` в ячейках экранируется.
+ * Первая строка: заголовок; `|` в ячейках экранируется.
  */
 export function tsvToTable(text: string): string[] | null {
   const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n")

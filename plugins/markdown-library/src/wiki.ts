@@ -12,15 +12,15 @@ const MD_EXT = /\.(md|markdown)$/i
 const dirOf = (path: string) => path.split("/").slice(0, -1).join("/")
 const lastOf = (path: string) => path.split("/").pop() ?? path
 
-/** `[[…]]` и `![[…]]` в строке; группа 1 — `!`, группа 2 — содержимое скобок. */
+/** `[[…]]` и `![[…]]` в строке; группа 1: `!`, группа 2: содержимое скобок. */
 export const WIKI_RE = /(!?)\[\[([^\]\n]+?)\]\]/g
 
 export interface Wiki {
   /** Путь или имя файла без `#раздела` и `|подписи`. */
   target: string
-  /** `#раздел` / `#^блок` без решётки; пустая строка — нет. */
+  /** `#раздел` / `#^блок` без решётки; пустая строка: нет. */
   heading: string
-  /** Текст после `|`; `null` — подписи нет. */
+  /** Текст после `|`; `null`: подписи нет. */
   alias: string | null
 }
 
@@ -36,7 +36,7 @@ export function parseWiki(inner: string): Wiki {
   }
 }
 
-/** Размер картинки из подписи: `300` — ширина, `300x200` — ширина и высота. Иначе подпись — это alt. */
+/** Размер картинки из подписи: `300`: ширина, `300x200`: ширина и высота. Иначе подпись это alt. */
 export function embedSize(alias: string | null): { width?: number; height?: number } | null {
   const m = alias === null ? null : /^(\d+)(?:x(\d+))?$/.exec(alias)
   if (!m) return null
@@ -45,11 +45,11 @@ export function embedSize(alias: string | null): { width?: number; height?: numb
 
 /**
  * Файл, на который указывает `[[target]]` из документа `docPath` (как в Obsidian).
- * `files` — все файлы корня (пути от корня). Имя без расширения — заметка `.md`.
+ * `files`: все файлы корня (пути от корня). Имя без расширения означает заметку `.md`.
  * - с `/`: путь от корня, затем от папки документа, затем любой файл, путь которого кончается на `target`;
- * - без `/`: файл с таким именем где угодно; из нескольких — ближайший к документу (больше общих
- *   папок в начале пути), при равенстве — ближайший к корню;
- * - `/путь` — только от корня.
+ * - без `/`: файл с таким именем где угодно; из нескольких ближайший к документу (больше общих
+ *   папок в начале пути), при равенстве ближайший к корню;
+ * - `/путь`: только от корня.
  * Регистр букв не важен.
  */
 export function resolveWiki(target: string, docPath: string, files: readonly string[]): string | null {
@@ -98,7 +98,7 @@ export function resolveWiki(target: string, docPath: string, files: readonly str
   return null
 }
 
-/** Подпись ссылки `[[…]]` в тексте: подпись, иначе имя без `.md` (и раздел — как в Obsidian, через «›»). */
+/** Подпись ссылки `[[…]]` в тексте: подпись, иначе имя без `.md` (и раздел, как в Obsidian, через «›»). */
 export function wikiLabel(w: Wiki): string {
   if (w.alias) return w.alias
   const name = w.target.replace(MD_EXT, "")
@@ -111,7 +111,7 @@ export interface ImageRef {
   /** Конец строки, под которой показать картинку. */
   lineEnd: number
   kind: "wiki" | "md"
-  /** Для `wiki` — цель `[[…]]`, для `md` — адрес из `![](…)`. */
+  /** Для `wiki`: цель `[[…]]`, для `md`: адрес из `![](…)`. */
   src: string
   alt: string
   width?: number
@@ -122,7 +122,7 @@ const CODE = new Set(["FencedCode", "CodeBlock", "InlineCode", "CodeText", "HTML
 
 /**
  * Картинки документа по порядку: `![alt](путь)` и (если `wiki`) `![[картинка.ext]]`.
- * Код в блоках и `обратных кавычках` пропускается. Вставки не-картинок (`![[заметка]]`) — не картинки.
+ * Код в блоках и `обратных кавычках` пропускается. Вставки не-картинок (`![[заметка]]`) не картинки.
  */
 export function imageRefs(text: string, wiki: boolean): ImageRef[] {
   const out: ImageRef[] = []
@@ -163,7 +163,7 @@ export function imageRefs(text: string, wiki: boolean): ImageRef[] {
 
 // ---------- просмотр (remark) ----------
 
-/** Узел mdast — ровно то, что нужно плагину (без зависимости от @types/mdast). */
+/** Узел mdast: ровно то, что нужно плагину (без зависимости от @types/mdast). */
 interface MdNode {
   type: string
   value?: string
@@ -174,9 +174,9 @@ interface MdNode {
 }
 
 /**
- * Плагин remark: `[[…]]` в тексте → ссылка, `![[картинка]]` → картинка. Найденный файл —
- * в свойстве `data-ml-path` (путь от корня; пустой — не найден), адрес URL не используется.
- * Внутри ссылок и кода не трогается (в коде текст — не узлы `text`).
+ * Плагин remark: `[[…]]` в тексте → ссылка, `![[картинка]]` → картинка. Найденный файл
+ * в свойстве `data-ml-path` (путь от корня; пустой: не найден), адрес URL не используется.
+ * Внутри ссылок и кода не трогается (в коде текст не в узлах `text`).
  */
 export function remarkWiki(options: { resolve: (target: string) => string | null }) {
   const convert = (value: string): MdNode[] | null => {

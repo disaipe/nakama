@@ -11,7 +11,7 @@ const segment = (x1: number, y1: number, x2: number, y2: number) =>
 
 /**
  * Граф одной строки истории: линии через строку, к узлу и от узла, сам узел.
- * `lanes` — общая ширина колонки графа; `head` — HEAD открытого рабочего каталога (кольцо).
+ * `lanes`: общая ширина колонки графа; `head`: HEAD открытого рабочего каталога (кольцо).
  */
 export function GraphCell({ row, lanes, height, head }: { row: GraphRow; lanes: number; height: number; head: boolean }) {
   const cx = laneX(row.col)

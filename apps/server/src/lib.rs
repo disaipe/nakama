@@ -103,7 +103,7 @@ pub async fn run(
             tick.tick().await;
             match gc_state.gc(now_ms()).await {
                 Ok(0) => {}
-                Ok(n) => log::info!("очистка: удалено содержимого — {n}"),
+                Ok(n) => log::info!("очистка: удалено содержимого: {n}"),
                 Err(e) => log::error!("очистка: {e}"),
             }
         }

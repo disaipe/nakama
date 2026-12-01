@@ -1,6 +1,6 @@
 /**
  * Вид абзаца для строк выделения (меню «Абзац» в контекстном меню редактора):
- * заголовок, список, задача, цитата, блок кода. Правка — только метки в начале строк,
+ * заголовок, список, задача, цитата, блок кода. Правка: только метки в начале строк,
  * остальной текст строк не трогается (байт в байт).
  */
 import { syntaxTree } from "@codemirror/language"
@@ -34,7 +34,7 @@ function selectedLines(state: EditorState): Line[] {
   return [...seen.keys()].sort((a, b) => a - b).map((n) => seen.get(n)!)
 }
 
-/** Строки, которым меняется метка: непустые и не в коде; нет таких — строка курсора. */
+/** Строки, которым меняется метка: непустые и не в коде; нет таких: строка курсора. */
 function markLines(state: EditorState): Line[] {
   const lines = selectedLines(state)
   const body = lines.filter((l) => l.text.slice(CONTAINER.exec(l.text)![0].length).trim() !== "" && !inCodeBlock(state, l.from))
@@ -43,7 +43,7 @@ function markLines(state: EditorState): Line[] {
   return inCodeBlock(state, head.from) ? [] : [head]
 }
 
-/** Вид строки по её метке (контейнер — отступ и `> ` — не учитывается). */
+/** Вид строки по её метке (контейнер, то есть отступ и `> `, не учитывается). */
 export function lineKind(text: string): Exclude<BlockKind, "quote"> | null {
   const rest = text.slice(CONTAINER.exec(text)![0].length)
   const m = BLOCK_MARK.exec(rest)?.[0]
@@ -88,7 +88,7 @@ function after(state: EditorState, changes: ChangeSpec[]): TransactionSpec {
 }
 
 /**
- * Включить вид `kind` у строк выделения; если он уже у всех — снять.
+ * Включить вид `kind` у строк выделения; если он уже у всех, снять.
  * Заголовок и списки заменяют прежнюю метку строки, цитата добавляет или снимает `> `.
  */
 export function toggleBlock(state: EditorState, kind: BlockKind): TransactionSpec {

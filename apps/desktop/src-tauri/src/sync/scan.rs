@@ -120,7 +120,7 @@ fn walk(dir: &Path, rel: &str, rules: &Rules, out: &mut BTreeMap<String, Stat>) 
                 out.insert(path, s);
                 if out.len() > MAX_FILES {
                     return Err(io::Error::other(format!(
-                        "больше {MAX_FILES} файлов — это не похоже на библиотеку документов"
+                        "больше {MAX_FILES} файлов: это не похоже на библиотеку документов"
                     )));
                 }
             }
@@ -165,7 +165,7 @@ mod tests {
         assert!(!rules.allows("target/x", false));
         assert!(
             rules.allows("target", false),
-            "файл с таким именем — не папка"
+            "файл с таким именем: не папка"
         );
     }
 }

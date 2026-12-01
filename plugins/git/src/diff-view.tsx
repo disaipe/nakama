@@ -45,7 +45,7 @@ type Row =
 const isChange = (r: Row) =>
   r.type === "line" ? r.line.kind !== "ctx" : r.type === "pair" ? r.left !== r.right : false
 
-/** Метки строки для карты diff: одна колонка — вид строки, две — удаление слева и добавление справа. */
+/** Метки строки для карты diff: одна колонка: вид строки, две: удаление слева и добавление справа. */
 function mapMarks(r: Row): MapMark[] {
   if (r.type === "hunk") return [{ lane: "full", kind: "hunk" }]
   if (r.type === "line") return r.line.kind === "ctx" ? [] : [{ lane: "full", kind: r.line.kind }]
@@ -92,7 +92,7 @@ function buildRows(file: FileDiff, split: boolean): Row[] {
   return rows
 }
 
-/** Подсветка обеих сторон: строка diff → токены (контекст — из новой версии). */
+/** Подсветка обеих сторон: строка diff → токены (контекст из новой версии). */
 function highlightFile(file: FileDiff): { old: Map<DiffLine, Token[]>; new: Map<DiffLine, Token[]> } {
   const sides = { old: new Map<DiffLine, Token[]>(), new: new Map<DiffLine, Token[]>() }
   if (file.combined) return sides
@@ -127,14 +127,14 @@ interface Hit {
 /** Подсветка совпадений внутри одной строки текста. */
 type Marks = { start: number; end: number; current: boolean }[]
 
-/** Колонка экрана для позиции в строке: табуляция — до следующей кратной `tab`. */
+/** Колонка экрана для позиции в строке: табуляция до следующей кратной `tab`. */
 function visualColumn(text: string, pos: number, tab = 4) {
   let col = 0
   for (let i = 0; i < pos && i < text.length; i++) col = text[i] === "\t" ? col + tab - (col % tab) : col + 1
   return col
 }
 
-/** Совпадения во всех строках diff (контекстная строка в двух колонках считается один раз — справа). */
+/** Совпадения во всех строках diff (контекстная строка в двух колонках считается один раз, справа). */
 function findHits(rows: Row[], re: RegExp): Hit[] {
   const hits: Hit[] = []
   rows.forEach((r, row) => {
@@ -168,7 +168,7 @@ function editTargetOf(target: DiffTarget | null, file: FileDiff | null): EditTar
 export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStore, seq: Sequence, edits: EditStore) {
   const FileEditor = createFileEditor(ctx)
   /**
-   * Частичное индексирование доступно для изменений рабочего каталога и подготовленных — не для
+   * Частичное индексирование доступно для изменений рабочего каталога и подготовленных, но не для
    * коммита, конфликта, бинарного файла и не при «без учёта пробелов» (патч разошёлся бы с файлом).
    */
   function partialActions(): PartialAction[] {
@@ -228,7 +228,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     const segs = markRange(tokens ?? [{ text: line.text }], range)
     return (
       <>
-        {/* Совпадения поиска — подложкой под текстом: моноширинный шрифт, позиция в ch. */}
+        {/* Совпадения поиска подложкой под текстом: моноширинный шрифт, позиция в ch. */}
         {marks?.map((m, i) => {
           const a = visualColumn(line.text, m.start)
           const b = visualColumn(line.text, m.end)
@@ -272,7 +272,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
         <span className="min-w-0 truncate">
           @@ −{hunk.oldStart},{hunk.oldLines} +{hunk.newStart},{hunk.newLines} @@ {hunk.section}
         </span>
-        {/* Кнопки — у правого края видимой области, а не всей ширины строки. */}
+        {/* Кнопки у правого края видимой области, а не всей ширины строки. */}
         <span className="sticky right-1 ml-auto flex shrink-0 items-center gap-0.5 rounded bg-muted">
           <PartialButtons lines={changes} scope="hunk" size="xs" />
         </span>
@@ -280,7 +280,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     )
   }
 
-  /** Номер строки: у изменений — кнопка «выбрать строку» (Shift — диапазон). */
+  /** Номер строки: у изменений кнопка «выбрать строку» (Shift: диапазон). */
   function Gutter({ line, value }: { line?: DiffLine; value: number | undefined | "" }) {
     const t = useT(ctx)
     if (!line || line.kind === "ctx" || partialActions().length === 0) return <span className={num}>{value ?? ""}</span>
@@ -498,11 +498,11 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       if (file && !file.combined) for (const h of file.hunks) for (const [a, b] of pairedLines(h)) m.set(a, b)
       return m
     }, [file])
-    // Начала блоков изменений — для перехода «следующее/предыдущее».
+    // Начала блоков изменений для перехода «следующее/предыдущее».
     const starts = useMemo(() => rows.flatMap((r, i) => (isChange(r) && (i === 0 || !isChange(rows[i - 1])) ? [i] : [])), [rows])
     const segments = useMemo(() => mapSegments(rows.map(mapMarks)), [rows])
     const longest = useMemo(() => (file ? Math.max(0, ...file.hunks.flatMap((h) => h.lines.map((l) => l.text.length))) : 0), [file])
-    // Точная ширина самой длинной строки в пикселях (табы, эмодзи, широкие символы); до замера — по числу символов.
+    // Точная ширина самой длинной строки в пикселях (табы, эмодзи, широкие символы); до замера по числу символов.
     const [textWidth, setTextWidth] = useState<number | null>(null)
     const [change, setChange] = useState(-1)
     const list = useRef<HTMLDivElement>(null)
@@ -539,7 +539,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       return () => ro.disconnect()
     }, [hasRows])
 
-    // Поиск (Ctrl+F): совпадения по данным diff — в DOM только видимые строки.
+    // Поиск (Ctrl+F): совпадения по данным diff, в DOM только видимые строки.
     const find = useFind()
     const hits = useMemo(() => (find.open && find.pattern instanceof RegExp ? findHits(rows, find.pattern) : []), [rows, find.open, find.pattern])
     const hit = hits.length ? Math.min(find.index, hits.length - 1) : -1
@@ -550,7 +550,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       return out.length ? out : undefined
     }
 
-    // Новый файл — к началу; фокус в просмотр, чтобы работали клавиши.
+    // Новый файл: к началу; фокус в просмотр, чтобы работали клавиши.
     const key = target ? `${target.path}\0${target.kind}\0${target.file}\0${target.oid ?? ""}` : ""
     useEffect(() => {
       setChange(-1)
@@ -573,12 +573,12 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       const view = parent?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight }
       return top >= view.top + HEADER_SPACE && top + ROW <= view.bottom
     }
-    /** Показать совпадение: строку — по вертикали, само совпадение — по горизонтали. */
+    /** Показать совпадение: строку по вертикали, само совпадение по горизонтали. */
     const revealHit = (k: number) => {
       const h = hits[k]
       if (!h) return
       if (!rowVisible(h.row)) scrollToRow(h.row)
-      // Строка появится в виртуальном списке через кадр-другой после прокрутки — ждём её, затем вбок.
+      // Строка появится в виртуальном списке через кадр-другой после прокрутки: ждём её, затем вбок.
       let tries = 10
       const sideways = () => {
         const mark = list.current?.querySelector("[data-find-current]")
@@ -595,7 +595,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     }
     const stepRef = useRef(step)
     stepRef.current = step
-    // Новый запрос — первое совпадение не выше видимой области, и сразу к нему.
+    // Новый запрос: первое совпадение не выше видимой области, и сразу к нему.
     const firstRef = useRef({ hits, start })
     firstRef.current = { hits, start }
     useEffect(() => {
@@ -607,7 +607,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
       // eslint-disable-next-line react-hooks/exhaustive-deps -- только при новом запросе
     }, [find.pattern, find.open])
 
-    // Ctrl+F — поиск (с выделенным текстом), F3 / Shift+F3 — следующее / предыдущее совпадение.
+    // Ctrl+F: поиск (с выделенным текстом), F3 / Shift+F3: следующее / предыдущее совпадение.
     const showRef = useRef(find.show)
     showRef.current = find.show
     const openRef = useRef(find.open)
@@ -615,7 +615,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
         if (document.querySelector("[role=dialog], [role=alertdialog]")) return
-        // Правка: поиск — свой у редактора (в нём Ctrl+F работает сам; фокус вне его — открыть).
+        // Правка: поиск свой у редактора (в нём Ctrl+F работает сам; фокус вне его: открыть).
         if (editingRef.current) {
           const inEditor = e.target instanceof Element && e.target.closest(".cm-editor")
           if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyF" && !inEditor) {
@@ -651,7 +651,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     const goRef = useRef(go)
     goRef.current = go
 
-    /** Карта diff: участок — переход к его блоку изменений (как F7), мимо — строка посередине видимой части. */
+    /** Карта diff: участок: переход к его блоку изменений (как F7), мимо: строка посередине видимой части. */
     const pickFromMap = (row: number, segment: MapSegment | null) => {
       if (segment) {
         let k = starts.length - 1
@@ -672,7 +672,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     }
     const toolbarOf = useCallback(() => root.current?.querySelector<HTMLElement>("[data-git-diff-toolbar]") ?? null, [])
 
-    // F7 / Shift+F7 и Alt+↓ / Alt+↑ — следующее и предыдущее изменение, где бы ни был фокус на странице.
+    // F7 / Shift+F7 и Alt+↓ / Alt+↑: следующее и предыдущее изменение, где бы ни был фокус на странице.
     useEffect(() => {
       const onKey = (e: globalThis.KeyboardEvent) => {
         if (isTyping(e.target) || e.ctrlKey || e.metaKey) return
@@ -702,7 +702,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
         {text}
       </p>
     )
-    // Ширина под самую длинную строку: номера строк и знак — 7rem в одной колонке, по 4rem в каждой из двух.
+    // Ширина под самую длинную строку: номера строк и знак: 7rem в одной колонке, по 4rem в каждой из двух.
     const text = textWidth === null ? `${longest}ch` : `${Math.ceil(textWidth)}px`
     const width = split ? `calc(2 * ${text} + 10rem)` : `calc(${text} + 9rem)`
     return (
@@ -801,14 +801,14 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
             onPick={pickFromMap}
           />
           </div>
-          {/* Горизонтальная прокрутка у нижнего края окна: своя полоса блока — в самом его низу, за длинным diff не видна. */}
+          {/* Горизонтальная прокрутка у нижнего края окна: своя полоса блока в самом его низу, за длинным diff не видна. */}
           <div
             ref={hbar}
             className={cn("sticky bottom-0 z-10 -mt-2 mr-4 shrink-0 overflow-x-auto overflow-y-hidden bg-background", !overflowX && "hidden")}
             onScroll={syncFromBar}
             data-git-diff-hbar
           >
-            {/* Высота — под полосу: в GTK она накладывается поверх содержимого и места не занимает. */}
+            {/* Высота под полосу: в GTK она накладывается поверх содержимого и места не занимает. */}
             <div className="h-3" style={{ width: hboxWidth }} />
           </div>
           </>

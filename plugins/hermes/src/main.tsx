@@ -58,7 +58,7 @@ export default definePlugin({
     })
     ctx.sidebar.addSection({ id: "work", title: t("info.work"), component: info.Work, side: "right", pages: [CHAT_PAGE], collapsible: true, order: 20, visible: () => shown().work })
     ctx.sidebar.addSection({ id: "files", title: t("info.files"), component: info.Files, side: "right", pages: [CHAT_PAGE], collapsible: true, order: 30, visible: () => shown().files })
-    // Появились или пропали записи без смены вкладки — ядро перечитывает `visible()` по просьбе.
+    // Появились или пропали записи без смены вкладки: ядро перечитывает `visible()` по просьбе.
     let lastShown = ""
     let frame = 0
     const syncPanel = () => {
@@ -170,7 +170,7 @@ export default definePlugin({
     // Подключения к Hermes хранит ядро; панель в «Настройках» их показывает и меняет.
     ctx.onDispose(ctx.settings.registerPanel(createConnectionsPanel(ctx, store), { group: t("settings.group.connection") }))
 
-    // Программа хранится в ядре (одобрение — по пути): поле настроек только передаёт её туда.
+    // Программа хранится в ядре (одобрение по пути): поле настроек только передаёт её туда.
     let program = ctx.settings.get("program", "")
     let reasoning = ctx.settings.get("showReasoning", false)
     ctx.onDispose(

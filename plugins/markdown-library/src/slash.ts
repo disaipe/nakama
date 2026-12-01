@@ -1,7 +1,7 @@
 /**
  * Меню вставки «/» (как в Notion и Obsidian): заголовки, списки, цитата, выноски, код,
  * таблица, разделитель, ссылка, картинка, дата. Срабатывает на `/` в начале строки или
- * после пробела; в коде, frontmatter и адресах ссылок — нет.
+ * после пробела; в коде, frontmatter и адресах ссылок нет.
  */
 import { startCompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete"
 import { syntaxTree } from "@codemirror/language"
@@ -24,7 +24,7 @@ export interface SlashItem {
   glyph: string
   /** Подсказка справа: какой разметкой это записывается. */
   hint: string
-  /** Слова для поиска (en и ru — независимо от языка интерфейса). */
+  /** Слова для поиска (en и ru независимо от языка интерфейса). */
   keywords: string[]
   run: (view: EditorView, range: { from: number; to: number }, env: SlashEnv, size?: { cols: number; rows: number }) => void
 }
@@ -70,7 +70,7 @@ export function withBlockMark(line: string, slashFrom: number, slashTo: number, 
   return { text, cursor: container.length + mark.length + inBody }
 }
 
-/** Пункты, подходящие к запросу (порядок — как в списке). */
+/** Пункты, подходящие к запросу (порядок как в списке). */
 export function filterItems(items: SlashItem[], query: string, label: (item: SlashItem) => string): SlashItem[] {
   const q = query.toLowerCase()
   if (!q) return items
@@ -103,9 +103,9 @@ function setMark(mark: string, quote = false) {
 }
 
 /**
- * Вставить блок строк `lines` (без префикса контейнера): пустая строка — на её место,
- * иначе — под ней. `cursor` — [строка, столбец] или выделение внутри блока.
- * `blankBefore` — пустая строка перед блоком, если выше текст (разделитель под абзацем
+ * Вставить блок строк `lines` (без префикса контейнера): пустая строка заменяется блоком,
+ * иначе блок под ней. `cursor`: [строка, столбец] или выделение внутри блока.
+ * `blankBefore`: пустая строка перед блоком, если выше текст (разделитель под абзацем
  * стал бы заголовком).
  */
 export function insertBlock(
@@ -196,7 +196,7 @@ export const SLASH_ITEMS: SlashItem[] = [
     keywords: ["code", "codeblock", "fence", "snippet", "код", "блок"],
     run: (view, range) => {
       insertBlock(view, range, ["```", "", "```"], { line: 0, from: 3 })
-      // Сразу — выбор языка (после того как закроется это меню).
+      // Сразу выбор языка (после того как закроется это меню).
       setTimeout(() => startCompletion(view))
     },
   },
@@ -210,8 +210,8 @@ export const SLASH_ITEMS: SlashItem[] = [
       const rows = size?.rows ?? 2
       const lines = formatTable(newTable(cols, rows, (i) => env.t("table.column", { n: i + 1 })))
       const first = splitRow(lines[0])[0]
-      // Курсор — в первую ячейку: в живом просмотре таблица сразу таблицей (фокус в ячейку),
-      // иначе — разметка с выделенной подписью первой колонки.
+      // Курсор в первую ячейку: в живом просмотре таблица сразу таблицей (фокус в ячейку),
+      // иначе разметка с выделенной подписью первой колонки.
       insertBlock(view, range, lines, { line: 0, from: first.textFrom }, true)
       const head = view.state.selection.main.head
       const table = view.state.doc.lineAt(head).from
@@ -222,7 +222,7 @@ export const SLASH_ITEMS: SlashItem[] = [
   },
   {
     id: "divider",
-    glyph: "—",
+    glyph: "─",
     hint: "---",
     keywords: ["divider", "hr", "line", "separator", "rule", "разделитель", "линия", "черта"],
     run: (view, range) => insertBlock(view, range, ["---", ""], { line: 1, from: 0 }, true),
@@ -302,7 +302,7 @@ export function codeLanguageSource(env: SlashEnv) {
     if (fence && fence.from !== line.from + m[1].length) return null
     const into = (view: EditorView, insert: string, from: number, to: number) => {
       view.dispatch({ changes: { from, to, insert }, userEvent: "input.complete" })
-      // Курсор — на первую строку кода.
+      // Курсор на первую строку кода.
       const next = view.state.doc.lineAt(from + insert.length).number + 1
       if (next <= view.state.doc.lines) view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(next).to) })
     }

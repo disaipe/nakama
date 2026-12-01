@@ -17,9 +17,9 @@ export interface Route {
 }
 
 /**
- * Окно выбора модели: поиск по всем провайдерам, модели группами, прокрутка; внизу — уровень
- * рассуждений (применяется сразу, окно не закрывает). ↑↓ — по моделям, Enter — выбрать, Esc — закрыть.
- * `defaultLabel` — пункт «как в профиле» у формы новой сессии.
+ * Окно выбора модели: поиск по всем провайдерам, модели группами, прокрутка; внизу уровень
+ * рассуждений (применяется сразу, окно не закрывает). ↑↓: по моделям, Enter: выбрать, Esc: закрыть.
+ * `defaultLabel`: пункт «как в профиле» у формы новой сессии.
  */
 export function ModelPicker({
   ctx,
@@ -58,7 +58,7 @@ export function ModelPicker({
       (r) => {
         if (!live) return
         setProviders(r.providers)
-        // Выделение — на текущей модели (порядок как в списке без поиска).
+        // Выделение на текущей модели (порядок как в списке без поиска).
         const flat = filterModels(r.providers, "", route.provider).flatMap((g) => g.models.map((m) => ({ m, p: g.slug })))
         const i = flat.findIndex((x) => x.m === route.model && (!route.provider || route.provider === x.p))
         if (i >= 0) setIndex(i)
@@ -68,7 +68,7 @@ export function ModelPicker({
     return () => {
       live = false
     }
-    // Список — один раз при открытии; выбор модели в нём уже не перезагружает.
+    // Список один раз при открытии; выбор модели в нём уже не перезагружает.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent, sessionId])
 
@@ -84,7 +84,7 @@ export function ModelPicker({
     return () => window.removeEventListener("resize", place)
   }, [anchor])
 
-  // Щелчок мимо окна и кнопки — закрыть.
+  // Щелчок мимо окна и кнопки: закрыть.
   useEffect(() => {
     const down = (e: MouseEvent) => {
       const target = e.target as Node

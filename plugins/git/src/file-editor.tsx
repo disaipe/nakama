@@ -59,8 +59,8 @@ export function createFileEditor(ctx: PluginContext) {
   }
 
   /**
-   * Редактор — до низа окна от своего места, со своей прокруткой. Пересоздаётся при смене вида
-   * (история правок — у вида); текст между видами хранит сессия.
+   * Редактор тянется до низа окна от своего места, со своей прокруткой. Пересоздаётся при смене вида
+   * (история правок у вида); текст между видами хранит сессия.
    */
   function FileEditor({
     session,
@@ -101,7 +101,7 @@ export function createFileEditor(ctx: PluginContext) {
       handle.current = { goChunk: (d) => ed.goChunk(d), openSearch: () => ed.openSearch() }
       return () => {
         session.detach(getText)
-        // Сменили вид — что напечатано, сохранить сразу.
+        // Сменили вид: что напечатано, сохранить сразу.
         void session.flush()
         ed.destroy()
         editor.current = null
@@ -109,7 +109,7 @@ export function createFileEditor(ctx: PluginContext) {
       }
     }, [session, ready, layout, collapse, revert, handle])
 
-    // Версия с диска или новая версия для сравнения — в уже открытый редактор.
+    // Версия с диска или новая версия для сравнения отправляем в уже открытый редактор.
     const { textRevision, baseRevision } = session
     useEffect(() => {
       if (textRevision > 0 && editor.current && editor.current.text() !== session.diskText) editor.current.setText(session.diskText)
@@ -129,7 +129,7 @@ export function createFileEditor(ctx: PluginContext) {
           data-testid="git-editor"
           data-layout={layout}
           data-status={session.status}
-          // Esc в редакторе — его (закрыть поиск, снять выделение), а не закрыть diff.
+          // Esc в редакторе принадлежит ему (закрыть поиск, снять выделение), а не закрыть diff.
           onKeyDown={(e: KeyboardEvent) => {
             if (e.key === "Escape") e.stopPropagation()
           }}

@@ -1,17 +1,17 @@
 /**
  * Состояние сессии для точки в списке (как в Hermes desktop): ждёт ответа, работает, новый ответ.
- * Чистые функции — без `ctx`, проверяются модульными тестами.
+ * Чистые функции без `ctx`, проверяются модульными тестами.
  *
  * «Новый ответ» считается здесь, а не в Hermes: gateway окна (`session.list`) отметку прочтения не
- * отдаёт. Отметка — `lastActive` сессии, который пользователь видел; сессия новее отметки и не
- * перед глазами — непрочитанная. Сессия без отметки (первый запуск, старая) считается прочитанной.
+ * отдаёт. Отметка: `lastActive` сессии, который пользователь видел; сессия новее отметки и не
+ * перед глазами считается непрочитанной. Сессия без отметки (первый запуск, старая) считается прочитанной.
  */
 
 export type SessionStatus = "waiting" | "working" | "background" | "unread" | "idle"
 
 /**
  * Главное состояние: вопрос к пользователю громче работы, ход громче субагентов и фоновых
- * процессов, оставшихся после хода (`subagent.roster`), а всё это — громче нового ответа.
+ * процессов, оставшихся после хода (`subagent.roster`), а всё это громче нового ответа.
  */
 export function sessionStatus(s: { waiting: boolean; running: boolean; background?: boolean; unread: boolean }): SessionStatus {
   return s.waiting ? "waiting" : s.running ? "working" : s.background ? "background" : s.unread ? "unread" : "idle"
@@ -36,7 +36,7 @@ export function parseRoster(raw: unknown): Map<string, LiveWork> {
   return out
 }
 
-/** Те же счётчики — чтобы не перерисовывать список на каждом опросе. */
+/** Те же счётчики: чтобы не перерисовывать список на каждом опросе. */
 export function sameRoster(a: Map<string, LiveWork>, b: Map<string, LiveWork>) {
   if (a.size !== b.size) return false
   for (const [id, w] of a) {
@@ -54,8 +54,8 @@ export const isUnread = (marks: ReadMarks, id: string, lastActive: number) => ma
 export const MARKS_LIMIT = 500
 
 /**
- * Отметки после обновления списка: новые сессии — прочитаны, видимую сейчас (`seen`) — прочитать.
- * `null` — ничего не изменилось (не писать настройки).
+ * Отметки после обновления списка: новые сессии прочитаны, видимую сейчас (`seen`) прочитать.
+ * `null`: ничего не изменилось (не писать настройки).
  */
 export function nextMarks(marks: ReadMarks, rows: { id: string; lastActive: number }[], seen: (id: string) => boolean): ReadMarks | null {
   let next: ReadMarks | null = null
@@ -66,7 +66,7 @@ export function nextMarks(marks: ReadMarks, rows: { id: string; lastActive: numb
   const all = next ?? marks
   const ids = Object.keys(all)
   if (ids.length <= MARKS_LIMIT) return next
-  // Сверх предела — оставить сессии из списка и самые свежие из остальных.
+  // Сверх предела: оставить сессии из списка и самые свежие из остальных.
   const listed = new Set(rows.map((r) => r.id))
   const keep = ids.sort((a, b) => Number(listed.has(b)) - Number(listed.has(a)) || all[b] - all[a]).slice(0, MARKS_LIMIT)
   return Object.fromEntries(keep.map((id) => [id, all[id]]))

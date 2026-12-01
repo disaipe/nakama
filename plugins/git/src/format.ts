@@ -1,5 +1,5 @@
 /**
- * Подписи состояния репозитория — чистая логика без React и ctx (тесты в Node).
+ * Подписи состояния репозитория: чистая логика без React и ctx (тесты в Node).
  * Типы повторяют ответ `ctx.git.info` структурно, чтобы не тянуть в тесты пакет API.
  */
 
@@ -22,7 +22,7 @@ export type HeadLabel =
   | { kind: "branch"; text: string }
   /** Detached HEAD: короткий хеш. */
   | { kind: "detached"; text: string }
-  /** Нет ни ветки, ни коммита — так не бывает, но и не падаем. */
+  /** Нет ни ветки, ни коммита: так не бывает, но и не падаем. */
   | { kind: "unknown"; text: "" }
 
 export function headLabel(head: HeadLike): HeadLabel {
@@ -45,7 +45,7 @@ export function tracking(upstream: UpstreamLike | null): Tracking {
   return { kind: "diverged", upstream: upstream.name, ahead: upstream.ahead, behind: upstream.behind }
 }
 
-/** Ключ перевода для кода ошибки `GitError`; `null` — показать сообщение git как есть. */
+/** Ключ перевода для кода ошибки `GitError`; `null`: показать сообщение git как есть. */
 export function errorKey(code: string | undefined): string | null {
   switch (code) {
     case "not_installed":

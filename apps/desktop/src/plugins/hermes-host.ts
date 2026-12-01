@@ -1,6 +1,6 @@
 /**
  * `ctx.hermes`: чат с Hermes (этот компьютер, SSH, адрес) через соединение ядра (`src-tauri/src/hermes/`).
- * Одобрение программы и подключений, пароль входа и пароли sudo/секреты спрашивает ядро — плагин их не видит.
+ * Одобрение программы и подключений, пароль входа и пароли sudo/секреты спрашивает ядро: плагин их не видит.
  */
 import { Channel, invoke } from "@tauri-apps/api/core"
 import {
@@ -53,7 +53,7 @@ export interface HermesSecretRequest {
   connection: string | null
   profile: string | null
   id: string | number
-  /** `signIn` — пароль подключения «адрес» (`prompt` — адрес, `envVar` — пользователь). */
+  /** `signIn`: пароль подключения «адрес» (`prompt`: адрес, `envVar`: пользователь). */
   kind: "sudo" | "secret" | "signIn"
   /** Команда (sudo) или вопрос навыка (secret). */
   prompt: string
@@ -62,7 +62,7 @@ export interface HermesSecretRequest {
 }
 export const hermesSecretDialog = new Store<HermesSecretRequest | null>(null)
 
-/** Ответы диалога входа (`kind: "signIn"`) — по id запроса. */
+/** Ответы диалога входа (`kind: "signIn"`): по id запроса. */
 const signInAnswers = new Map<string | number, (value: string | null) => void>()
 
 function respondSecret(req: HermesSecretRequest, value: string | null) {
@@ -71,12 +71,12 @@ function respondSecret(req: HermesSecretRequest, value: string | null) {
     signInAnswers.delete(req.id)
     return
   }
-  // Отмена — ошибка: агент сразу получает «нет ответа», а не ждёт до своего срока.
+  // Отмена считается ошибкой: агент сразу получает «нет ответа», а не ждёт до своего срока.
   const body = value == null ? { error: { code: -32000, message: "cancelled by the user" } } : { result: { value } }
   void invoke("hermes_respond", { plugin: req.pluginId, connection: req.connection, profile: req.profile, id: req.id, body }).catch(() => {})
 }
 
-/** Ответ диалога (`null` — отмена). */
+/** Ответ диалога (`null`: отмена). */
 export function answerHermesSecret(value: string | null) {
   const req = hermesSecretDialog.get()
   if (!req) return
@@ -90,7 +90,7 @@ function showSecret(req: HermesSecretRequest) {
   hermesSecretDialog.set(req)
 }
 
-/** Выключили плагин — его вопрос больше некому показывать. */
+/** Выключили плагин: его вопрос больше некому показывать. */
 export function closeHermesDialogs(pluginId: string) {
   const req = hermesSecretDialog.get()
   if (req?.pluginId === pluginId) answerHermesSecret(null)
@@ -198,7 +198,7 @@ export function createHermes({ id, name, track, guard, confirm }: Deps): PluginH
     return ok
   }
 
-  /** Пароль подключения «адрес» — в диалоге ядра; ошибка входа — снова диалог с причиной. `false` — отмена. */
+  /** Пароль подключения «адрес»: в диалоге ядра; ошибка входа: снова диалог с причиной. `false`: отмена. */
   const signIn = async (connection: string): Promise<boolean> => {
     const c = await connectionInfo(connection)
     if (c.kind !== "url") throw new HermesError("invalid", "this connection has no sign-in")
@@ -243,13 +243,13 @@ export function createHermes({ id, name, track, guard, confirm }: Deps): PluginH
       const profile = options?.profile ?? null
       if (!connected) {
         connected = true
-        // Выключили плагин — его соединения закрываются (сессии живут в Hermes).
+        // Выключили плагин: его соединения закрываются (сессии живут в Hermes).
         track(() => {
           void invoke("hermes_disconnect", { plugin: id, connection: null, profile: null, all: true }).catch(() => {})
           closeHermesDialogs(id)
         })
       }
-      // Одобрение, затем вход: каждый шаг — один раз, отказ — ошибка.
+      // Одобрение, затем вход: каждый шаг один раз, отказ означает ошибку.
       for (let step = 0; ; step++) {
         try {
           return await connectOnce(connection, profile)

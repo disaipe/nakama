@@ -2,18 +2,18 @@
 //!
 //! **Подключения** (`backend.rs`): этот компьютер, SSH-хост, адрес dashboard. Список хранит
 //! ядро (`hermes.json`), не плагин: новое удалённое подключение пользователь одобряет в диалоге
-//! ядра (отпечаток — куда и что запускается), пароль — в системном хранилище секретов.
+//! ядра (отпечаток: куда и что запускается), пароль в системном хранилище секретов.
 //!
 //! **Программа.** Ядро запускает только `hermes gateway attach --json --recover` (argv
-//! собирает Rust; профиль — `-p <имя>`), и только ту программу, которую одобрил пользователь:
-//! одобрение — отпечаток пути к ней (`<app_data_dir>/hermes.json`), диалог рисует ядро
-//! (`host.ts`). Путь по умолчанию — `hermes` из `PATH`, затем `~/.local/bin/hermes`.
+//! собирает Rust; профиль: `-p <имя>`), и только ту программу, которую одобрил пользователь:
+//! одобрение: отпечаток пути к ней (`<app_data_dir>/hermes.json`), диалог рисует ядро
+//! (`host.ts`). Путь по умолчанию: `hermes` из `PATH`, затем `~/.local/bin/hermes`.
 //!
 //! **Соединение** (`conn.rs`) держит ядро, а не окно: gateway принимает локальный тикет
 //! только без заголовка Origin, который WebView ставит всегда, а у плагинов нет сети.
-//! Тикет в окно и журнал не попадает. Соединение — на пару (плагин, профиль) и переживает
-//! перезагрузку окна; выключение плагина его закрывает. Методы и параметры — только из
-//! списка (`policy.rs`). Текст сообщений в журнал не пишется — только методы и коды.
+//! Тикет в окно и журнал не попадает. Соединение одно на пару (плагин, профиль) и переживает
+//! перезагрузку окна; выключение плагина его закрывает. Методы и параметры только из
+//! списка (`policy.rs`). Текст сообщений в журнал не пишется: только методы и коды.
 
 pub mod attach;
 pub mod backend;
@@ -41,8 +41,8 @@ use conn::{Attach, Conn, Endpoint, Meta, Status, Timing};
 
 /// Сколько ждать `hermes gateway attach` (он сам ждёт запуска gateway до 60 с).
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(75);
-/// Срок запроса плагина по умолчанию и наибольший (`/compress` большой сессии — вызов модели
-/// на минуты; дольше — плагин повторяет запрос с тем же `request_id`, gateway вернёт итог).
+/// Срок запроса плагина по умолчанию и наибольший (`/compress` большой сессии: вызов модели
+/// на минуты; дольше: плагин повторяет запрос с тем же `request_id`, gateway вернёт итог).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT_MAX: Duration = Duration::from_secs(600);
 
@@ -59,7 +59,7 @@ pub enum ErrorCode {
     Denied,
     /// Неверные параметры.
     Invalid,
-    /// Ошибка gateway (`gateway` — его ответ: `code`, `message`, `data.reason`).
+    /// Ошибка gateway (`gateway`: его ответ: `code`, `message`, `data.reason`).
     Gateway,
     /// Подключению «адрес» нужен вход (нет пароля, он не подошёл или сессия истекла).
     SignIn,
@@ -100,13 +100,13 @@ pub type Result<T> = std::result::Result<T, HermesError>;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Store {
-    /// Путь или имя программы от пользователя; пусто — найти самому.
+    /// Путь или имя программы от пользователя; пусто: найти самому.
     #[serde(default)]
     program: String,
     /// Отпечатки одобренных путей.
     #[serde(default)]
     approved: BTreeSet<String>,
-    /// Удалённые подключения (этот компьютер — всегда, в списке не хранится).
+    /// Удалённые подключения (этот компьютер всегда, в списке не хранится).
     #[serde(default)]
     connections: Vec<ConnectionSpec>,
     /// Отпечатки одобренных подключений (`ConnectionSpec::fingerprint`).
@@ -122,16 +122,16 @@ pub struct ConnectionInfo {
     pub spec: ConnectionSpec,
     pub approved: bool,
     pub fingerprint: String,
-    /// У «адреса» — сохранён пароль или есть сессия; у остальных — `true`.
+    /// У «адреса»: сохранён пароль или есть сессия; у остальных `true`.
     pub signed_in: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgramInfo {
-    /// Заданное пользователем (пусто — по умолчанию).
+    /// Заданное пользователем (пусто: по умолчанию).
     pub program: String,
-    /// Найденный путь; `None` — программы нет.
+    /// Найденный путь; `None`: программы нет.
     pub path: Option<String>,
     pub approved: bool,
     pub fingerprint: Option<String>,
@@ -276,7 +276,7 @@ impl Program {
         Ok(path)
     }
 
-    /// Описание подключения по id (`local` — всегда есть).
+    /// Описание подключения по id (`local` есть всегда).
     fn connection(&self, id: &str) -> Result<ConnectionSpec> {
         if id == LOCAL {
             return Ok(ConnectionSpec::local());
@@ -298,7 +298,7 @@ impl Program {
         (list, store.approved_connections.clone())
     }
 
-    /// Новое (пустой id) или изменённое подключение. Изменилось, куда ходит ядро, — нужно
+    /// Новое (пустой id) или изменённое подключение. Изменилось, куда ходит ядро, значит, нужно
     /// новое одобрение (отпечаток другой).
     fn save_connection(
         &self,
@@ -495,14 +495,14 @@ type Running = (ConnectionSpec, Arc<dyn Backend>);
 
 pub struct HermesState {
     program: Arc<Program>,
-    /// `attach` этого компьютера (в тестах — тестовый gateway).
+    /// `attach` этого компьютера (в тестах тестовый gateway).
     attach: Attach,
     secrets: Arc<dyn Secrets>,
     timing: Timing,
     conns: Mutex<HashMap<Key, Arc<Conn>>>,
-    /// Работающие подключения (туннели SSH, вход в dashboard) — по id подключения.
+    /// Работающие подключения (туннели SSH, вход в dashboard) по id подключения.
     backends: Mutex<HashMap<String, Running>>,
-    /// Файлы, выбранные пользователем для вложений, — по плагинам (`attach.rs`).
+    /// Файлы, выбранные пользователем для вложений, по плагинам (`attach.rs`).
     picked: Mutex<HashMap<String, BTreeSet<String>>>,
 }
 
@@ -514,7 +514,7 @@ impl HermesState {
             .map_err(|e| format!("app data dir: {e}"))?;
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let program = Arc::new(Program::load(dir.join("hermes.json")));
-        // Имя записи включает папку данных: у e2e (`XDG_DATA_HOME`) — свои пароли.
+        // Имя записи включает папку данных: у e2e (`XDG_DATA_HOME`): свои пароли.
         let secrets = Arc::new(crate::sync::secrets::Keyring::with_service(
             "nakama-hermes",
             &dir.display().to_string(),
@@ -573,7 +573,7 @@ impl HermesState {
         Ok((spec, backend))
     }
 
-    /// У «адреса» — сохранён пароль (вход по нему ядро сделает само), у остальных — всегда.
+    /// У «адреса»: сохранён пароль (вход по нему ядро сделает само), у остальных всегда.
     fn signed_in(&self, spec: &ConnectionSpec) -> bool {
         !matches!(spec.target, Target::Url { .. })
             || self
@@ -669,7 +669,7 @@ impl HermesState {
         Ok(())
     }
 
-    /// Соединение плагина с профилем подключения: работающее или новое. Сразу — без ожидания.
+    /// Соединение плагина с профилем подключения: работающее или новое. Сразу, без ожидания.
     pub fn connect(
         &self,
         plugin: &str,
@@ -685,7 +685,7 @@ impl HermesState {
         if !valid_connection(connection) {
             return Err(HermesError::new(ErrorCode::Invalid, "bad connection id"));
         }
-        // Одобрение и вход — до потока: диалог ядра спросит и повторит.
+        // Одобрение и вход до потока: диалог ядра спросит и повторит.
         let spec = self.program.connection(connection)?;
         match &spec.target {
             Target::Local => {
@@ -850,7 +850,7 @@ pub fn hermes_approve(state: State<HermesState>, fingerprint: String) -> Result<
 
 #[tauri::command]
 pub async fn hermes_connections(app: AppHandle) -> Result<Vec<ConnectionInfo>> {
-    // Пароли читает хранилище секретов (D-Bus) — не в потоке команд.
+    // Пароли читает хранилище секретов (D-Bus), не в потоке команд.
     tauri::async_runtime::spawn_blocking(move || app.state::<HermesState>().connections())
         .await
         .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
@@ -913,7 +913,7 @@ pub async fn hermes_ssh_hosts() -> Result<Vec<crate::ssh::ConfigHost>> {
     .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
 }
 
-/// Подключиться (или подключить окно к работающему соединению): сообщения — в `events`
+/// Подключиться (или подключить окно к работающему соединению): сообщения в `events`
 /// (`{kind: "status" | "event" | "request", …}`).
 #[tauri::command]
 pub async fn hermes_connect(
@@ -923,7 +923,7 @@ pub async fn hermes_connect(
     profile: Option<String>,
     events: Channel<Value>,
 ) -> Result<Status> {
-    // Описание подключения и пароль — из хранилища секретов (D-Bus): не в потоке команд.
+    // Описание подключения и пароль из хранилища секретов (D-Bus): не в потоке команд.
     tauri::async_runtime::spawn_blocking(move || {
         let sink: conn::Sink = Box::new(move |message| events.send(message).is_ok());
         app.state::<HermesState>().connect(
@@ -994,7 +994,7 @@ pub async fn hermes_respond(
     .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// Файлы для вложения — в системном диалоге; пусто — отмена. Выбранные ядро запоминает:
+/// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
 /// только их плагин может вложить по пути (`attach.rs`).
 #[tauri::command]
 pub async fn hermes_pick_files(
@@ -1020,7 +1020,7 @@ pub async fn hermes_pick_files(
     Ok(paths)
 }
 
-/// Папка (проекта, новой сессии) — в системном диалоге; `None` — отмена.
+/// Папка (проекта, новой сессии) в системном диалоге; `None`: отмена.
 #[tauri::command]
 pub async fn hermes_pick_folder(app: AppHandle, title: Option<String>) -> Result<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
@@ -1037,7 +1037,7 @@ pub async fn hermes_pick_folder(app: AppHandle, title: Option<String>) -> Result
 }
 
 /// Файлы, скопированные в буфер обмена (файловый менеджер кладёт туда список путей): только
-/// обычные файлы. Скопировал их пользователь — ядро запоминает их как выбранные для вложения.
+/// обычные файлы. Скопировал их пользователь, ядро запоминает их как выбранные для вложения.
 #[tauri::command]
 pub async fn hermes_clipboard_files(app: AppHandle, plugin: String) -> Result<Vec<String>> {
     let paths = tauri::async_runtime::spawn_blocking(crate::clipboard::file_list)
@@ -1052,7 +1052,7 @@ pub async fn hermes_clipboard_files(app: AppHandle, plugin: String) -> Result<Ve
     Ok(paths)
 }
 
-/// Картинка из буфера обмена (снимок экрана) — PNG в base64 для `image.attach_bytes`; нет — `None`.
+/// Картинка из буфера обмена (снимок экрана): PNG в base64 для `image.attach_bytes`; нет: `None`.
 /// WebKitGTK её странице не отдаёт, поэтому плагин просит ядро при вставке без данных.
 #[tauri::command]
 pub async fn hermes_clipboard_image() -> Result<Option<String>> {
@@ -1063,8 +1063,8 @@ pub async fn hermes_clipboard_image() -> Result<Option<String>> {
     Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
 }
 
-/// Картинка вложения как `data:`-адрес (`media.rs`): у этого компьютера — из папки Hermes или
-/// выбранная пользователем; у удалённого подключения — с хоста (SSH — по SSH, адрес — HTTP-сервер
+/// Картинка вложения как `data:`-адрес (`media.rs`): у этого компьютера из папки Hermes или
+/// выбранная пользователем; у удалённого подключения с хоста (SSH по SSH, адрес через HTTP-сервер
 /// Hermes `/api/fs/read-data-url` с его правилами).
 #[tauri::command]
 pub async fn hermes_read_image(
@@ -1099,7 +1099,7 @@ pub async fn hermes_read_image(
 }
 
 /// HTML-превью из ответа агента (`::preview{file="…"}`) как текст (`media.rs`); у удалённого
-/// подключения — с хоста (`/api/fs/read-text`).
+/// подключения с хоста (`/api/fs/read-text`).
 #[tauri::command]
 pub async fn hermes_read_preview(
     app: AppHandle,
@@ -1187,7 +1187,7 @@ pub async fn hermes_open_folder(app: AppHandle, path: String) -> Result<()> {
     .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// `all` — все соединения плагина (выключение плагина), иначе только профиль подключения.
+/// `all`: все соединения плагина (выключение плагина), иначе только профиль подключения.
 #[tauri::command]
 pub fn hermes_disconnect(
     state: State<HermesState>,

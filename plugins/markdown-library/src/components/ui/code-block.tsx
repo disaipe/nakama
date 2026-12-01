@@ -1,8 +1,8 @@
 /**
- * Блок кода — компонент shadcn `code-block` (стиль radix-nova, `npx shadcn view code-block`).
- * Отличия от исходника: значки lucide вместо IconPlaceholder, подписи кнопки копирования — через
+ * Блок кода: компонент shadcn `code-block` (стиль radix-nova, `npx shadcn view code-block`).
+ * Отличия от исходника: значки lucide вместо IconPlaceholder, подписи кнопки копирования через
  * пропсы (i18n плагина), без утилит `scroll-fade-*`/`scrollbar-thin` (их нет в теме приложения).
- * Подсветка — не Shiki (`useHighlightedCode`), а разборщики CodeMirror плагина (`highlight.ts`).
+ * Подсветка: не Shiki (`useHighlightedCode`), а разборщики CodeMirror плагина (`highlight.ts`).
  */
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -89,7 +89,7 @@ function CodeBlockActions({
   )
 }
 
-/** Clipboard API, а где его нет (или запрещён) — через выделение и `execCommand`. */
+/** Clipboard API, а где его нет (или запрещён), через выделение и `execCommand`. */
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)

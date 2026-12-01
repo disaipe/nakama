@@ -10,7 +10,7 @@ import type { Sequence } from "./sequence.ts"
 
 /**
  * Диалог «Изменить сообщение коммита». Рисуется внутри страницы плагина (fixed поверх окна):
- * стили плагина действуют только в его разметке. Ctrl+Enter — сохранить, Esc — закрыть.
+ * стили плагина действуют только в его разметке. Ctrl+Enter: сохранить, Esc: закрыть.
  */
 export function createRewordDialog(ctx: PluginContext, seq: Sequence) {
   return function RewordDialog() {
@@ -26,7 +26,7 @@ export function createRewordDialog(ctx: PluginContext, seq: Sequence) {
       const area = panel.current?.querySelector<HTMLTextAreaElement>("textarea")
       if (area) {
         area.focus()
-        // Курсор — в конец первой строки: чаще всего правят заголовок.
+        // Курсор в конец первой строки: чаще всего правят заголовок.
         const end = area.value.indexOf("\n")
         area.setSelectionRange(end < 0 ? area.value.length : end, end < 0 ? area.value.length : end)
       }

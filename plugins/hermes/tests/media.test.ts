@@ -19,7 +19,7 @@ test("renderMediaTags: внутри текста, точка предложен�
   assert.deepEqual(mediaPaths("MEDIA:'/tmp/stop!.md'"), ["/tmp/stop!.md"])
 })
 
-test("renderMediaTags: в коде — описание директивы, не файл; не путь — как есть", () => {
+test("renderMediaTags: в коде описание директивы, не файл; не путь как есть", () => {
   const prose = "добавлять строку `MEDIA:<путь к report.md>`, чтобы отчёт открывался"
   assert.equal(renderMediaTags(prose), prose)
   const fence = "```\nMEDIA:/tmp/a.png\n```\nMEDIA:/tmp/b.png"
@@ -37,7 +37,7 @@ test("mediaKind / mediaName / mediaFolder", () => {
   assert.equal(mediaFromHref("https://x"), null)
 })
 
-test("lineMedia и splitPreviews: строка-директива — отдельной карточкой, в тексте — ссылкой", () => {
+test("lineMedia и splitPreviews: строка-директива отдельной карточкой, в тексте ссылкой", () => {
   assert.equal(lineMedia(`MEDIA:${REPORT}`), REPORT)
   assert.equal(lineMedia("- MEDIA:/tmp/a.png"), "/tmp/a.png")
   assert.equal(lineMedia("см. MEDIA:/tmp/a.png"), null)

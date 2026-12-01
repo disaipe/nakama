@@ -1,9 +1,9 @@
 /**
  * HTML-превью агента (`::preview{file="…"}`) в песочнице: документ для `srcdoc` и проверка
- * сообщений из него. Чистые функции (тест — `tests/preview.test.ts`); рамку рисует `preview-frame.tsx`.
+ * сообщений из него. Чистые функции (тест: `tests/preview.test.ts`); рамку рисует `preview-frame.tsx`.
  *
- * Как в Hermes desktop: `iframe sandbox="allow-scripts"` без `allow-same-origin` — скрипты
- * работают, но до приложения документ не дотянется. Перед документом — пролог: токены темы
+ * Как в Hermes desktop: `iframe sandbox="allow-scripts"` без `allow-same-origin`: скрипты
+ * работают, но до приложения документ не дотянется. Перед документом пролог: токены темы
  * под общими именами (`--foreground`, `--muted-foreground`, `--accent`, `--border`, `--card`),
  * шрифт, нулевые поля, прозрачный фон; свои стили страницы их перекрывают. Высоту документ
  * сообщает сам (`postMessage` с меткой рамки), `window.hermes.send(prompt)` и
@@ -13,9 +13,9 @@
 export const PREVIEW_MIN_HEIGHT = 120
 export const PREVIEW_MAX_HEIGHT = 1200
 export const PREVIEW_DEFAULT_HEIGHT = 280
-/** Сообщение от виджета — фраза, а не данные; длиннее — отказ (не обрезка). */
+/** Сообщение от виджета: фраза, а не данные; длиннее: отказ (не обрезка). */
 export const INTENT_MAX_LENGTH = 500
-/** Не чаще раза в секунду на рамку — щелчки человека. */
+/** Не чаще раза в секунду на рамку: щелчки человека. */
 export const INTENT_THROTTLE_MS = 1000
 
 const SIZE = "hermes-inline-preview-size"
@@ -53,7 +53,7 @@ export function previewDocument(html: string, token: string, theme: PreviewTheme
     .join(";")
   const style = `<style>:root{${vars};color-scheme:${theme.dark ? "dark" : "light"}}html,body{margin:0;padding:0;background:transparent}body{font-family:${esc(theme.font)};color:var(--foreground)}</style>`
   const prologue = `<meta charset="utf-8">${style}${prologueScript(token)}`
-  // Пролог — в начало <head> (или после <html>/doctype): перед doctype страница ушла бы в quirks mode.
+  // Пролог в начало <head> (или после <html>/doctype): перед doctype страница ушла бы в quirks mode.
   for (const re of [/<head(\s[^>]*)?>/i, /<html(\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
     const m = re.exec(html)
     if (m) return html.slice(0, m.index + m[0].length) + prologue + html.slice(m.index + m[0].length)
@@ -71,8 +71,8 @@ export type FrameMessage =
   | { kind: "reject"; id: number | null; ack: IntentAck }
 
 /**
- * Сообщение из рамки: только своего типа и со своей меткой (чужое — `null`, без ответа).
- * Намерение: пустое и слишком длинное — отказ, чаще раза в секунду — отказ с `retryAfterMs`.
+ * Сообщение из рамки: только своего типа и со своей меткой (чужое: `null`, без ответа).
+ * Намерение: пустое и слишком длинное: отказ, чаще раза в секунду: отказ с `retryAfterMs`.
  */
 export function readFrameMessage(data: unknown, token: string, now: number, lastIntentAt: number): FrameMessage | null {
   if (!data || typeof data !== "object") return null

@@ -1,8 +1,8 @@
 //! Сквозное шифрование хранилища.
 //!
-//! Ключ — Argon2id от пароля и соли хранилища; из него HKDF-SHA256 выводит
-//! три подключа: содержимое, пути (HMAC — ключ записи) и метаданные.
-//! Содержимое и метаданные — XChaCha20-Poly1305 со случайным nonce
+//! Ключ: Argon2id от пароля и соли хранилища; из него HKDF-SHA256 выводит
+//! три подключа: содержимое, пути (HMAC даёт ключ записи) и метаданные.
+//! Содержимое и метаданные шифруются XChaCha20-Poly1305 со случайным nonce
 //! (`nonce || шифротекст`). Метаданные (путь и хеш содержимого) привязаны
 //! к ключу записи: сервер не может переставить их или содержимое между записями.
 
@@ -30,7 +30,7 @@ const KDF: &str = "argon2id";
 /// Параметры Argon2id по умолчанию: 64 МиБ, 3 прохода, 1 поток (~0,3 с).
 pub const DEFAULT_MEMORY_KIB: u32 = 64 * 1024;
 pub const DEFAULT_ITERATIONS: u32 = 3;
-/// Предел параметров, пришедших с сервера: больше — не считать (защита от зависания).
+/// Предел параметров, пришедших с сервера: если больше, не считать (защита от зависания).
 const MAX_MEMORY_KIB: u32 = 1024 * 1024;
 const MAX_ITERATIONS: u32 = 64;
 
@@ -66,7 +66,7 @@ impl std::error::Error for CryptoError {}
 pub struct Meta {
     /// Путь файла в корне.
     pub path: String,
-    /// Хеш (шифротекста) содержимого версии; `None` — удаление.
+    /// Хеш (шифротекста) содержимого версии; `None`: удаление.
     pub blob: Option<String>,
 }
 
@@ -167,7 +167,7 @@ impl VaultKey {
         let sub = |info: &[u8]| {
             let mut out = [0u8; 32];
             hk.expand(info, &mut out)
-                .expect("32 байта — допустимая длина HKDF");
+                .expect("32 байта это допустимая длина HKDF");
             out
         };
         Self {
@@ -297,7 +297,7 @@ mod tests {
             other.open_content(&sealed).unwrap_err(),
             CryptoError::Corrupted
         );
-        // Каждый раз — новый nonce.
+        // Каждый раз новый nonce.
         assert_ne!(key.seal_content(b"x"), key.seal_content(b"x"));
     }
 
@@ -325,7 +325,7 @@ mod tests {
             key.open_meta(&k, meta.blob.as_deref(), &sealed).unwrap(),
             meta
         );
-        // Чужая запись или чужое содержимое — подмена.
+        // Чужая запись или чужое содержимое: подмена.
         let other = key.entry_key("b.md");
         assert_eq!(
             key.open_meta(&other, meta.blob.as_deref(), &sealed)

@@ -14,7 +14,7 @@ mod tmux;
 use tauri::Manager;
 
 /// Журнал: `<папка данных>/logs/nakama.log`, новый файл после 5 МБ, хранятся 5 последних.
-/// Уровень — `info`; `NAKAMA_LOG=debug` (или `trace`, `warn`, `error`) меняет его.
+/// Уровень: `info`; `NAKAMA_LOG=debug` (или `trace`, `warn`, `error`) меняет его.
 fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
     let level = std::env::var("NAKAMA_LOG")
@@ -34,8 +34,8 @@ fn log_plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// Синхронизация библиотек: состояние в `<папка данных>/sync`, секреты — в системном
-/// хранилище, удаление файлов — в корзину, смена состояния — событие `sync://status`.
+/// Синхронизация библиотек: состояние в `<папка данных>/sync`, секреты в системном
+/// хранилище, удаление файлов в корзину, смена состояния: событие `sync://status`.
 fn sync_state(app: &tauri::AppHandle) -> Result<sync::commands::SyncState, String> {
     use tauri::Emitter;
     let data = app
@@ -58,7 +58,7 @@ fn sync_state(app: &tauri::AppHandle) -> Result<sync::commands::SyncState, Strin
     Ok(sync::commands::SyncState(manager))
 }
 
-/// `nakama` запущен как `SSH_ASKPASS` терминала — ответить ssh и выйти (`askpass.rs`).
+/// `nakama` запущен как `SSH_ASKPASS` терминала: ответить ssh и выйти (`askpass.rs`).
 pub fn askpass_helper() -> Option<i32> {
     askpass::helper()
 }

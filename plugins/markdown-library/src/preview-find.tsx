@@ -1,6 +1,6 @@
 /**
- * Ctrl+F в режиме просмотра: общая панель `FindBar` над текстом, совпадения — по отрисованному тексту,
- * подсветка — прямоугольники поверх (CSS Custom Highlight в WebKitGTK не рисуется).
+ * Ctrl+F в режиме просмотра: общая панель `FindBar` над текстом, совпадения по отрисованному тексту,
+ * подсветка: прямоугольники поверх (CSS Custom Highlight в WebKitGTK не рисуется).
  */
 import { useEffect, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
@@ -39,7 +39,7 @@ function scrollToRange(r: Range) {
 type Mark = { left: number; top: number; width: number; height: number; current: boolean }
 
 export function createPreviewFind(ctx: PluginContext) {
-  /** `target` — обёртка просмотра (position: relative), `content` — текст документа (меняется — искать заново). */
+  /** `target`: обёртка просмотра (position: relative), `content`: текст документа (меняется, искать заново). */
   return function PreviewFind({ target, find, content }: { target: RefObject<HTMLElement | null>; find: FindState; content: string }) {
     const [ranges, setRanges] = useState<Range[]>([])
     const [marks, setMarks] = useState<Mark[]>([])
@@ -48,7 +48,7 @@ export function createPreviewFind(ctx: PluginContext) {
       const root = target.current
       setRanges(root && find.open && find.pattern instanceof RegExp ? findRanges(root, find.pattern) : [])
     }, [find.open, find.pattern, content, target])
-    // Раскладка просмотра меняется (картинки догрузились, ширина окна) — пересчитать прямоугольники.
+    // Раскладка просмотра меняется (картинки догрузились, ширина окна): пересчитать прямоугольники.
     useEffect(() => {
       const root = target.current
       if (!root || !find.open) return

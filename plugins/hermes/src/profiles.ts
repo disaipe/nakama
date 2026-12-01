@@ -1,7 +1,7 @@
 /**
  * Подключения и профили Hermes: свой `Agent` (соединение ядра, список сессий, чаты) на пару
  * (подключение, профиль), выбранное подключение секции «Сессии», выбранный профиль у каждого
- * подключения и режим «Все подключения» (секция показывает сессии всех подключений сразу —
+ * подключения и режим «Все подключения» (секция показывает сессии всех подключений сразу:
  * у каждого его выбранный профиль). Профиль по умолчанию показанного подключения подключён
  * всегда: через него читается список профилей.
  */
@@ -11,7 +11,7 @@ import { Agent, CHAT_PAGE, describeError, LOCAL, parseResource, SPACE } from "./
 import { addWork } from "./status.ts"
 
 export interface ProfileInfo {
-  /** `null` — профиль по умолчанию. */
+  /** `null`: профиль по умолчанию. */
   name: string | null
   title: string
   model: string
@@ -29,14 +29,14 @@ export function toProfiles(raw: unknown): ProfileInfo[] {
     const isDefault = row.is_default === true || name === "default"
     out.push({ name: isDefault ? null : name, title: str(row.display_name) || name, model: str(row.model) })
   }
-  // Профиль по умолчанию — первым, остальные по имени.
+  // Профиль по умолчанию первым, остальные по имени.
   return out.sort((a, b) => Number(b.name === null) - Number(a.name === null) || a.title.localeCompare(b.title))
 }
 
-/** Выбранный профиль у подключений: `{ id подключения: имя профиля }` (`""` — по умолчанию). */
+/** Выбранный профиль у подключений: `{ id подключения: имя профиля }` (`""`: по умолчанию). */
 export type ProfileChoice = Record<string, string>
 
-/** Выбранный профиль подключения из настроек (прежняя настройка `profile` — у этого компьютера). */
+/** Выбранный профиль подключения из настроек (прежняя настройка `profile` относится к этому компьютеру). */
 export function chosenProfile(choice: ProfileChoice, legacy: string, connection: string): string | null {
   if (connection in choice) return choice[connection] || null
   return connection === LOCAL ? legacy || null : null
@@ -78,7 +78,7 @@ export class Profiles {
     this.listeners.forEach((fn) => fn())
   }
 
-  /** Выбранное подключение секции «Сессии» (`local` — этот компьютер). */
+  /** Выбранное подключение секции «Сессии» (`local`: этот компьютер). */
   get activeConnection(): string {
     const id = this.ctx.settings.get("connection", LOCAL) || LOCAL
     return this.connections.some((c) => c.id === id) ? id : LOCAL
@@ -131,7 +131,7 @@ export class Profiles {
     }
   }
 
-  /** Список профилей — после подключения профиля по умолчанию (и после каждого переподключения). */
+  /** Список профилей после подключения профиля по умолчанию (и после каждого переподключения). */
   private watch(connection: string) {
     if (this.watched.has(connection)) return
     this.watched.add(connection)
@@ -145,7 +145,7 @@ export class Profiles {
     )
   }
 
-  /** Отложенный пересчёт отметки (много изменений подряд — один пересчёт). */
+  /** Отложенный пересчёт отметки (много изменений подряд дают один пересчёт). */
   private badgeTimer: ReturnType<typeof setTimeout> | null = null
 
   /**
@@ -178,7 +178,7 @@ export class Profiles {
     if (known) return known
     const a = new Agent(this.ctx, profile, connection)
     if (connection !== LOCAL) a.pickFolder = (title) => this.remoteFolderPicker?.(a, title) ?? Promise.resolve(null)
-    // `/profile <имя>`: имя профиля или его заголовок; `default` — профиль по умолчанию.
+    // `/profile <имя>`: имя профиля или его заголовок; `default`: профиль по умолчанию.
     a.switchProfile = (name) => {
       const n = name.trim().toLowerCase()
       const found = this.listOf(connection).find((p) => (p.name ?? "default").toLowerCase() === n || p.title.toLowerCase() === n)
@@ -205,7 +205,7 @@ export class Profiles {
     return this.agent(this.activeConnection, this.active)
   }
 
-  /** Что показывает секция: выбранное подключение или все (у каждого — выбранный профиль). */
+  /** Что показывает секция: выбранное подключение или все (у каждого выбранный профиль). */
   shown(): Agent[] {
     if (!this.allConnections) return [this.current]
     return this.connections.map((c) => this.agent(c.id, this.profileOf(c.id)))
@@ -227,7 +227,7 @@ export class Profiles {
     return { agent: this.agent(r.connection, r.profile), id: r.id }
   }
 
-  /** Профиль подключения (по умолчанию — выбранного). */
+  /** Профиль подключения (по умолчанию выбранного). */
   setProfile(profile: string | null, connection = this.activeConnection) {
     if (profile === this.profileOf(connection)) return
     this.ctx.settings.set("profiles", { ...this.ctx.settings.get<ProfileChoice>("profiles", {}), [connection]: profile ?? "" })
@@ -291,7 +291,7 @@ export class Profiles {
       const list = toProfiles(r)
       this.lists.set(connection, list)
       this.listErrors.delete(connection)
-      // Выбранного профиля больше нет — вернуться к профилю по умолчанию.
+      // Выбранного профиля больше нет: вернуться к профилю по умолчанию.
       const chosen = this.profileOf(connection)
       if (chosen && list.length > 0 && !list.some((p) => p.name === chosen)) this.setProfile(null, connection)
     } catch (e) {

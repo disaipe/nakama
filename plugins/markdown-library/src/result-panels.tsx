@@ -73,7 +73,7 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Секция «Поиск»: поле (ввод с задержкой), Esc — закрыть, результаты. */
+  /** Секция «Поиск»: поле (ввод с задержкой), Esc: закрыть, результаты. */
   function SearchPanel() {
     const tr = useT(ctx)
     useObservable(library)

@@ -1,18 +1,18 @@
 /**
  * Файлы агента `MEDIA:<путь>` в ответе (как Hermes desktop, `apps/desktop/src/lib/chat-messages/parts.ts`):
- * директива доставки файла — строкой или внутри текста. В Markdown она становится ссылкой
- * `#media:<путь>`, которую рисует `MediaChip` (картинка — сама картинка, HTML — превью, остальное —
+ * директива доставки файла строкой или внутри текста. В Markdown она становится ссылкой
+ * `#media:<путь>`, которую рисует `MediaChip` (картинка: сама картинка, HTML: превью, остальное:
  * карточка файла). Внутри кода (``` и `…`) директива остаётся текстом: так агент её описывает.
  */
 
-/** Расширения доставки — как `MEDIA_DELIVERY_EXTS` Hermes (`gateway/platforms/base.py`). */
+/** Расширения доставки как `MEDIA_DELIVERY_EXTS` Hermes (`gateway/platforms/base.py`). */
 const EXTS = [
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "tiff", "svg", "mp4", "mov", "avi", "mkv", "webm", "3gp", "mp3", "m2a", "wav", "ogg", "opus",
   "m4a", "flac", "pdf", "docx", "doc", "odt", "rtf", "txt", "md", "epub", "xlsx", "xls", "ods", "csv", "tsv", "json", "xml", "yaml", "yml",
   "kmz", "kml", "geojson", "gpx", "pptx", "ppt", "odp", "key", "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "apk", "ipa", "html", "htm",
 ]
 const ALT = [...EXTS].sort((a, b) => b.length - a.length).join("|")
-// Путь без кавычек: от `/`, `~/` или `X:\`, пробелы внутри можно, конец — на известном расширении.
+// Путь без кавычек: от `/`, `~/` или `X:\`, пробелы внутри можно, конец на известном расширении.
 const ANCHORED = `(?:~/|/|[A-Za-z]:[/\\\\])\\S+?(?:[^\\S\\n]+\\S+?)*?\\.(?:${ALT})(?=[\\s\`"'*_,;:)\\]}]|MEDIA:|$)`
 const BARE = '[^\\s`"]+'
 const TAG = new RegExp(`MEDIA:\\s*(\`[^\`\\n]+\`|"[^"\\n]+"|'[^'\\n]+'|${ANCHORED}|${BARE})`, "g")
@@ -86,7 +86,7 @@ export function mediaFromHref(href: string | undefined): string | null {
 }
 
 /**
- * Строка — одна директива (`MEDIA:/путь`, можно пунктом списка): её путь, иначе `null`.
+ * Строка: одна директива (`MEDIA:/путь`, можно пунктом списка): её путь, иначе `null`.
  * Такие строки ответ рисует карточкой отдельно от текста (картинка, превью, файл).
  */
 export function lineMedia(line: string): string | null {

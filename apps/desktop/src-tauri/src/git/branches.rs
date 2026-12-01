@@ -1,5 +1,5 @@
 //! Ветки и теги: создать, переключить, переименовать, удалить, отслеживать upstream;
-//! теги — создать (лёгкий или с сообщением), удалить, отправить, удалить на сервере.
+//! теги: создать (лёгкий или с сообщением), удалить, отправить, удалить на сервере.
 //!
 //! Имена проверяет сам git (`check-ref-format`), и они идут после `--` или в составе
 //! `refs/...`, поэтому не могут стать опцией.
@@ -14,7 +14,7 @@ use super::{
     check_remote, ensure_git, exec, network, run,
 };
 
-/// Имя новой ветки — для других модулей (worktree).
+/// Имя новой ветки для других модулей (worktree).
 pub(super) fn check_branch_name(path: &Path, name: &str) -> Result<()> {
     check_branch(path, name)
 }
@@ -60,7 +60,7 @@ fn existing(path: &Path, full: &str) -> Result<()> {
 #[serde(rename_all = "camelCase")]
 pub struct CreateBranch {
     name: String,
-    /// Коммит, от которого создать; по умолчанию — HEAD.
+    /// Коммит, от которого создать; по умолчанию HEAD.
     from: Option<String>,
     /// Сразу переключиться на новую ветку.
     #[serde(default)]
@@ -90,7 +90,7 @@ pub struct SwitchOptions {
     remote: Option<String>,
     /// Коммит без ветки (detached HEAD).
     detach: Option<String>,
-    /// Изменения, мешающие переключению, — сначала в stash.
+    /// Изменения, мешающие переключению, сначала в stash.
     #[serde(default)]
     stash: bool,
 }
@@ -161,7 +161,7 @@ pub(super) fn rename_branch(path: &Path, from: &str, to: &str) -> Result<()> {
     Ok(())
 }
 
-/// Удалить локальную ветку; не слитая — `not_merged`, пока не `force`.
+/// Удалить локальную ветку; не слитая: `not_merged`, пока не `force`.
 pub(super) fn delete_branch(path: &Path, name: &str, force: bool) -> Result<()> {
     check_name(name)?;
     existing(path, &format!("refs/heads/{name}"))?;
@@ -197,7 +197,7 @@ pub(super) fn set_upstream(path: &Path, branch: &str, upstream: Option<&str>) ->
 pub struct CreateTag {
     name: String,
     oid: String,
-    /// Есть — аннотированный тег с этим сообщением.
+    /// Есть: аннотированный тег с этим сообщением.
     message: Option<String>,
 }
 
@@ -483,7 +483,7 @@ mod tests {
             },
         )
         .unwrap();
-        // Не слита в main — `not_merged`, принудительно — удаляется.
+        // Не слита в main: `not_merged`, принудительно удаляется.
         let e = delete_branch(&dir, "feature/y", false).unwrap_err();
         assert_eq!(e.code, ErrorCode::NotMerged, "{}", e.stderr);
         delete_branch(&dir, "feature/y", true).unwrap();
@@ -554,7 +554,7 @@ mod tests {
         assert!(git(&dir, &["stash", "list"]).contains("nakama: before switching to other"));
         // Новый файл ушёл в stash, а не остался на диске (ловушка GIT_LITERAL_PATHSPECS).
         assert!(!dir.join("untracked.txt").exists());
-        // Нечего прятать — stashed = false.
+        // Нечего прятать: stashed = false.
         let r = switch(
             &dir,
             &SwitchOptions {

@@ -1,6 +1,6 @@
 /**
  * Работа сессии рядом с полем ввода (как «status stack» Hermes desktop): субагенты (`subagent.list`)
- * и фоновые процессы (`process.list`). Только разбор ответов — без запросов и DOM.
+ * и фоновые процессы (`process.list`). Только разбор ответов без запросов и DOM.
  */
 
 export type WorkState = "running" | "done" | "failed"
@@ -45,7 +45,7 @@ const list = (raw: unknown, key: string): Record<string, unknown>[] => {
 const DONE = new Set(["completed", "complete", "done", "finished", "exited", "succeeded", "success"])
 const FAILED = new Set(["failed", "error", "errored", "killed", "cancelled", "canceled", "interrupted", "timeout", "timed_out"])
 
-/** Статус Hermes → работает / готово / ошибка; ненулевой код выхода — ошибка. */
+/** Статус Hermes → работает / готово / ошибка; ненулевой код выхода означает ошибку. */
 export function workState(status: string, exitCode: number | null = null): WorkState {
   const s = status.toLowerCase()
   if (FAILED.has(s) || (exitCode !== null && exitCode !== 0)) return "failed"
@@ -80,7 +80,7 @@ export function parseWork(subs: unknown, procs: unknown): SessionWork {
       output: str(p.output_tail) || str(p.output_preview),
     }
   })
-  // Работающее — сверху; внутри групп порядок gateway.
+  // Работающее сверху; внутри групп порядок gateway.
   const rank = (s: WorkState) => (s === "running" ? 0 : 1)
   processes.sort((a, b) => rank(a.state) - rank(b.state))
   subagents.sort((a, b) => rank(a.state) - rank(b.state))
@@ -95,7 +95,7 @@ export function runningCount(w: SessionWork) {
   }
 }
 
-/** Те же записи в том же виде — не перерисовывать (вывод процесса тоже сравнивается). */
+/** Те же записи в том же виде: не перерисовывать (вывод процесса тоже сравнивается). */
 export function sameWork(a: SessionWork, b: SessionWork) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
@@ -120,9 +120,9 @@ export function stateCounts(items: readonly { state: WorkState }[]): Record<Work
 const workKey = (sid: string, kind: "s" | "p", id: string) => `${sid}\0${kind}\0${id}`
 
 /**
- * Что показывать над полем ввода. `process.list` отдаёт и давно завершённые процессы сессии —
+ * Что показывать над полем ввода. `process.list` отдаёт и давно завершённые процессы сессии:
  * они не новость, поэтому видно только работающее и то, что на глазах у окна было «в работе»
- * и закончилось (пока его не скрыли). Память — на время работы плагина, общая для вкладок.
+ * и закончилось (пока его не скрыли). Память на время работы плагина, общая для вкладок.
  */
 export class WorkMemory {
   private seen = new Set<string>()

@@ -1,8 +1,8 @@
 //! Изменяющие операции: подготовка файлов, отмена изменений, коммит, fetch/pull/push.
 //!
-//! Как и чтение, argv собирается здесь; от плагина — только данные. Пути передаются
+//! Как и чтение, argv собирается здесь; от плагина только данные. Пути передаются
 //! git через stdin (`--pathspec-from-file=- --pathspec-file-nul`): без предела длины
-//! командной строки и без риска, что путь станет опцией. Сообщение коммита — тоже
+//! командной строки и без риска, что путь станет опцией. Сообщение коммита тоже
 //! через stdin (`-F -`), в журнал не попадает.
 //!
 //! Сетевые операции идут по одной на репозиторий, сообщают прогресс событием
@@ -25,7 +25,7 @@ use super::{
 pub const PROGRESS_EVENT: &str = "git://progress";
 /// Коммит с хуками и сетевые операции могут идти долго; отменить можно раньше.
 pub(super) const LONG_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-/// Столько путей за один вызов — с запасом для «подготовить всё».
+/// Столько путей за один вызов, с запасом для «подготовить всё».
 const MAX_PATHS: usize = 100_000;
 
 // ---------- пути ----------
@@ -81,13 +81,13 @@ pub(super) fn unstage(path: &Path, paths: &[String]) -> Result<()> {
     if head_exists(path) {
         run_with_paths(path, &["restore", "--staged"], paths)
     } else {
-        // Коммитов ещё нет — восстанавливать не из чего, просто убираем из индекса.
+        // Коммитов ещё нет: восстанавливать не из чего, просто убираем из индекса.
         run_with_paths(path, &["rm", "--cached", "-r", "--quiet"], paths)
     }
 }
 
-/// Отменить не подготовленные изменения: отслеживаемые файлы — к версии из индекса,
-/// новые (неотслеживаемые) — в корзину. Игнорируемые и подготовленные не трогаются.
+/// Отменить не подготовленные изменения: отслеживаемые файлы к версии из индекса,
+/// новые (неотслеживаемые) в корзину. Игнорируемые и подготовленные не трогаются.
 pub(super) fn discard(path: &Path, paths: &[String]) -> Result<()> {
     discard_with(path, paths, |p| trash::delete(p).map_err(|e| e.to_string()))
 }
@@ -100,8 +100,8 @@ fn discard_with(
 ) -> Result<()> {
     check_paths(paths)?;
     ensure_git()?;
-    // Какие из путей git считает новыми — только их можно отправить в корзину.
-    // (`ls-files` не читает пути из stdin — берём весь список и пересекаем.)
+    // Какие из путей git считает новыми: только их можно отправить в корзину.
+    // (`ls-files` не читает пути из stdin: берём весь список и пересекаем.)
     let out = run(path, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let all: std::collections::HashSet<String> = out
         .split(|&b| b == 0)
@@ -120,7 +120,7 @@ fn discard_with(
     }
     for rel in &untracked {
         let target = path.join(rel);
-        // Путь от git, но проверяем ещё раз: корзина — только внутри рабочего каталога.
+        // Путь от git, но проверяем ещё раз: корзина только внутри рабочего каталога.
         let parent = target
             .parent()
             .and_then(|p| p.canonicalize().ok())
@@ -240,7 +240,7 @@ pub(super) fn check_remote(path: &Path, remote: &str) -> Result<()> {
     }
 }
 
-/// ssh без вопросов (решение 3): ключ — из ssh-agent; не настроен свой ssh — `BatchMode`.
+/// ssh без вопросов (решение 3): ключ из ssh-agent; не настроен свой ssh: `BatchMode`.
 fn network_env(path: &Path) -> Vec<(&'static str, String)> {
     let custom = std::env::var_os("GIT_SSH_COMMAND").is_some()
         || std::env::var_os("GIT_SSH").is_some()
@@ -276,7 +276,7 @@ pub enum PullMode {
 pub struct PullOptions {
     #[serde(default)]
     mode: PullMode,
-    /// Вместе с `branch` — откуда получить; без них — из отслеживаемой ветки.
+    /// Вместе с `branch`: откуда получить; без них из отслеживаемой ветки.
     remote: Option<String>,
     /// Ветка на удалённом репозитории.
     branch: Option<String>,
@@ -285,7 +285,7 @@ pub struct PullOptions {
 #[derive(Deserialize, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PushOptions {
-    /// Вместе с `branch` — куда отправить; без них — по настройкам ветки (`git push`).
+    /// Вместе с `branch`: куда отправить; без них по настройкам ветки (`git push`).
     remote: Option<String>,
     branch: Option<String>,
     #[serde(default)]
@@ -473,7 +473,7 @@ pub(super) fn network(
     let ops = app.state::<Ops>();
     let running = ops.start(plugin, op, Some(repo))?;
     ensure_git()?;
-    // Не чаще 10 раз в секунду — git пишет прогресс на каждый процент.
+    // Не чаще 10 раз в секунду: git пишет прогресс на каждый процент.
     let mut last = Instant::now() - Duration::from_secs(1);
     let mut emit = |line: &str| {
         if last.elapsed() >= Duration::from_millis(100) {
@@ -631,7 +631,7 @@ pub async fn git_push(
     .await
 }
 
-/// Отменить операцию плагина; `false` — она уже закончилась.
+/// Отменить операцию плагина; `false`: она уже закончилась.
 #[tauri::command]
 pub fn git_cancel(app: AppHandle, plugin: String, op: String) -> bool {
     app.state::<Ops>().cancel(&plugin, &op)
@@ -664,13 +664,13 @@ mod tests {
         );
         unstage(&dir, &["a.txt".into(), "new file.txt".into()]).unwrap();
         let s = status_lines(&dir);
-        // Вывод обрезан по краям: " M a.txt" в начале — "M a.txt" (одна буква — не подготовлено).
+        // Вывод обрезан по краям: " M a.txt" в начале стало "M a.txt" (одна буква: не подготовлено).
         assert!(
             s.contains("M a.txt") && s.contains("?? \"new file.txt\""),
             "{s}"
         );
 
-        // Магия pathspec не работает: `*` — обычное имя, ничего не подготовлено.
+        // Магия pathspec не работает: `*` это обычное имя, ничего не подготовлено.
         assert!(stage(&dir, &["*".into()]).is_err());
         assert!(stage(&dir, &["../x".into()]).is_err());
 
@@ -702,12 +702,12 @@ mod tests {
     fn commit_message_via_stdin_and_amend() {
         let (_d, dir) = tmp();
         repo_with_commit(&dir);
-        // Автор — в настройках репозитория: не зависеть от настроек того, кто запускает тесты.
+        // Автор в настройках репозитория: не зависеть от настроек того, кто запускает тесты.
         git(&dir, &["config", "user.name", "Test"]);
         git(&dir, &["config", "user.email", "test@example.com"]);
         fs::write(dir.join("a.txt"), "two\n").unwrap();
         stage(&dir, &["a.txt".into()]).unwrap();
-        let msg = "--amend is text\n\nТело сообщения; `rm -rf` — просто текст.";
+        let msg = "--amend is text\n\nТело сообщения; `rm -rf`: просто текст.";
         let r = create_commit(
             &dir,
             &CommitOptions {
@@ -743,7 +743,7 @@ mod tests {
             )
             .is_err()
         );
-        // Нечего коммитить — ошибка git, а не зависание в редакторе.
+        // Нечего коммитить: ошибка git, а не зависание в редакторе.
         let e = create_commit(
             &dir,
             &CommitOptions {
@@ -811,7 +811,7 @@ mod tests {
                 },
             )
         };
-        // Нет upstream → no_upstream; с set_upstream — отправлено.
+        // Нет upstream → no_upstream; с set_upstream отправлено.
         let e = run_net(&a, push_args(&a, &PushOptions::default()).unwrap()).unwrap_err();
         assert_eq!(e.code, ErrorCode::NoUpstream, "{}", e.stderr);
         let o = PushOptions {
@@ -849,7 +849,7 @@ mod tests {
         git(&a, &["commit", "-q", "-m", "from a"]);
         let e = run_net(&a, push_args(&a, &PushOptions::default()).unwrap()).unwrap_err();
         assert_eq!(e.code, ErrorCode::Rejected, "{}", e.stderr);
-        // fetch, затем pull --ff-only невозможен (ветки разошлись), --rebase — проходит.
+        // fetch, затем pull --ff-only невозможен (ветки разошлись), --rebase проходит.
         run_net(
             &a,
             fetch_args(

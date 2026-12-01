@@ -24,12 +24,12 @@ import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 
-/** Пока идёт ход, контекст и токены растут — перечитывать (событий о них по ходу нет). */
+/** Пока идёт ход, контекст и токены растут: перечитывать (событий о них по ходу нет). */
 const STATS_POLL_MS = 5000
 
 const noop = () => () => {}
 
-/** Сессия активной вкладки чата (форма новой сессии — `null`). */
+/** Сессия активной вкладки чата (форма новой сессии: `null`). */
 export function activeSession(ctx: PluginContext, profiles: Profiles): { agent: Agent; id: string } | null {
   const resource = ctx.tabs.active(CHAT_PAGE)
   if (!resource || isDraft(resource)) return null
@@ -51,7 +51,7 @@ export function panelContent(ctx: PluginContext, profiles: Profiles) {
 
 /**
  * Правая панель страницы чата: «Сессия» (`/status` числами), «Фоновая работа» (то же, что стек
- * над полем ввода, состояния — значками) и «Файлы агента» (`MEDIA:` из загруженной истории).
+ * над полем ввода, состояния значками) и «Файлы агента» (`MEDIA:` из загруженной истории).
  */
 export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
   /** Сессия активной вкладки с подпиской на её состояние. */
@@ -235,7 +235,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     return /\.(md|markdown|txt)$/i.test(path) ? FileTextIcon : FileIcon
   }
 
-  /** Сообщение с файлом — в середину ленты чата. */
+  /** Сообщение с файлом в середину ленты чата. */
   function showInChat(itemId: string) {
     const el = document.querySelector(`[data-hermes-item-id="${CSS.escape(itemId)}"]`)
     el?.scrollIntoView({ block: "center", behavior: "smooth" })

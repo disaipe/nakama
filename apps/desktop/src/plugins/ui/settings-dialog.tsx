@@ -81,8 +81,8 @@ interface NumberProps {
 }
 
 /**
- * Число вводится свободно; в настройки попадает только допустимое, при уходе с поля — приводится к нему.
- * Пустое поле у `nullable` — `null` (значение берётся из другого места), иначе возвращается прежнее.
+ * Число вводится свободно; в настройки попадает только допустимое, при уходе с поля приводится к нему.
+ * Пустое поле у `nullable` даёт `null` (значение берётся из другого места), иначе возвращается прежнее.
  */
 function NumberInput({ id, settingKey, value, set, min, max, step, unit, placeholder, nullable }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null)
@@ -182,7 +182,7 @@ function PluginSection({ pluginId }: { pluginId: string }) {
   useSyncExternalStore(store.subscribe, store.snapshot) // поля с visible() зависят от других значений
   const fields = useStore(settingsFields).find((f) => f.pluginId === pluginId)?.fields ?? []
   const panel = useStore(settingsPanels).find((p) => p.pluginId === pluginId)
-  // Группы — по подписи, в порядке первого поля; без группы — первыми; свой компонент — в своей группе.
+  // Группы идут по подписи, в порядке первого поля; без группы идут первыми; свой компонент в своей группе.
   const groups = new Map<string, { fields: SettingField[]; panel: boolean }>([["", { fields: [], panel: false }]])
   const groupOf = (label: SettingField["group"]) => {
     const name = label ? resolveLabel(pluginId, label) : ""
@@ -221,7 +221,7 @@ function PluginSection({ pluginId }: { pluginId: string }) {
   )
 }
 
-/** Настройки самого приложения — в том же виде, что поля плагинов. */
+/** Настройки самого приложения в том же виде, что поля плагинов. */
 function AppSection() {
   const { t } = useTranslation()
   const style = useStore(tabOpenStyle)
@@ -336,8 +336,8 @@ const OVERLAY_SELECTOR =
   "[data-radix-popper-content-wrapper], [role=menu], [role=alertdialog], [data-slot=alert-dialog-overlay], [data-sonner-toaster]"
 
 /**
- * Диалог «Настройки» (shadcn sidebar-13): слева разделы — «Приложение» и включённые
- * плагины с настройками, справа — выбранный раздел.
+ * Диалог «Настройки» (shadcn sidebar-13): слева разделы: «Приложение» и включённые
+ * плагины с настройками, справа выбранный раздел.
  */
 export function SettingsDialog() {
   const { t } = useTranslation()
@@ -346,13 +346,13 @@ export function SettingsDialog() {
   const fields = useStore(settingsFields)
   const panels = useStore(settingsPanels)
   const spaceList = useStore(spaces)
-  // Значок раздела — значок пространства плагина (первого по порядку); без пространства — общий.
+  // Значок раздела: значок пространства плагина (первого по порядку); без пространства: общий.
   const iconOf = (pluginId: string) => spaceList.filter((s) => s.pluginId === pluginId).sort((a, b) => a.order - b.order)[0]?.icon ?? PuzzleIcon
   const sections = list
     .filter((p) => p.status === "active" && (fields.some((f) => f.pluginId === p.id) || panels.some((s) => s.pluginId === p.id)))
     .map((p) => ({ id: p.id, name: p.manifest?.name ?? p.id, icon: iconOf(p.id) }))
     .sort((a, b) => a.name.localeCompare(b.name))
-  // Плагин выключили, пока его раздел открыт, — показываем раздел приложения.
+  // Плагин выключили, пока его раздел открыт, показываем раздел приложения.
   const current = sections.find((s) => s.id === section) ?? null
   const title = current ? current.name : t("settings.app")
   const select = (id: string) => settingsDialog.set({ open: true, section: id })
@@ -364,7 +364,7 @@ export function SettingsDialog() {
         data-testid="settings-dialog"
         onInteractOutside={(e) => {
           // Меню, подтверждения и уведомления, открытые из панели настроек, рисуются ядром вне
-          // окна (портал): щелчок по ним — не щелчок мимо окна, закрывать его нельзя.
+          // окна (портал): щелчок по ним не щелчок мимо окна, закрывать его нельзя.
           if (e.target instanceof Element && e.target.closest(OVERLAY_SELECTOR)) e.preventDefault()
         }}
       >

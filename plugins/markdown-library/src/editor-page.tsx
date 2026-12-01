@@ -41,7 +41,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     useEffect(() => {
       if (!host.current || !ready) return
       view.current = session.attach(host.current)
-      // Состояние документа живёт дольше вида: оформление живого просмотра — по текущей настройке.
+      // Состояние документа живёт дольше вида: оформление живого просмотра по текущей настройке.
       view.current?.dispatch({ effects: refreshLive.of(null) })
       view.current?.focus()
       return () => {
@@ -49,7 +49,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
         session.detach()
       }
     }, [session, ready])
-    // Открыли из поиска или «Ссылок на файл» — выделить совпадение и прокрутить к нему.
+    // Открыли из поиска или «Ссылок на файл»: выделить совпадение и прокрутить к нему.
     useEffect(() => {
       const v = view.current
       if (!v) return
@@ -63,7 +63,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       v.dispatch({ selection: EditorSelection.single(from, to), effects: EditorView.scrollIntoView(from, { y: "center" }) })
       v.focus()
     })
-    // Другой шрифт или размер — CodeMirror должен перемерить строки (курсор, выделение, прокрутка).
+    // Другой шрифт или размер: CodeMirror должен перемерить строки (курсор, выделение, прокрутка).
     useEffect(() => {
       view.current?.requestMeasure()
     }, [look])
@@ -117,7 +117,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Документ и окна синхронизации (они открываются и из дерева, поэтому — при любом документе). */
+  /** Документ и окна синхронизации (они открываются и из дерева, поэтому при любом документе). */
   return function EditorPage() {
     return (
       <>
@@ -145,17 +145,17 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       [setStored, setLastEditor],
     )
     const look = useDocumentLook(ctx)
-    // «Wiki-ссылки» и смена текста ↔ умного редактора меняют оформление редактора — он пересоздаётся.
+    // «Wiki-ссылки» и смена текста ↔ умного редактора меняют оформление редактора, он пересоздаётся.
     const [wiki] = useSetting<boolean>(ctx, "wikiLinks", true)
-    // Ctrl+F в просмотре: общая панель поиска (в редакторе — поиск CodeMirror). Другой документ — закрыть.
+    // Ctrl+F в просмотре: общая панель поиска (в редакторе поиск CodeMirror). Другой документ: закрыть.
     const find = useFind()
     const { show: showFind, setIndex: setFindIndex, close: closeFind } = find
     const previewRef = useRef<HTMLDivElement>(null)
-    // Ревизия библиотеки — эффект ниже проверяет отложенную прокрутку при каждом её изменении.
+    // Ревизия библиотеки: эффект ниже проверяет отложенную прокрутку при каждом её изменении.
     const revision = library.revision
     const resource = session ? `${session.file.root}/${session.file.path}` : null
     useEffect(() => closeFind(), [resource, closeFind])
-    // Открыли из поиска в режиме просмотра — подсветить то же совпадение; из «Ссылок на файл» — в редактор.
+    // Открыли из поиска в режиме просмотра: подсветить то же совпадение; из «Ссылок на файл» в редактор.
     useEffect(() => {
       const pending = library.pendingReveal
       if (!session || mode !== "preview" || !pending || pending.resource !== resource || session.state === null) return
@@ -170,7 +170,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       setFindIndex(before)
     }, [session, mode, resource, setMode, revision, showFind, setFindIndex])
 
-    // Ctrl+E — просмотр ↔ редактор, Ctrl+Shift+E — текст ↔ умный редактор, Ctrl+S — сохранить сейчас.
+    // Ctrl+E: просмотр ↔ редактор, Ctrl+Shift+E: текст ↔ умный редактор, Ctrl+S: сохранить сейчас.
     // По коду клавиши: работает и в русской раскладке.
     useEffect(() => {
       const onKey = (e: KeyboardEvent) => {
@@ -198,7 +198,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     }, [mode, setMode, session, showFind])
 
     if (!session) {
-      // Не заметка (картинка, PDF, другое) — просмотр файла.
+      // Не заметка (картинка, PDF, другое): просмотр файла.
       const file = library.activeFile
       if (file)
         return (
@@ -229,7 +229,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       </Button>
     )
 
-    // Сведения о документе — у правого края области страницы, а не колонки текста.
+    // Сведения о документе у правого края области страницы, а не колонки текста.
     return (
       <div className="flex w-full flex-1 flex-col">
       <div

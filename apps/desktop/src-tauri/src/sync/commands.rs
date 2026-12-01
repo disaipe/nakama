@@ -1,4 +1,4 @@
-//! Команды Tauri синхронизации. Сеть и диск — в `spawn_blocking`: клиент блокирующий.
+//! Команды Tauri синхронизации. Сеть и диск в `spawn_blocking`: клиент блокирующий.
 //! Корень принимается, только если пользователь выбрал его для этого плагина.
 
 use std::sync::Arc;
@@ -41,7 +41,7 @@ fn binding(app: &AppHandle, plugin: &str, root: &str) -> Result<String> {
     Ok(manager(app).binding_of(plugin, root)?.id)
 }
 
-/// Имя компьютера — подпись устройства по умолчанию.
+/// Имя компьютера: подпись устройства по умолчанию.
 #[tauri::command]
 pub fn sync_device_name() -> String {
     ["/etc/hostname", "/proc/sys/kernel/hostname"]
@@ -98,7 +98,7 @@ pub async fn sync_revoke(app: AppHandle, account: String, device: String) -> Res
     blocking(move || m.revoke(&account, &device)).await
 }
 
-/// Куда привязать: `vault` — существующее хранилище, иначе новое `name`.
+/// Куда привязать: `vault`: существующее хранилище, иначе новое `name`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BindArgs {

@@ -31,7 +31,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
     const p = ops.problems.get(path)
     if (!p) return null
     const key = `problem.${p.code}`
-    // «failed» — общий текст с названием операции (у него есть свой ключ, но с подстановкой {{op}}).
+    // «failed»: общий текст с названием операции (у него есть свой ключ, но с подстановкой {{op}}).
     const text = p.code === "failed" || ctx.i18n.t(key) === key ? t("problem.failed", { op: t(`op.${p.op}`) }) : t(key)
     return (
       <div
@@ -76,7 +76,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
     )
   }
 
-  /** Список «Отправить в / Получить из» под кнопкой; ↑↓, Enter, Esc, клик мимо — закрыть. */
+  /** Список «Отправить в / Получить из» под кнопкой; ↑↓, Enter, Esc, клик мимо: закрыть. */
   function Chooser({ c }: { c: Choosing }) {
     const t = useT(ctx)
     const box = useRef<HTMLDivElement>(null)
@@ -182,7 +182,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
     const net = run && run.kind !== "commit"
     const opText = run && (run.step ? t(`op.${run.step}`) : t(`op.${run.kind}`))
     const choosing = ops.choosing?.path === path ? ops.choosing : null
-    /** Кнопка операции и стрелка ▾ «выбрать удалённый»; под ними — список. */
+    /** Кнопка операции и стрелка ▾ «выбрать удалённый»; под ними: список. */
     // Функция, а не компонент: компонент, объявленный при отрисовке, пересоздавался бы каждый раз.
     const split = (op: "push" | "pull", disabled: boolean, children: React.ReactNode) => (
       <div className="relative flex">

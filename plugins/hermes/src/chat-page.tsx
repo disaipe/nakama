@@ -16,7 +16,7 @@ export function createChatPage(ctx: PluginContext, profiles: Profiles, folders: 
   return function ChatPage() {
     useSyncExternalStore(profiles.subscribe, () => profiles.revision)
     const resource = useSyncExternalStore(ctx.tabs.subscribe, () => ctx.tabs.active(CHAT_PAGE))
-    // Вкладка знает свой профиль; без вкладки — профиль секции «Сессии».
+    // Вкладка знает свой профиль; без вкладки: профиль секции «Сессии».
     const { agent, id } = resource ? profiles.forResource(resource) : { agent: profiles.current, id: null }
     useSyncExternalStore(agent.subscribe, () => agent.revision)
     const banner = <ConnectionBanner ctx={ctx} agent={agent} title={profiles.connectionTitle(agent.connection)} />

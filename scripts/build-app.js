@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Релизная сборка приложения с копированием результата в bin/.
 //
-//   npm run build:app                        — только бинарник (для разработки), профиль release-local
-//   npm run build:release                    — бинарник и пакеты из bundle.targets в tauri.conf.json
-//   npm run build:release -- --bundles deb   — бинарник и указанный формат
+//   npm run build:app                          только бинарник (для разработки), профиль release-local
+//   npm run build:release                      бинарник и пакеты из bundle.targets в tauri.conf.json
+//   npm run build:release -- --bundles deb     бинарник и указанный формат
 //
-// `--cargo-profile <имя>` — профиль Cargo (см. корневой Cargo.toml); по умолчанию release.
+// `--cargo-profile <имя>`: профиль Cargo (см. корневой Cargo.toml); по умолчанию release.
 //
 // Cargo собирает в общий target/ workspace (там кэш инкрементальной сборки);
 // в bin/ попадают только файлы этой сборки: бинарник и пакеты, созданные в ней.
@@ -36,7 +36,7 @@ console.log(`Built in ${Math.round((Date.now() - started) / 1000)} s (profile ${
 mkdirSync(bin, { recursive: true })
 
 // Копия рядом и переименование: запущенный бинарник поверх не перезаписать (Text file busy),
-// а заменить можно — работающий процесс останется со старым файлом.
+// а заменить можно: работающий процесс останется со старым файлом.
 const copy = (from) => {
   const to = path.join(bin, path.basename(from))
   const tmp = `${to}.tmp`

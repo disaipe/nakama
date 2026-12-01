@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef, type ReactNode } from "react"
 
 /**
  * Однострочный текст, который не помещается по ширине: при наведении на родителя
- * (или его выделении с клавиатуры — `data-highlighted`) плавно доезжает до конца
- * (стили — `.marquee` в `src/index.css`). Помещается — обычный текст без анимации.
- * Полный текст — в подсказке `title`.
+ * (или его выделении с клавиатуры, `data-highlighted`) плавно доезжает до конца
+ * (стили: `.marquee` в `src/index.css`). Помещается: обычный текст без анимации.
+ * Полный текст в подсказке `title`.
  */
 export function MarqueeText({ children, title }: { children: ReactNode; title?: string }) {
   const outer = useRef<HTMLSpanElement>(null)

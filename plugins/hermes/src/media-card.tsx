@@ -10,7 +10,7 @@ import { PreviewFrame } from "./preview-frame.tsx"
 /** Файл агента (`MEDIA:`): где он доступен и как открыть его папку. */
 export interface MediaHost {
   scope: HermesConnectionOptions
-  /** Папка в файловом менеджере; у удалённого подключения — нет. */
+  /** Папка в файловом менеджере; у удалённого подключения нет. */
   openFolder?: (path: string) => void
 }
 
@@ -22,7 +22,7 @@ function mediaMenu(ctx: PluginContext, host: MediaHost, path: string): MenuItem[
   ]
 }
 
-/** Карточка файла: имя и папка; щелчок и правый щелчок — меню («Открыть папку», «Скопировать путь»). */
+/** Карточка файла: имя и папка; щелчок и правый щелчок: меню («Открыть папку», «Скопировать путь»). */
 export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginContext; host: MediaHost; path: string; inline?: boolean }) {
   const t = useT(ctx)
   const menu = (e: MouseEvent<HTMLElement>) => {
@@ -56,7 +56,7 @@ export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginCont
   )
 }
 
-/** Файл агента строкой ответа: картинка — картинкой, HTML — превью, остальное — карточкой. */
+/** Файл агента строкой ответа: картинка картинкой, HTML превью, остальное карточкой. */
 export function MediaCard({ ctx, host, path, onSend }: { ctx: PluginContext; host: MediaHost; path: string; onSend?: (prompt: string) => void }) {
   const [failed, setFailed] = useState(false)
   const kind = mediaKind(path)

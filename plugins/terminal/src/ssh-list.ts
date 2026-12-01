@@ -1,11 +1,11 @@
-/** Список SSH-хостов для левой панели: поиск, избранное, группы. Чистые функции — с тестами. */
+/** Список SSH-хостов для левой панели: поиск, избранное, группы. Чистые функции с тестами. */
 import type { TerminalSshConfigHost, TerminalSshHost, TerminalSshTarget } from "@nakama/plugin-api"
 
 export interface SshItem {
   key: string
   target: TerminalSshTarget
   title: string
-  /** `user@host:port` — подсказка и поиск. */
+  /** `user@host:port`: подсказка и поиск. */
   address: string
   comment: string | null
   group: string | null
@@ -13,7 +13,7 @@ export interface SshItem {
 }
 
 export interface SshGroup {
-  /** `null` — без раздела; `"\0fav"` — избранное; `"\0saved"` — свои без группы. */
+  /** `null`: без раздела; `"\0fav"`: избранное; `"\0saved"`: свои без группы. */
   id: string | null
   items: SshItem[]
 }

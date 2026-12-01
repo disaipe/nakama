@@ -30,7 +30,7 @@ export function movedFavorites(list: readonly Favorite[], root: string, from: st
   })
 }
 
-/** Удалили файл или папку (или убрали корень — `path === ""`): отметки на них и внутри — тоже. */
+/** Удалили файл или папку (или убрали корень: `path === ""`): отметки на них и внутри тоже. */
 export function removedFavorites(list: readonly Favorite[], root: string, path: string): Favorite[] {
   return list.filter((f) => f.root !== root || (path !== "" && under(f.path, path) === null))
 }

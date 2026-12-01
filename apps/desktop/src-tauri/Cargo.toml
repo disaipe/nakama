@@ -23,17 +23,17 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 notify-debouncer-full = "0.7.0"
-# xdg-portal: диалоги рисует рабочий стол (KDE, GNOME); без портала — zenity.
+# xdg-portal: диалоги рисует рабочий стол (KDE, GNOME); без портала zenity.
 # GTK3-диалог выбора папки показывает и файлы, скрыть их нельзя.
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 trash = "5"
 tauri-plugin-log = "2.10.2"
 log = "0.4.35"
-# image-data — картинка из буфера (WebKitGTK её странице не отдаёт); png — снова в PNG.
+# image-data: картинка из буфера (WebKitGTK её странице не отдаёт); png: снова в PNG.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 png = "0.18"
 # Синхронизация библиотек (docs/plans/sync.md): протокол, HTTP-клиент, локальное
-# состояние, правила .nakamaignore, токены и ключи — в системном хранилище секретов.
+# состояние, правила .nakamaignore, токены и ключи: в системном хранилище секретов.
 sync-proto.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -42,17 +42,17 @@ keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 base64 = "0.22"
 # Встроенный терминал: псевдотерминал (PTY) для оболочки и tmux.
 portable-pty = "0.9"
-# Чат с Hermes: WebSocket к gateway (локальный, туннель SSH или адрес dashboard — wss через rustls).
+# Чат с Hermes: WebSocket к gateway (локальный, туннель SSH или адрес dashboard, wss через rustls).
 tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 notify-rust = "~4.12"
 
 [dev-dependencies]
 tempfile = "3"
-# Тесты синхронизации — с настоящим сервером на свободном порту.
+# Тесты синхронизации с настоящим сервером на свободном порту.
 nakama-server.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
 
-# Профили сборки — в корневом Cargo.toml workspace.
+# Профили сборки в корневом Cargo.toml workspace.
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"

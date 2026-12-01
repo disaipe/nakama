@@ -2,9 +2,9 @@
 //! взять его версию из индекса или HEAD (для сравнения), записать обратно.
 //!
 //! Только внутри рабочего каталога, который пользователь добавил (или его worktree):
-//! путь — из обычных компонентов, после разрешения symlink остаётся внутри каталога,
-//! в `.git` не заходит. Запись — атомарная и только поверх существующего файла;
-//! с `expected_version` — только если файл с тех пор не меняли.
+//! путь из обычных компонентов, после разрешения symlink остаётся внутри каталога,
+//! в `.git` не заходит. Запись атомарная и только поверх существующего файла;
+//! с `expected_version` только если файл с тех пор не меняли.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::files::{file_version, write_atomic};
 
-/// Больше — не редактируем: такой файл не правят в просмотре изменений.
+/// Больше не редактируем: такой файл не правят в просмотре изменений.
 const MAX_EDIT_BYTES: u64 = 8 << 20;
 
 #[derive(Serialize, Debug)]
@@ -120,9 +120,9 @@ pub(crate) fn read_file(tree: &Path, rel: &str) -> Result<EditText> {
     })
 }
 
-/// Версия файла в индексе или HEAD — в виде рабочего каталога (фильтры `.gitattributes`,
+/// Версия файла в индексе или HEAD в виде рабочего каталога (фильтры `.gitattributes`,
 /// `core.autocrlf`), чтобы сравнение с файлом на диске не показывало лишних изменений.
-/// Файла там нет — `None`.
+/// Файла там нет: `None`.
 pub(crate) fn base_text(tree: &Path, rel: &str, from: BaseRev) -> Result<Option<String>> {
     // Тот же разбор пути, но файла на диске может и не быть (удалён).
     let rel_path = Path::new(rel);
@@ -142,7 +142,7 @@ pub(crate) fn base_text(tree: &Path, rel: &str, from: BaseRev) -> Result<Option<
         BaseRev::Index => format!(":0:{rel}"),
         BaseRev::Head => format!("HEAD:{rel}"),
     };
-    // Есть ли такой объект: нет HEAD или файла нет в индексе — код 128 и пустой вывод.
+    // Есть ли такой объект: нет HEAD или файла нет в индексе, код 128 и пустой вывод.
     let kind = run_accepting(
         Some(tree),
         &["cat-file", "-t", "--end-of-options", &spec],
@@ -204,7 +204,7 @@ pub async fn git_read_file(
     .await
 }
 
-/// Версия файла в индексе или HEAD (`None` — там его нет).
+/// Версия файла в индексе или HEAD (`None`: там его нет).
 #[tauri::command]
 pub async fn git_base_text(
     app: AppHandle,
@@ -220,7 +220,7 @@ pub async fn git_base_text(
     .await
 }
 
-/// Перезаписать файл рабочего каталога; с `expected_version` — только если он не менялся.
+/// Перезаписать файл рабочего каталога; с `expected_version` только если он не менялся.
 #[tauri::command]
 pub async fn git_write_file(
     app: AppHandle,
@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(first.content, "one\n");
         let written = write_file(&dir, "a.txt", "two\r\n", Some(&first.version)).unwrap();
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "two\r\n");
-        // Старая версия — файл с тех пор записан: отказ, содержимое не тронуто.
+        // Старая версия (файл с тех пор записан): отказ, содержимое не тронуто.
         let err = write_file(&dir, "a.txt", "three\n", Some(&first.version)).unwrap_err();
         assert_eq!(err.code, ErrorCode::Changed);
         assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "two\r\n");
@@ -333,7 +333,7 @@ mod tests {
         fs::write(dir.join("new.txt"), "n\n").unwrap();
         assert_eq!(base_text(&dir, "new.txt", BaseRev::Index).unwrap(), None);
         assert_eq!(base_text(&dir, "new.txt", BaseRev::Head).unwrap(), None);
-        // core.autocrlf: в объекте LF, в рабочем каталоге CRLF — отдаём как в рабочем каталоге.
+        // core.autocrlf: в объекте LF, в рабочем каталоге CRLF; отдаём как в рабочем каталоге.
         git(&dir, &["config", "core.autocrlf", "true"]);
         fs::write(dir.join("c.txt"), "x\r\ny\r\n").unwrap();
         git(&dir, &["add", "c.txt"]);
@@ -341,7 +341,7 @@ mod tests {
             base_text(&dir, "c.txt", BaseRev::Index).unwrap().as_deref(),
             Some("x\r\ny\r\n")
         );
-        // Репозиторий без коммитов: HEAD нет — не ошибка.
+        // Репозиторий без коммитов: HEAD нет, не ошибка.
         let (_e, empty) = tmp();
         git(&empty, &["init", "-q"]);
         fs::write(empty.join("f.txt"), "f\n").unwrap();

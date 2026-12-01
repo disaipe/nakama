@@ -12,12 +12,12 @@ const catalog = parseCatalog({
 test("разбор команды: имя без регистра, остаток строки", () => {
   assert.deepEqual(splitSlash("/Plan  сделай план\nвторая строка"), { name: "/plan", arg: "сделай план\nвторая строка" })
   assert.deepEqual(splitSlash("/new"), { name: "/new", arg: "" })
-  assert.equal(splitSlash("/home/me/file.txt"), null, "путь — не команда")
+  assert.equal(splitSlash("/home/me/file.txt"), null, "путь не команда")
   assert.equal(splitSlash("текст"), null)
   assert.equal(catalog.surface["/cron"], "terminal")
 })
 
-test("план: свои действия, синонимы из каталога, следующие этапы, внешние, остальное — Hermes", () => {
+test("план: свои действия, синонимы из каталога, следующие этапы, внешние, остальное: Hermes", () => {
   assert.deepEqual(planSlash("/reset", catalog), { kind: "local", action: "new", name: "/new", arg: "" })
   assert.deepEqual(planSlash("/q потом это", catalog), { kind: "local", action: "queue", name: "/queue", arg: "потом это" })
   assert.deepEqual(planSlash("/model gpt-5 --provider openai", catalog), { kind: "local", action: "model", name: "/model", arg: "gpt-5 --provider openai" })
@@ -28,7 +28,7 @@ test("план: свои действия, синонимы из каталог�
   assert.deepEqual(planSlash("/pet", catalog), { kind: "absent", name: "/pet" })
   assert.deepEqual(planSlash("/ctx", catalog), { kind: "gateway", name: "/context", arg: "" })
   assert.deepEqual(planSlash("/3d-print-replica-modeling probe", catalog), { kind: "gateway", name: "/3d-print-replica-modeling", arg: "probe" })
-  // /profile без имени — сведения от Hermes, с именем — переключение.
+  // /profile без имени: сведения от Hermes, с именем: переключение.
   assert.equal(planSlash("/profile", catalog)?.kind, "gateway")
   assert.equal(planSlash("/profile work", catalog)?.kind, "local")
 })
@@ -42,9 +42,9 @@ test("подсказка: внешние скрыты, следующие эта
 
 test("ответ slash.exec по типам (живые ответы Hermes)", () => {
   assert.deepEqual(parseDispatch({ type: "exec", output: "📖 Hermes Commands" }), { type: "exec", output: "📖 Hermes Commands" })
-  assert.deepEqual(parseDispatch({ type: "send", message: "[/plan — plan mode]\n\nFor this turn…", display: "/plan probe only", notice: "Planning: probe only" }), {
+  assert.deepEqual(parseDispatch({ type: "send", message: "[/plan \u2014 plan mode]\n\nFor this turn…", display: "/plan probe only", notice: "Planning: probe only" }), {
     type: "send",
-    message: "[/plan — plan mode]\n\nFor this turn…",
+    message: "[/plan \u2014 plan mode]\n\nFor this turn…",
     notice: "Planning: probe only",
     display: "/plan probe only",
   })
@@ -58,12 +58,12 @@ test("ответ slash.exec по типам (живые ответы Hermes)", (
   assert.deepEqual(parseDispatch({ type: "alias", target: "compress" }), { type: "alias", target: "compress" })
   // Старый gateway: текст без типа.
   assert.deepEqual(parseDispatch({ output: "ok", warning: "careful" }), { type: "exec", output: "ok\ncareful" })
-  // Кривой send без message — как текст, не отправка пустого.
+  // Кривой send без message: как текст, не отправка пустого.
   assert.equal(parseDispatch({ type: "send" }).type, "exec")
 })
 
 test("сообщение команды в истории показывается её именем", () => {
-  assert.equal(commandTurnText("[/plan — plan mode]\n\nFor this turn, you are in PLAN MODE"), "/plan")
+  assert.equal(commandTurnText("[/plan \u2014 plan mode]\n\nFor this turn, you are in PLAN MODE"), "/plan")
   assert.equal(commandTurnText("[/learn] The user wants you to learn"), "/learn")
   assert.equal(commandTurnText("[/init] The user wants you to generate"), "/init")
   assert.equal(commandTurnText("[IMPORTANT: The user has invoked the \"x\" skill"), null)
@@ -71,13 +71,13 @@ test("сообщение команды в истории показываетс
   assert.equal(commandTurnText("обычный текст"), null)
 })
 
-test("пузырь пользователя: навык и команда — вызовом, обычный текст — как есть", () => {
+test("пузырь пользователя: навык и команда вызовом, обычный текст как есть", () => {
   assert.equal(userDisplayText('[IMPORTANT: The user has invoked the "work" skill, indicating…'), "/work")
-  assert.equal(userDisplayText("[/plan — plan mode]\n\nFor this turn"), "/plan")
+  assert.equal(userDisplayText("[/plan \u2014 plan mode]\n\nFor this turn"), "/plan")
   assert.equal(userDisplayText("привет"), "привет")
 })
 
-test("ответ команды: Markdown или псевдографика как есть; первая строка — команда", () => {
+test("ответ команды: Markdown или псевдографика как есть; первая строка это команда", () => {
   assert.ok(!looksPreformatted("📊 **Hermes Gateway Status**\n\n**Session ID:** `x`"))
   assert.ok(looksPreformatted("+----------------------+\n|  (^_^) Scheduled Tasks |\n+----------------------+"))
   assert.ok(looksPreformatted("Commands:\n    /cron list"))
@@ -87,12 +87,12 @@ test("ответ команды: Markdown или псевдографика ка
   assert.deepEqual(splitNotice("Planning: x"), { command: null, body: "Planning: x" })
 })
 
-test("переносы строк ответа команды сохраняются, блоки кода и абзацы — как есть", () => {
+test("переносы строк ответа команды сохраняются, блоки кода и абзацы как есть", () => {
   assert.equal(hardBreaks("**ID:** x\n**Model:** y\n\nabzac"), "**ID:** x  \n**Model:** y\n\nabzac")
   assert.equal(hardBreaks("a\n```\nb\nc\n```"), "a\n```\nb\nc\n```", "перед блоком кода перенос не нужен")
 })
 
-test("/undo и /retry: N-й с конца ход человека; служебные, сжатые и пересказ — мимо", () => {
+test("/undo и /retry: N-й с конца ход человека; служебные, сжатые и пересказ: мимо", () => {
   const rows = [
     { role: "user", content: "первый", row_id: 1 },
     { role: "assistant", content: "ответ", row_id: 2 },
@@ -113,7 +113,7 @@ test("/undo и /retry: N-й с конца ход человека; служеб�
   assert.equal(undoCount("два"), null)
 })
 
-test("/retry повторяет только текст: картинки и неизвестные части — нельзя", () => {
+test("/retry повторяет только текст: картинки и неизвестные части: нельзя", () => {
   assert.equal(retryText("привет"), "привет")
   assert.equal(retryText([{ type: "text", text: "а" }, { type: "input_text", text: "б" }]), "аб")
   assert.equal(retryText("  "), "")
@@ -122,7 +122,7 @@ test("/retry повторяет только текст: картинки и н�
   assert.equal(retryText(null), null)
 })
 
-test("/rollback: список, разница, восстановление; неверное — подсказка", () => {
+test("/rollback: список, разница, восстановление; неверное: подсказка", () => {
   assert.deepEqual(rollbackRequest(""), { method: "rollback.list", params: {} })
   assert.deepEqual(rollbackRequest("list"), { method: "rollback.list", params: {} })
   assert.deepEqual(rollbackRequest("diff 2"), { method: "rollback.diff", params: { hash: "2" } })
@@ -132,7 +132,7 @@ test("/rollback: список, разница, восстановление; н�
   assert.equal(preview("x".repeat(60)).length, 51)
 })
 
-test("busyMode: значение busy_input_mode Hermes, неизвестное — interrupt (как Hermes desktop)", () => {
+test("busyMode: значение busy_input_mode Hermes, неизвестное: interrupt (как Hermes desktop)", () => {
   assert.equal(busyMode("interrupt"), "interrupt")
   assert.equal(busyMode(" Steer "), "steer")
   assert.equal(busyMode("queue"), "queue")

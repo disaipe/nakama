@@ -85,7 +85,7 @@ impl Fake {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("")
                 .to_string();
-            // Вход по ключу в адресе (свой `serve`) — без подпротоколов.
+            // Вход по ключу в адресе (свой `serve`) без подпротоколов.
             if !offered.is_empty() {
                 let mut parts = offered.split(", ");
                 assert_eq!(parts.next(), Some(conn::PROTOCOL));
@@ -219,7 +219,7 @@ impl Fake {
     }
 }
 
-/// `attach` тестового gateway: каждый раз новый тикет; `fail_first` — первые попытки с ошибкой.
+/// `attach` тестового gateway: каждый раз новый тикет; `fail_first`: первые попытки с ошибкой.
 fn fake_attach(url: String, calls: Arc<AtomicUsize>, fail_first: usize) -> Attach {
     Arc::new(move |_profile| {
         let n = calls.fetch_add(1, Ordering::SeqCst);
@@ -330,11 +330,11 @@ fn profile_connection_puts_its_profile_into_requests() {
     assert_eq!(list["params"]["profile"], "work");
     let create = fake.find(|f| f["method"] == "session.create").unwrap();
     assert_eq!(create["params"]["profile"], "work");
-    // session.mutate профиль не принимает — сессия находится по id.
+    // session.mutate профиль не принимает: сессия находится по id.
     let mutate = fake.find(|f| f["method"] == "session.mutate").unwrap();
     assert!(mutate["params"].get("profile").is_none());
 
-    // Повторная подписка после разрыва — тоже в профиле соединения.
+    // Повторная подписка после разрыва тоже в профиле соединения.
     fake.kick.store(true, Ordering::SeqCst);
     assert!(until(Duration::from_secs(3), || fake
         .find(|f| f["method"] == "session.resume")
@@ -416,7 +416,7 @@ fn noisy_change_events_are_coalesced() {
     fake.push.lock().unwrap().extend((0..30).map(|_| {
         json!({"jsonrpc": "2.0", "method": "event", "params": {"type": "sessions.changed", "payload": {}}})
     }));
-    // Первое сразу, остальные — одним после окна склейки.
+    // Первое сразу, остальные одним после окна склейки.
     assert!(until(Duration::from_secs(2), || events(
         &got,
         "sessions.changed"
@@ -451,7 +451,7 @@ fn agent_requests_go_to_the_window_or_are_refused() {
     assert!(until(Duration::from_secs(2), || fake
         .find(|f| f["id"] == "srq-1" && f["result"]["choice"] == "once")
         .is_some()));
-    // Отозванный gateway вопрос — тоже нечему отвечать.
+    // Отозванный gateway вопрос тоже нечему отвечать.
     fake.push.lock().unwrap().extend([
         json!({"jsonrpc": "2.0", "id": "srq-3", "method": "clarify", "params": {}}),
         json!({"jsonrpc": "2.0", "method": "event", "params": {"type": "request.cancel", "payload": {"id": "srq-3", "method": "clarify"}}}),
@@ -467,7 +467,7 @@ fn agent_requests_go_to_the_window_or_are_refused() {
             .code,
         ErrorCode::NotFound
     );
-    // Повторный ответ на тот же запрос — уже нечему.
+    // Повторный ответ на тот же запрос уже нечему.
     let again = c
         .respond(json!("srq-1"), json!({"result": {}}))
         .unwrap_err();
@@ -619,7 +619,7 @@ fn program_is_found_in_path_then_local_bin() {
         resolve(&local.display().to_string(), None, None),
         Some(local)
     );
-    // Своё имя без `/` — только из PATH, без запасного пути.
+    // Своё имя без `/` только из PATH, без запасного пути.
     assert_eq!(resolve("other", Some(&path_var), Some(&home)), None);
     fs::write(bin.join("noexec"), "").unwrap();
     assert_eq!(resolve("noexec", Some(&path_var), Some(&home)), None);
@@ -640,7 +640,7 @@ fn approval_is_bound_to_the_shown_path() {
     );
     let fp = info.fingerprint.unwrap();
     program.set(b.display().to_string()).unwrap();
-    // Путь поменялся после показа — одобрять нечего.
+    // Путь поменялся после показа, одобрять нечего.
     assert_eq!(
         program.approve(&fp).unwrap_err().code,
         ErrorCode::NotApproved
@@ -807,7 +807,7 @@ fn old_hermes_without_describe_and_subprotocol_connects_as_outdated() {
     assert!(s.outdated && s.remote);
     assert_eq!(s.connection, "c1");
     assert!(s.capabilities.is_empty());
-    // Создание сессии без описания gateway — понятный отказ, остальное работает.
+    // Создание сессии без описания gateway: понятный отказ, остальное работает.
     let e = c
         .request("session.create", json!({}), Duration::from_secs(2))
         .unwrap_err();
@@ -887,7 +887,7 @@ fn connections_are_validated_approved_and_removed() {
         .approve_connection(&saved.id, &saved.fingerprint())
         .unwrap();
     assert!(program.connection_approved(&saved));
-    // Сменилась программа на хосте — снова нужно одобрение; имя — нет.
+    // Сменилась программа на хосте, снова нужно одобрение; имя нет.
     let mut renamed = saved.clone();
     renamed.name = "Малина".into();
     let renamed = program.save_connection(renamed, &hosts).unwrap();
@@ -932,7 +932,7 @@ fn connections_are_validated_approved_and_removed() {
             username: "admin".into()
         }
     );
-    // Переживает перезапуск; этот компьютер — всегда первым.
+    // Переживает перезапуск; этот компьютер всегда первым.
     let reloaded = Program::load(tmp.path().join("hermes.json"));
     let (list, _) = reloaded.connections();
     assert_eq!(list.len(), 3);
@@ -989,7 +989,7 @@ fn script_lines_are_parsed() {
     assert_eq!(parse_script_line("NAKAMA_PID 7"), ScriptLine::Other);
 }
 
-/// Скрипт хоста в настоящем `bash -s` с поддельным `hermes`: ключ — второй строкой stdin
+/// Скрипт хоста в настоящем `bash -s` с поддельным `hermes`: ключ: второй строкой stdin
 /// (в окружение `serve`, не в argv), READY с портом, конец stdin останавливает `serve`.
 #[test]
 fn remote_script_starts_serve_and_stops_on_eof() {
@@ -1077,7 +1077,7 @@ fn remote_script_reports_missing_hermes() {
     );
 }
 
-/// Скрипт на хосте в настоящем `bash -s` (ввод — строками после скрипта).
+/// Скрипт на хосте в настоящем `bash -s` (ввод строками после скрипта).
 fn run_bash(script: &str, input: &[&str], env: &[(&str, &str)]) -> Vec<u8> {
     use std::io::Write;
     let mut cmd = std::process::Command::new("bash");
@@ -1105,7 +1105,7 @@ fn fake_program(dir: &Path, body: &str) -> String {
     fake.display().to_string()
 }
 
-/// `gateway attach` на хосте: профиль передаётся `-p`, без `--start`/`--recover`; JSON — одной
+/// `gateway attach` на хосте: профиль передаётся `-p`, без `--start`/`--recover`; JSON: одной
 /// строкой `NAKAMA_ATTACH`; ответ JSON разбирается как у этого компьютера.
 #[test]
 fn attach_script_runs_gateway_attach_without_starting() {
@@ -1140,7 +1140,7 @@ fn attach_script_runs_gateway_attach_without_starting() {
     assert_eq!(fs::read_to_string(&args).unwrap(), "gateway attach --json");
 }
 
-/// Старый Hermes: `gateway attach` нет (ошибка argparse) — `NAKAMA_NOATTACH`; нет программы —
+/// Старый Hermes: `gateway attach` нет (ошибка argparse): `NAKAMA_NOATTACH`; нет программы:
 /// `NAKAMA_NOHERMES`.
 #[test]
 fn attach_script_detects_old_hermes() {
@@ -1216,7 +1216,7 @@ fn file_script_reads_real_path_and_bytes() {
     );
 }
 
-/// Папки хоста: только каталоги и ссылки на них, по имени без учёта регистра, путь — настоящий.
+/// Папки хоста: только каталоги и ссылки на них, по имени без учёта регистра, путь настоящий.
 #[test]
 fn dirs_script_lists_only_folders() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1249,7 +1249,7 @@ fn dirs_script_lists_only_folders() {
     );
 }
 
-/// Настоящий хост по SSH, только чтение: `gateway attach` (у старого Hermes — свой `serve`),
+/// Настоящий хост по SSH, только чтение: `gateway attach` (у старого Hermes свой `serve`),
 /// рукопожатие, `session.list`, `session.transcript`, файлы хоста по SSH; после `stop` своих
 /// процессов на хосте нет. Запуск:
 /// `NAKAMA_LIVE_SSH=myhost cargo test -p nakama --lib hermes::tests::live_ssh -- --ignored --nocapture`.

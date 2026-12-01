@@ -15,11 +15,11 @@ export interface LinkInfo {
   kind: LinkKind
   from: number
   to: number
-  /** Подпись: текст в `[…]`, alt картинки, `|подпись` wiki; у адреса без подписи — сам адрес. */
+  /** Подпись: текст в `[…]`, alt картинки, `|подпись` wiki; у адреса без подписи сам адрес. */
   text: string
   textFrom: number
   textTo: number
-  /** Адрес как записан (с `%20`); у wiki — цель с `#разделом`. */
+  /** Адрес как записан (с `%20`); у wiki цель с `#разделом`. */
   url: string
   urlFrom: number
   urlTo: number
@@ -55,7 +55,7 @@ function wikiAt(state: EditorState, pos: number): LinkInfo | null {
   return null
 }
 
-/** Ссылка под позицией `pos` (на её краях — тоже). */
+/** Ссылка под позицией `pos` (на её краях тоже). */
 export function linkAt(state: EditorState, pos: number): LinkInfo | null {
   const wiki = wikiAt(state, pos)
   if (wiki) return wiki
@@ -68,16 +68,16 @@ export function linkAt(state: EditorState, pos: number): LinkInfo | null {
           if (c.name === "LinkMark") marks.push({ from: c.from, to: c.to })
           if (c.name === "URL") url = { from: c.from, to: c.to }
         }
-        // `[текст]` без `(адреса)` (ссылка-сноска, `[!note]` выноски) — не правим.
+        // `[текст]` без `(адреса)` (ссылка-сноска, `[!note]` выноски): не правим.
         const paren = marks.find((m) => state.sliceDoc(m.from, m.to) === "(")
         if (marks.length < 2 || !paren) return null
         const textFrom = marks[0].to
         const textTo = marks[1].from
-        // `[текст]()` — адреса нет: правка вставит его сразу после `(`.
+        // `[текст]()`, адреса нет: правка вставит его сразу после `(`.
         const u = url ?? { from: paren.to, to: paren.to }
         let uf = u.from
         let ut = u.to
-        // `<адрес с пробелами>` — угловые скобки не часть адреса.
+        // `<адрес с пробелами>`: угловые скобки не часть адреса.
         if (state.sliceDoc(uf, uf + 1) === "<" && state.sliceDoc(ut - 1, ut) === ">") {
           uf++
           ut--
@@ -115,7 +115,7 @@ export const escapeLabel = (text: string) => text.replace(/([[\]\\])/g, "\\$1")
 export const unescapeLabel = (text: string) => text.replace(/\\([[\]\\])/g, "$1")
 
 /**
- * Адрес для `(…)`: внешний — как есть (с пробелами — в `<…>`), путь в библиотеке —
+ * Адрес для `(…)`: внешний как есть (с пробелами в `<…>`), путь в библиотеке:
  * пробелы и скобки кодируются, как у вложений (`%20`).
  */
 export function formatUrl(url: string): string {
@@ -125,7 +125,7 @@ export function formatUrl(url: string): string {
   return u.replace(/%(?![0-9A-Fa-f]{2})/g, "%25").replace(/[\s()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
 }
 
-/** Скобки адреса уравновешены — иначе `)` закроет ссылку раньше времени. */
+/** Скобки адреса уравновешены, иначе `)` закроет ссылку раньше времени. */
 function balanced(s: string): boolean {
   let depth = 0
   for (const c of s) {
@@ -135,7 +135,7 @@ function balanced(s: string): boolean {
   return depth === 0
 }
 
-/** Новая ссылка markdown: `[текст](адрес)`, картинка — `![alt](адрес)`. */
+/** Новая ссылка markdown: `[текст](адрес)`, картинка: `![alt](адрес)`. */
 export function linkMarkdown(text: string, url: string, image = false): string {
   return `${image ? "!" : ""}[${escapeLabel(text)}](${formatUrl(url)})`
 }
@@ -146,8 +146,8 @@ export interface LinkEdit {
 }
 
 /**
- * Записать ссылку. `info` — правка существующей (меняются только изменившиеся текст и адрес),
- * `null` — новая ссылка на месте выделения `from..to`.
+ * Записать ссылку. `info`: правка существующей (меняются только изменившиеся текст и адрес),
+ * `null`: новая ссылка на месте выделения `from..to`.
  */
 export function linkEditSpec(
   state: EditorState,
@@ -176,7 +176,7 @@ export function linkEditSpec(
     if (unescapeLabel(info.text) !== text) changes.push({ from: info.textFrom, to: info.textTo, insert: escapeLabel(text) })
     if (info.url !== url) {
       const dest = formatUrl(url)
-      // Был адрес в `<…>` — менять вместе со скобками.
+      // Был адрес в `<…>`: менять вместе со скобками.
       const angled = state.sliceDoc(info.urlFrom - 1, info.urlFrom) === "<" && state.sliceDoc(info.urlTo, info.urlTo + 1) === ">"
       changes.push(angled ? { from: info.urlFrom - 1, to: info.urlTo + 1, insert: dest } : { from: info.urlFrom, to: info.urlTo, insert: dest })
     }
@@ -187,7 +187,7 @@ export function linkEditSpec(
     if (text === info.text && url === info.url) return null
     insert = text && text !== url ? `[[${url}|${text}]]` : `[[${url}]]`
   } else {
-    // <адрес> и голый адрес: подпись другая — становится `[подпись](адрес)`.
+    // <адрес> и голый адрес: подпись другая: становится `[подпись](адрес)`.
     if (text === info.text && url === info.url) return null
     insert = text && text !== url ? linkMarkdown(text, url) : info.kind === "autolink" ? `<${url}>` : url
     from = info.from
@@ -213,7 +213,7 @@ export function unlinkSpec(info: LinkInfo): TransactionSpec {
 
 const URL_RE = /^(https?:\/\/|mailto:)\S+$/i
 
-/** Вставили адрес поверх выделенного текста (одна строка) — сделать из выделения ссылку. */
+/** Вставили адрес поверх выделенного текста (одна строка): сделать из выделения ссылку. */
 export function pasteUrlSpec(state: EditorState, pasted: string): TransactionSpec | null {
   const url = pasted.trim()
   const { main } = state.selection
@@ -265,7 +265,7 @@ export function headingLine(text: string, anchor: string): number {
   return hit ? hit.line : -1
 }
 
-/** Адрес для поля ввода: `%20` и прочее — читаемыми символами (внешние — как есть). */
+/** Адрес для поля ввода: `%20` и прочее читаемыми символами (внешние как есть). */
 export function displayUrl(url: string): string {
   if (isExternal(url)) return url
   try {

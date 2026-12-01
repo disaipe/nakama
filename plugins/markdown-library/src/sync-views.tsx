@@ -51,7 +51,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Слияние: слева версия сервера, справа файл на диске — его правят, ⟲ переносит блок слева. */
+  /** Слияние: слева версия сервера, справа файл на диске (его правят, ⟲ переносит блок слева. */
   function MergePanel() {
     const t = useT(ctx)
     useObservable(sync)
@@ -62,7 +62,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
       if (!m || !host.current) return
       const wrap = EditorView.lineWrapping
       const label = ctx.i18n.t("sync.merge.take")
-      // Переводы строк — как в самих текстах: иначе CodeMirror сохранит CRLF как LF.
+      // Переводы строк как в самих текстах: иначе CodeMirror сохранит CRLF как LF.
       const sep = (text: string) => EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n")
       view.current = new MergeView({
         a: { doc: m.remote, extensions: [sep(m.remote), lineNumbers(), wrap, EditorState.readOnly.of(true), EditorView.editable.of(false)] },
@@ -88,7 +88,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
     if (!m) return null
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="ml-sync-merge">
-        {/* Кнопки — над колонками: длинный документ не уводит их за край окна. */}
+        {/* Кнопки над колонками: длинный документ не уводит их за край окна. */}
         <div className="flex items-center gap-2">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{t("sync.merge.title")}</span>
           <Button size="sm" variant="outline" onClick={() => sync.cancelMerge()}>
