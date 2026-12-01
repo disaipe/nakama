@@ -825,10 +825,10 @@ export class Terminals {
     return b?.title || this.ctx.i18n.t("bgName", { dir: b?.path.split("/").pop() || "/" })
   }
 
-  /** Терминал виден пользователю: его вкладка открыта на экране и окно в фокусе. */
+  /** Терминал виден пользователю: его вкладка на экране (в любой группе) и окно в фокусе. */
   private watched(id: string): boolean {
     const el = this.entries.get(id)?.el
-    return this.ctx.app.isFocused() && this.ctx.tabs.active(TERM_PAGE) === id && !!el?.isConnected && el.offsetParent !== null
+    return this.ctx.app.isFocused() && this.ctx.tabs.shown(TERM_PAGE).includes(id) && !!el?.isConnected && el.offsetParent !== null
   }
 
   /** Команда завершилась: в фокусе ничего, окно активно: toast, иначе рабочий стол. */

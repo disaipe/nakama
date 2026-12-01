@@ -3,14 +3,21 @@
  * и не закрываются случайно (Ctrl+W, «Закрыть другие/все» их пропускают). Набор сохраняется
  * между запусками; вкладки выключенного плагина скрыты, но не забыты.
  *
- * Открытая страница (`currentPage`): страница активной вкладки; вкладок нет: страница
- * пространства по умолчанию (или главная).
+ * Область контента делится на две группы вкладок (левая `0`, правая `1`), как группы редакторов
+ * VS Code. Правая есть, пока в ней есть вкладки; закреплённая живёт в любой (`shownGroup`). Одна вкладка ресурса
+ * на пространство: открытие ресурса из другой группы переходит на его вкладку. Группа в фокусе
+ * получает новые вкладки и клавиши вкладок.
+ *
+ * Открытая страница (`currentPage`): страница активной вкладки группы в фокусе; вкладок нет:
+ * страница пространства по умолчанию (или главная).
  *
  * У закреплённых общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
- * `space`: закреплённые видны только в своём пространстве, `all`: во всех; переход на
- * вкладку другого пространства открывает его.
+ * `space`: закреплённые видны только в своём пространстве, `all`: во всех, и там они настоящие
+ * вкладки: страница открывается в текущем пространстве (терминал рядом с чатом Hermes), группа у
+ * каждого пространства своя (`pinnedRight`). Страница плагина открывается в текущем пространстве,
+ * если в нём уже есть её вкладка, иначе в своём.
  */
-import type { TabOpenMode } from "@nakama/plugin-api"
+import type { TabOpenMode, TabOpenOptions } from "@nakama/plugin-api"
 
 import { pinnedTabsScope, tabOpenStyle } from "@/lib/app-settings"
 import { persistedStore } from "@/lib/persisted"
@@ -38,11 +45,24 @@ export interface Tab {
   pinned: boolean
   /** Временная (курсив): следующий документ «browse» откроется вместо неё. */
   preview: boolean
+  /** Правая группа; нет: левая (и все сохранённые до групп). */
+  group?: 1
 }
+
+export type Group = 0 | 1
 
 interface SpaceTabs {
   tabs: Tab[]
+  /** Активная вкладка левой группы. */
   active: string | null
+  /** Активная вкладка правой группы. */
+  side?: string | null
+  /** Группа в фокусе (только пока правая есть). */
+  focus?: Group
+  /** Доля ширины левой группы. */
+  ratio?: number
+  /** Закреплённые других пространств, показанные здесь в правой группе (id). */
+  pinnedRight?: string[]
 }
 
 type Closed = Omit<Tab, "id" | "pinned" | "preview"> & { index: number }
@@ -134,36 +154,120 @@ export function tabSpace(id: string): string | null {
   return Object.entries(tabState.get()).find(([, set]) => set.tabs.some((t) => t.id === id))?.[0] ?? null
 }
 
-/**
- * Видимые вкладки пространства: закреплённые первыми (свои или, при `pinnedTabsScope = all`,
- * всех пространств), затем обычные.
- */
-export function visibleTabs(space = activeSpace()): Tab[] {
-  const everywhere = pinnedTabsScope.get() === "all"
-  const pinned = allPinned()
-    .filter((p) => (everywhere ? spaceExists(p.space) : p.space === space) && pageExists(p.tab.page))
+/** Группа вкладки в её пространстве (закреплённой тоже). */
+export const groupOf = (t: Tab): Group => (t.group === 1 ? 1 : 0)
+
+/** Закреплённые других пространств, видимые в пространстве (`pinnedTabsScope = all`). */
+function foreignPinned(space: string): Tab[] {
+  if (pinnedTabsScope.get() !== "all") return []
+  return allPinned()
+    .filter((p) => p.space !== space && spaceExists(p.space) && pageExists(p.tab.page))
     .map((p) => p.tab)
-  return [...pinned, ...setOf(space).tabs.filter((t) => !t.pinned && pageExists(t.page))]
 }
 
-export function activeTab(space = activeSpace()): Tab | null {
+/** Группа вкладки в пространстве: для своей её группа, для закреплённой другого место в этом пространстве. */
+export function shownGroup(t: Tab, space = activeSpace()): Group {
+  const home = tabSpace(t.id)
+  if (home !== null && home !== space) return setOf(space).pinnedRight?.includes(t.id) ? 1 : 0
+  return groupOf(t)
+}
+
+/** Вкладки пространства в группе (свои и закреплённые других), в том числе выключенных плагинов. */
+function groupTabs(space: string, set: SpaceTabs, g: Group): Tab[] {
+  const right = new Set(set.pinnedRight ?? [])
+  return [...foreignPinned(space).filter((t) => (right.has(t.id) ? 1 : 0) === g), ...set.tabs.filter((t) => groupOf(t) === g)]
+}
+
+/** У пространства есть правая группа. */
+const hasRight = (space: string) => groupTabs(space, setOf(space), 1).some((t) => pageExists(t.page))
+
+const activeOf = (set: SpaceTabs, g: Group) => (g === 0 ? set.active : (set.side ?? null))
+const withActive = (set: SpaceTabs, g: Group, id: string | null): SpaceTabs => (g === 0 ? { ...set, active: id } : { ...set, side: id })
+
+/**
+ * Видимые вкладки группы пространства: закреплённые первыми (свои или, при `pinnedTabsScope = all`,
+ * всех пространств; группа: `shownGroup`), затем обычные этой группы.
+ */
+export function visibleTabs(space = activeSpace(), group: Group = 0): Tab[] {
   const set = setOf(space)
-  return visibleTabs(space).find((t) => t.id === set.active) ?? null
+  const own = set.tabs.filter((t) => !t.pinned && groupOf(t) === group && pageExists(t.page))
+  const everywhere = pinnedTabsScope.get() === "all"
+  const right = new Set(set.pinnedRight ?? [])
+  const pinned = allPinned()
+    .filter((p) => (everywhere ? spaceExists(p.space) : p.space === space) && pageExists(p.tab.page))
+    .filter((p) => (p.space === space ? groupOf(p.tab) : right.has(p.tab.id) ? 1 : 0) === group)
+    .map((p) => p.tab)
+  return [...pinned, ...own]
+}
+
+/** Область разделена: у пространства есть своя правая группа. */
+export const isSplit = (space = activeSpace()) => hasRight(space)
+
+/** Группа в фокусе (правая только пока она есть). */
+export function focusedGroup(space = activeSpace()): Group {
+  return setOf(space).focus === 1 && isSplit(space) ? 1 : 0
+}
+
+/** Доля ширины левой группы. */
+export const splitRatio = (space = activeSpace()) => setOf(space).ratio ?? 0.5
+
+export function activeTab(space = activeSpace(), group: Group = focusedGroup(space)): Tab | null {
+  const id = activeOf(setOf(space), group)
+  return visibleTabs(space, group).find((t) => t.id === id) ?? null
 }
 
 /** Закреплённые стоят в начале массива: порядок внутри групп сохраняется. */
 const ordered = (tabs: Tab[]) => [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)]
 
-/** Порядок недавних активаций (как в VS Code): после закрытия активной выбирается предыдущая из них. */
+/** Порядок недавних активаций групп (как в VS Code): после закрытия активной выбирается предыдущая из них. */
 const recent = new Map<string, string[]>()
+const recentKey = (space: string, g: Group) => `${space}\0${g}`
+
+/**
+ * Согласовать группы: левая опустела, а правая нет, тогда правая становится левой; активная вкладка группы
+ * выбирается из её вкладок (недавняя или первая); правой нет: фокус на левой.
+ */
+function normalize(space: string, set: SpaceTabs): SpaceTabs {
+  let next: SpaceTabs = set
+  // Место закреплённых других пространств учитывается только пока они здесь видны.
+  if (next.pinnedRight?.length) {
+    const foreign = new Set(foreignPinned(space).map((t) => t.id))
+    const keep = next.pinnedRight.filter((id) => foreign.has(id))
+    if (keep.length !== next.pinnedRight.length) next = { ...next, pinnedRight: keep }
+  }
+  const inGroup = (g: Group) => groupTabs(space, next, g)
+  if (inGroup(0).length === 0 && inGroup(1).length > 0) {
+    const tabs = next.tabs.map(({ group: _, ...t }) => t)
+    next = { ...next, tabs, pinnedRight: [], active: next.side ?? null, side: null, focus: 0 }
+    recent.set(recentKey(space, 0), recent.get(recentKey(space, 1)) ?? [])
+    recent.delete(recentKey(space, 1))
+  }
+  for (const g of [0, 1] as const) {
+    const own = inGroup(g)
+    const id = activeOf(next, g)
+    if (id !== null && own.some((t) => t.id === id)) continue
+    const back = [...(recent.get(recentKey(space, g)) ?? [])].reverse().find((r) => own.some((t) => t.id === r))
+    next = withActive(next, g, back ?? own[0]?.id ?? null)
+  }
+  if (inGroup(1).length === 0) next = { ...next, side: null, focus: 0 }
+  if (next.pinnedRight?.length === 0) {
+    const { pinnedRight: _, ...rest } = next
+    next = rest
+  }
+  return next
+}
 
 function update(space: string, fn: (set: SpaceTabs) => SpaceTabs) {
-  const next = fn(setOf(space))
-  if (next.active) {
-    const list = (recent.get(space) ?? []).filter((id) => id !== next.active && next.tabs.some((t) => t.id === id))
-    recent.set(space, [...list, next.active].slice(-50))
+  const next = normalize(space, fn(setOf(space)))
+  for (const g of [0, 1] as const) {
+    const id = activeOf(next, g)
+    if (!id) continue
+    const key = recentKey(space, g)
+    const list = (recent.get(key) ?? []).filter((x) => x !== id && next.tabs.some((t) => t.id === x))
+    recent.set(key, [...list, id].slice(-50))
   }
-  tabState.set({ ...tabState.get(), [space]: { tabs: ordered(next.tabs), active: next.active } })
+  const { tabs, ...rest } = next
+  tabState.set({ ...tabState.get(), [space]: { ...rest, tabs: ordered(tabs) } })
   sync()
 }
 
@@ -185,11 +289,11 @@ export function openSpace(key: string) {
   sync()
 }
 
-/** Куда вставить новую вкладку: после активной, но не среди закреплённых. */
+/** Куда вставить новую вкладку группы: после её активной (нет: в конец), но не среди закреплённых. */
 function insertIndex(tabs: Tab[], active: string | null) {
   const pinned = tabs.filter((t) => t.pinned).length
   const i = tabs.findIndex((t) => t.id === active)
-  return Math.max(pinned, i + 1)
+  return Math.max(pinned, i < 0 ? tabs.length : i + 1)
 }
 
 export interface OpenSpec {
@@ -199,16 +303,29 @@ export interface OpenSpec {
   tooltip?: string
 }
 
-/** Открыть вкладку (или перейти на открытую). Пространство страницы становится открытым. */
-export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
+/**
+ * Открыть вкладку (или перейти на открытую) в группе в фокусе, с `side` в соседней (область
+ * делится). Вкладка ресурса уже есть в другой группе: переход на неё, а с `side` она переезжает в
+ * соседнюю. Где: страница ядра и страница, у которой в открытом пространстве уже есть вкладка
+ * (своя или закреплённая другого), в открытом; иначе открывается пространство страницы.
+ */
+export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpenOptions = {}) {
   const resource = spec.resource ?? null
-  // Закреплённая вкладка видна во всех пространствах: переходим на неё, а не открываем вторую.
-  const pinned =
-    pinnedTabsScope.get() === "all"
-      ? allPinned().find((p) => p.tab.page === spec.page && p.tab.resource === resource && spaceExists(p.space))?.space
-      : undefined
-  const space = pinned ?? spaceOfPage(spec.page) ?? activeSpace()
-  if (space !== activeSpace()) selectedSpace.set(space)
+  const current = activeSpace()
+  // Закреплённая другого пространства, видимая здесь, переход на неё здесь, второй вкладки нет.
+  const foreign = foreignPinned(current).find((t) => t.page === spec.page && t.resource === resource)
+  if (foreign) {
+    if (resource !== null && (spec.title !== undefined || spec.tooltip !== undefined)) describeTab(spec.page, resource, { title: spec.title, tooltip: spec.tooltip })
+    const focus = focusedGroup(current)
+    const g: Group = where.side ? (isSplit(current) ? (focus === 1 ? 0 : 1) : 1) : shownGroup(foreign, current)
+    update(current, (set) => ({ ...withActive(placeForeign(set, foreign.id, g), g, foreign.id), focus: g }))
+    return
+  }
+  const hosted = setOf(current).tabs.some((t) => t.page === spec.page) || foreignPinned(current).some((t) => t.page === spec.page)
+  const space = hosted ? current : (spaceOfPage(spec.page) ?? current)
+  if (space !== current) selectedSpace.set(space)
+  const focus = focusedGroup(space)
+  const target: Group = where.side ? (isSplit(space) ? (focus === 1 ? 0 : 1) : 1) : focus
   const style = tabOpenStyle.get()
   update(space, (set) => {
     const describe = (t: Tab): Tab => ({
@@ -218,39 +335,120 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep") {
     })
     const existing = set.tabs.find((t) => t.page === spec.page && t.resource === resource)
     if (existing) {
-      const tabs = set.tabs.map((t) => (t === existing ? describe({ ...t, preview: t.preview && how === "browse" }) : t))
-      return { tabs, active: existing.id }
+      // Закреплённая остаётся в своей группе: её переносят только явно.
+      const g: Group = where.side && !existing.pinned ? target : groupOf(existing)
+      const tabs = set.tabs.map((t) => {
+        if (t !== existing) return t
+        const next = describe({ ...t, preview: t.preview && how === "browse" })
+        if (g === 1) return { ...next, group: 1 as const }
+        const { group: _, ...left } = next
+        return left
+      })
+      return { ...withActive({ ...set, tabs }, g, existing.id), focus: g }
     }
-    const fresh: Tab = { id: newId(), page: spec.page, resource, title: spec.title, tooltip: spec.tooltip, pinned: false, preview: false }
-    const active = set.tabs.find((t) => t.id === set.active && pageExists(t.page))
-    // Заменить на месте: временную вкладку, текущую вкладку той же страницы или (`replace`) вкладку этой страницы.
+    const fresh: Tab = { id: newId(), page: spec.page, resource, title: spec.title, tooltip: spec.tooltip, pinned: false, preview: false, ...(target === 1 && { group: 1 as const }) }
+    const own = (t: Tab) => groupOf(t) === target
+    const active = set.tabs.find((t) => t.id === activeOf(set, target) && pageExists(t.page))
+    // Заменить на месте (в своей группе): временную вкладку, текущую вкладку той же страницы или (`replace`) вкладку этой страницы.
     let replace: Tab | undefined
     if (resource !== null && how === "replace") {
-      const own = (t: Tab) => t.page === spec.page && !t.pinned
-      replace = active && own(active) ? active : [...set.tabs].reverse().find(own)
+      const mine = (t: Tab) => t.page === spec.page && !t.pinned && own(t)
+      replace = active && mine(active) ? active : [...set.tabs].reverse().find(mine)
     } else if (resource !== null && how !== "new") {
       if (style === "preview" && how === "browse") {
-        replace = set.tabs.find((t) => t.preview && !t.pinned)
+        replace = set.tabs.find((t) => t.preview && !t.pinned && own(t))
         fresh.preview = true
       } else if (style === "explicit" && active && !active.pinned && active.page === spec.page) {
         replace = active
       }
     }
     if (replace) {
-      const target = replace
-      return { tabs: set.tabs.map((t) => (t === target ? fresh : t)), active: fresh.id }
+      const old = replace
+      return { ...withActive({ ...set, tabs: set.tabs.map((t) => (t === old ? fresh : t)) }, target, fresh.id), focus: target }
     }
     const tabs = [...set.tabs]
-    tabs.splice(insertIndex(tabs, set.active), 0, fresh)
-    return { tabs, active: fresh.id }
+    const anchor = activeOf(set, target) ?? [...tabs].reverse().find(own)?.id ?? null
+    tabs.splice(insertIndex(tabs, anchor), 0, fresh)
+    return { ...withActive({ ...set, tabs }, target, fresh.id), focus: target }
   })
 }
 
-/** Перейти на вкладку; вкладка другого пространства (закреплённая) открывает его. */
+/** Закреплённую другого пространства поставить в группу `g` этого пространства. */
+function placeForeign(set: SpaceTabs, id: string, g: Group): SpaceTabs {
+  const rest = (set.pinnedRight ?? []).filter((x) => x !== id)
+  return { ...set, pinnedRight: g === 1 ? [...rest, id] : rest }
+}
+
+/**
+ * Перейти на вкладку. Закреплённая другого пространства, видимая здесь, открывается здесь; другая
+ * вкладка другого пространства в нём.
+ */
 export function activate(id: string) {
-  const space = tabSpace(id) ?? activeSpace()
-  if (space !== activeSpace()) selectedSpace.set(space)
-  update(space, (set) => ({ ...set, active: id }))
+  const current = activeSpace()
+  const foreign = foreignPinned(current).find((t) => t.id === id)
+  if (foreign) {
+    const g = shownGroup(foreign, current)
+    update(current, (set) => ({ ...withActive(set, g, id), focus: g }))
+    return
+  }
+  const space = tabSpace(id) ?? current
+  if (space !== current) selectedSpace.set(space)
+  const tab = setOf(space).tabs.find((t) => t.id === id)
+  const g = tab ? groupOf(tab) : 0
+  update(space, (set) => ({ ...withActive(set, g, id), focus: g }))
+}
+
+/** Фокус на группе (щелчок в её половине). */
+export function focusGroup(g: Group) {
+  const space = activeSpace()
+  if (focusedGroup(space) === g || (g === 1 && !isSplit(space))) return
+  update(space, (set) => ({ ...set, focus: g }))
+}
+
+/**
+ * Перенести вкладку в другую группу (правой нет: область делится). Закреплённая остаётся
+ * закреплённой и на своём месте общего порядка; закреплённая другого пространства меняет место
+ * только в открытом пространстве.
+ */
+export function moveToGroup(id: string, g: Group) {
+  const current = activeSpace()
+  if (foreignPinned(current).some((t) => t.id === id)) {
+    update(current, (set) => ({ ...withActive(placeForeign(set, id, g), g, id), focus: g }))
+    return
+  }
+  const space = tabSpace(id)
+  if (!space) return
+  update(space, (set) => {
+    const tab = set.tabs.find((t) => t.id === id)
+    if (!tab || groupOf(tab) === g) return set
+    const { group: _, ...left } = tab
+    const moved: Tab = g === 1 ? { ...left, group: 1 } : left
+    let tabs: Tab[]
+    if (tab.pinned) tabs = set.tabs.map((t) => (t === tab ? moved : t))
+    else {
+      tabs = set.tabs.filter((t) => t !== tab)
+      tabs.splice(insertIndex(tabs, activeOf(set, g)), 0, moved)
+    }
+    if (space !== activeSpace()) return { ...set, tabs }
+    return { ...withActive({ ...set, tabs }, g, id), focus: g }
+  })
+}
+
+/**
+ * Перенести можно, если группы не сольются обратно: из правой всегда; в правую, если область уже
+ * разделена или слева остаётся другая вкладка.
+ */
+export function canMoveToGroup(tab: Tab, space = activeSpace()) {
+  return shownGroup(tab, space) === 1 || isSplit(space) || visibleTabs(space, 0).some((t) => t.id !== tab.id)
+}
+
+/** Доля ширины левой группы (ручка между группами). */
+export function setSplitRatio(ratio: number) {
+  const space = activeSpace()
+  const set = setOf(space)
+  if (set.ratio === ratio) return
+  tabState.set({ ...tabState.get(), [space]: { ...set, ratio } })
+  tabsRevision.update((n) => n + 1)
 }
 
 /** Временная вкладка → постоянная (двойной клик по вкладке, первая правка). */
@@ -275,14 +473,23 @@ export function setPinned(id: string, pinned: boolean) {
     if (!tab) return set
     const rest = set.tabs.filter((t) => t !== tab)
     const at = rest.filter((t) => t.pinned).length
+    // Группа не меняется: закреплённая остаётся там, где её закрепили.
     rest.splice(at, 0, { ...tab, pinned, preview: false })
     return { ...set, tabs: rest }
   })
+  refreshOthers(space)
+}
+
+/** Закреплённая пропала из других пространств или появилась в них: согласовать их группы. */
+function refreshOthers(space: string) {
+  if (pinnedTabsScope.get() !== "all") return
+  for (const other of Object.keys(tabState.get())) if (other !== space) update(other, (set) => set)
 }
 
 /** После закрытия активной выбирается недавно активная из оставшихся, иначе соседняя справа или слева. */
 function closeIds(space: string, ids: Set<string>) {
   if (ids.size === 0) return
+  const closedPinned = setOf(space).tabs.some((t) => t.pinned && ids.has(t.id))
   update(space, (set) => {
     const visible = set.tabs.filter((t) => pageExists(t.page))
     const closed = closedTabs.get(space) ?? []
@@ -290,23 +497,28 @@ function closeIds(space: string, ids: Set<string>) {
       if (ids.has(t.id)) closed.push({ page: t.page, resource: t.resource, title: t.title, tooltip: t.tooltip, index })
     })
     closedTabs.set(space, closed.slice(-20))
-    let active = set.active
-    if (active && ids.has(active)) {
-      const left = new Set(visible.filter((t) => !ids.has(t.id)).map((t) => t.id))
-      const previous = [...(recent.get(space) ?? [])].reverse().find((id) => left.has(id))
-      const i = visible.findIndex((t) => t.id === active)
-      const after = visible.slice(i + 1).find((t) => !ids.has(t.id))
-      const before = visible.slice(0, i).reverse().find((t) => !ids.has(t.id))
-      active = previous ?? (after ?? before)?.id ?? null
+    let next: SpaceTabs = { ...set, tabs: set.tabs.filter((t) => !ids.has(t.id)) }
+    for (const g of [0, 1] as const) {
+      const active = activeOf(set, g)
+      if (!active || !ids.has(active)) continue
+      const mine = visible.filter((t) => groupOf(t) === g)
+      const left = new Set(mine.filter((t) => !ids.has(t.id)).map((t) => t.id))
+      const previous = [...(recent.get(recentKey(space, g)) ?? [])].reverse().find((id) => left.has(id))
+      const i = mine.findIndex((t) => t.id === active)
+      const after = mine.slice(i + 1).find((t) => !ids.has(t.id))
+      const before = mine.slice(0, i).reverse().find((t) => !ids.has(t.id))
+      next = withActive(next, g, previous ?? (after ?? before)?.id ?? null)
     }
-    return { tabs: set.tabs.filter((t) => !ids.has(t.id)), active }
+    return next
   })
+  if (closedPinned) refreshOthers(space)
 }
 
-/** Закрыть вкладки; закреплённые не закрываются (их сначала открепляют). */
+/** Закрыть вкладки группы вкладки `id` (нет: группы в фокусе); закреплённые не закрываются (их сначала открепляют). */
 export function closeTabs(which: "one" | "others" | "right" | "all", id: string | null) {
   const space = activeSpace()
-  const tabs = visibleTabs(space)
+  const tab = id ? [...visibleTabs(space, 0), ...visibleTabs(space, 1)].find((t) => t.id === id) : undefined
+  const tabs = visibleTabs(space, tab ? shownGroup(tab, space) : focusedGroup(space))
   const i = tabs.findIndex((t) => t.id === id)
   const pick =
     which === "one" ? tabs.filter((t) => t.id === id) : which === "others" ? tabs.filter((t) => t.id !== id) : which === "right" ? tabs.slice(i + 1) : tabs
@@ -322,20 +534,21 @@ export function reopenClosed() {
   while (k >= 0 && !pageExists(closed[k].page)) k--
   if (k < 0) return
   const [c] = closed.splice(k, 1)
+  const g = focusedGroup(space)
   update(space, (set) => {
     const existing = set.tabs.find((t) => t.page === c.page && t.resource === c.resource)
-    if (existing) return { ...set, active: existing.id }
-    const tab: Tab = { id: newId(), page: c.page, resource: c.resource, title: c.title, tooltip: c.tooltip, pinned: false, preview: false }
+    if (existing) return { ...withActive(set, groupOf(existing), existing.id), focus: groupOf(existing) }
+    const tab: Tab = { id: newId(), page: c.page, resource: c.resource, title: c.title, tooltip: c.tooltip, pinned: false, preview: false, ...(g === 1 && { group: 1 as const }) }
     const tabs = [...set.tabs]
     const pinned = tabs.filter((t) => t.pinned).length
     tabs.splice(Math.min(tabs.length, Math.max(pinned, c.index)), 0, tab)
-    return { tabs, active: tab.id }
+    return { ...withActive({ ...set, tabs }, g, tab.id), focus: g }
   })
 }
 
 /** Ctrl+Tab / Ctrl+Shift+Tab: по кругу. */
 export function cycle(step: 1 | -1) {
-  const tabs = visibleTabs()
+  const tabs = visibleTabs(activeSpace(), focusedGroup())
   if (tabs.length === 0) return
   const i = tabs.findIndex((t) => t.id === activeTab()?.id)
   activate(tabs[(i + step + tabs.length) % tabs.length].id)
@@ -344,7 +557,9 @@ export function cycle(step: 1 | -1) {
 /** Перетаскивание: вкладку `id` на место `to` среди видимых (внутри своей группы). */
 export function moveTab(id: string, to: number) {
   const space = activeSpace()
-  const strip = visibleTabs(space)
+  // Закреплённая может быть из другого пространства: её группа здесь по `shownGroup`.
+  const own = setOf(space).tabs.find((t) => t.id === id) ?? allPinned().find((p) => p.tab.id === id)?.tab
+  const strip = visibleTabs(space, own ? shownGroup(own, space) : 0)
   const moved = strip.find((t) => t.id === id)
   if (!moved) return
   if (moved.pinned) {
@@ -385,9 +600,25 @@ export function tabResources(page: string): string[] {
   return Object.values(tabState.get()).flatMap((s) => s.tabs.filter((t) => t.page === page && t.resource !== null).map((t) => t.resource!))
 }
 
+/** Ресурсы страницы на экране: активные вкладки обеих групп открытого пространства. */
+export function shownResources(page: string): string[] {
+  const space = activeSpace()
+  const out: string[] = []
+  for (const g of [0, 1] as const) {
+    const tab = activeTab(space, g)
+    if (tab?.page === page && tab.resource !== null) out.push(tab.resource)
+  }
+  return out
+}
+
+/** Ресурс активной вкладки страницы: в группе в фокусе, иначе в другой. */
 export function activeResource(page: string): string | null {
-  const tab = activeTab()
-  return tab?.page === page ? tab.resource : null
+  const g = focusedGroup()
+  for (const group of [g, g === 0 ? 1 : 0] as const) {
+    const tab = activeTab(activeSpace(), group)
+    if (tab?.page === page) return tab.resource
+  }
+  return null
 }
 
 export function describeTab(page: string, resource: string, d: { title?: string; tooltip?: string }) {

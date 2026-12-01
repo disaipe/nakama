@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
-import { useFind, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useFind, usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { CodeIcon, EyeIcon, SparklesIcon } from "lucide-react"
 
@@ -34,7 +34,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
   const EditorOverlays = createEditorOverlays(ctx, library)
 
   /** Вид CodeMirror; состояние и история правок живут в сессии и переживают смену режима. */
-  function Editor({ session, look }: { session: DocSession; look: string }) {
+  function Editor({ session, look, focus }: { session: DocSession; look: string; focus: boolean }) {
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<ReturnType<DocSession["attach"]>>(null)
     const ready = session.state !== null
@@ -43,11 +43,14 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       view.current = session.attach(host.current)
       // Состояние документа живёт дольше вида: оформление живого просмотра по текущей настройке.
       view.current?.dispatch({ effects: refreshLive.of(null) })
-      view.current?.focus()
+      // Курсор только в группе в фокусе: документ соседней группы фокус не забирает.
+      if (focus) view.current?.focus()
       return () => {
         view.current = null
         session.detach()
       }
+      // focus не зависимость: смена фокуса группы не пересоздаёт вид.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session, ready])
     // Открыли из поиска или «Ссылок на файл»: выделить совпадение и прокрутить к нему.
     useEffect(() => {
@@ -117,13 +120,17 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     )
   }
 
-  /** Документ и окна синхронизации (они открываются и из дерева, поэтому при любом документе). */
+  /**
+   * Документ своей группы и окна синхронизации (они открываются и из дерева, поэтому при любом
+   * документе; при двух копиях страницы у главной).
+   */
   return function EditorPage() {
+    const { primary } = usePagePlace()
     return (
       <>
         <Body />
-        <SyncDialog />
-        <HistoryDialog />
+        {primary && <SyncDialog />}
+        {primary && <HistoryDialog />}
       </>
     )
   }
@@ -132,7 +139,8 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     const t = useT(ctx)
     useObservable(library)
     useObservable(library.sync)
-    const session = library.session
+    const place = usePagePlace()
+    const session = library.sessionAt(place.resource)
     useObservable(session)
     const [stored, setStored] = useSetting<string>(ctx, "mode", "live")
     const [, setLastEditor] = useSetting<string>(ctx, "editorMode", "")
@@ -172,7 +180,10 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
 
     // Ctrl+E: просмотр ↔ редактор, Ctrl+Shift+E: текст ↔ умный редактор, Ctrl+S: сохранить сейчас.
     // По коду клавиши: работает и в русской раскладке.
+    // Клавиши: страницы в группе в фокусе (в разделённой области копий страницы две).
+    const focused = place.focused
     useEffect(() => {
+      if (!focused) return
       const onKey = (e: KeyboardEvent) => {
         if (!(e.ctrlKey || e.metaKey) || e.altKey) return
         if (e.shiftKey) {
@@ -195,11 +206,11 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       }
       document.addEventListener("keydown", onKey, true)
       return () => document.removeEventListener("keydown", onKey, true)
-    }, [mode, setMode, session, showFind])
+    }, [mode, setMode, session, showFind, focused])
 
     if (!session) {
       // Не заметка (картинка, PDF, другое): просмотр файла.
-      const file = library.activeFile
+      const file = library.viewFileAt(place.resource)
       if (file)
         return (
           <>
@@ -261,7 +272,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
         ) : session.state === null ? (
           !session.problem && <p className="text-sm text-muted-foreground">{t("status.loading")}</p>
         ) : mode !== "preview" ? (
-          <Editor key={`${session.file.root}\0${session.file.path}\0${wiki}\0${mode}`} session={session} look={look.key} />
+          <Editor key={`${session.file.root}\0${session.file.path}\0${wiki}\0${mode}`} session={session} look={look.key} focus={place.focused} />
         ) : (
           <>
             <PreviewFind target={previewRef} find={find} content={session.text()} />

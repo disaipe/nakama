@@ -104,6 +104,9 @@
     "switch": "Switch space"
   },
   "tabs": {
+    "moveRight": "Move to the right group",
+    "moveLeft": "Move to the left group",
+    "splitResize": "Width of the tab groups",
     "label": "Open tabs",
     "pin": "Pin tab",
     "unpin": "Unpin tab",

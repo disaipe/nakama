@@ -5,11 +5,11 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { useTranslation } from "react-i18next"
-import { useRef, type CSSProperties } from "react"
+import { type CSSProperties } from "react"
 
 import { TopBar } from "@/components/top-bar"
-import { useTabs, useTabScrollMemory } from "@/components/use-tabs"
-import { MainOutlet } from "@/plugins/ui/main-outlet"
+import { useTabs } from "@/components/use-tabs"
+import { ContentArea } from "@/components/content-area"
 import { Toaster } from "@/components/ui/sonner"
 import { PluginOverlays } from "@/plugins/ui/plugin-overlays"
 import { SettingsDialog } from "@/plugins/ui/settings-dialog"
@@ -24,10 +24,7 @@ export default function App() {
   const { t } = useTranslation()
   const title = useCurrentPageTitle(t("app.home"))
   const widths = usePanelWidths()
-  const { tabs, active } = useTabs()
-  // Область контента прокручивается сама (полоса между панелями, а не у края окна поверх правой).
-  const content = useRef<HTMLElement>(null)
-  useTabScrollMemory(content, active?.id ?? null)
+  const { tabs } = useTabs()
   return (
     // Ширина левой панели задаётся через переменную shadcn sidebar; правая задаёт свою в SidebarRight.
     // Окно: колонка: верхняя полоса на всю ширину, под ней панели и область контента.
@@ -36,18 +33,16 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <SidebarLeft width={widths.left} maxWidth={widths.maxLeft} />
         {/* min-w-0: широкое содержимое (картинка, длинный код) не раздвигает колонку за пределы окна.
-            overflow-y-auto: своя прокрутка области контента (полоса между панелями), прилипающие блоки страниц: top-0. */}
-        <SidebarInset ref={content} className="min-h-0 min-w-0 overflow-y-auto">
-          <div className="flex flex-1 flex-col gap-4 p-4">
-            <MainOutlet
-              home={
-                <>
-                  <div className="mx-auto h-24 w-full max-w-3xl rounded-xl bg-muted/50" />
-                  <div className="mx-auto h-screen w-full max-w-3xl rounded-xl bg-muted/50" />
-                </>
-              }
-            />
-          </div>
+            Прокрутка у каждой группы своя (полоса между панелями), прилипающие блоки страниц: top-0. */}
+        <SidebarInset className="min-h-0 min-w-0 overflow-hidden">
+          <ContentArea
+            home={
+              <>
+                <div className="mx-auto h-24 w-full max-w-3xl rounded-xl bg-muted/50" />
+                <div className="mx-auto h-screen w-full max-w-3xl rounded-xl bg-muted/50" />
+              </>
+            }
+          />
         </SidebarInset>
         <SidebarRight width={widths.right} maxWidth={widths.maxRight}>
           <PluginSidebarSections side="right" />

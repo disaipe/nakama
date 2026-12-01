@@ -547,17 +547,20 @@ export class Library extends Observable {
     return this.ctx.settings.get<boolean>("showAllFiles", false)
   }
 
-  /** Файл активной вкладки, если это не заметка (картинка, PDF, другое), для просмотра. */
-  get activeFile(): FileRef | null {
-    const r = this.ctx.tabs.active(EDITOR_PAGE)
-    const file = r ? this.fileOf(r) : null
+  /** Файл вкладки `resource`, если это не заметка (картинка, PDF, другое), для просмотра. */
+  viewFileAt(resource: string | null): FileRef | null {
+    const file = resource ? this.fileOf(resource) : null
     return file && fileKind(file.path) !== "note" ? file : null
   }
 
-  /** Документ активной вкладки. */
+  /** Документ вкладки `resource` (страница берёт ресурс своей группы). */
+  sessionAt(resource: string | null): DocSession | null {
+    return resource ? (this.sessions.get(resource) ?? null) : null
+  }
+
+  /** Документ активной вкладки группы в фокусе (заголовок страницы, оглавление). */
   get session(): DocSession | null {
-    const r = this.ctx.tabs.active(EDITOR_PAGE)
-    return r ? (this.sessions.get(r) ?? null) : null
+    return this.sessionAt(this.ctx.tabs.active(EDITOR_PAGE))
   }
 
   /** Файл по ресурсу вкладки: папка библиотеки: самый длинный подходящий префикс. */
@@ -569,13 +572,13 @@ export class Library extends Observable {
     return root ? { root, path: resource.slice(root.length + 1) } : null
   }
 
-  /** Вкладки изменились: документ для активной создать, для закрытых сохранить и убрать. */
+  /** Вкладки изменились: документы для видимых (обе группы) создать, для закрытых сохранить и убрать. */
   private syncSessions() {
-    const active = this.ctx.tabs.active(EDITOR_PAGE)
-    if (active && !this.sessions.has(active)) {
-      const file = this.fileOf(active)
-      // Документ с текстом только у заметок; остальное показывает просмотр (activeFile).
-      if (file && fileKind(file.path) === "note") this.addSession(active, file)
+    for (const shown of this.ctx.tabs.shown(EDITOR_PAGE)) {
+      if (this.sessions.has(shown)) continue
+      const file = this.fileOf(shown)
+      // Документ с текстом только у заметок; остальное показывает просмотр (viewFileAt).
+      if (file && fileKind(file.path) === "note") this.addSession(shown, file)
     }
     const open = new Set(this.ctx.tabs.list(EDITOR_PAGE))
     for (const [r, s] of this.sessions) if (!open.has(r)) void this.dropSession(r, s)

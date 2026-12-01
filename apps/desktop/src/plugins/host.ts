@@ -57,6 +57,7 @@ import {
   openTab,
   retargetTabs,
   setTabBusy,
+  shownResources,
   sync,
   tabResources,
   tabsRevision,
@@ -780,10 +781,11 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       },
     },
     tabs: {
-      open: (tab, how) => openTab({ ...tab, page: `${id}.${tab.page}` }, how),
+      open: (tab, how, where) => openTab({ ...tab, page: `${id}.${tab.page}` }, how, where),
       keep: (page, resource) => keepTab((t) => t.page === `${id}.${page}` && t.resource === resource),
       active: (page) => activeResource(`${id}.${page}`),
       list: (page) => tabResources(`${id}.${page}`),
+      shown: (page) => shownResources(`${id}.${page}`),
       update: (page, resource, tab) => describeTab(`${id}.${page}`, resource, tab),
       setBusy: (page, resource, busy) => {
         if (!busyTracked.has(id)) {

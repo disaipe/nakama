@@ -1,6 +1,6 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { LoaderCircleIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
+import { ArrowLeftToLineIcon, ArrowRightToLineIcon, LoaderCircleIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
 import { cn } from "cn"
 import type { MenuItem } from "@nakama/plugin-api"
 
@@ -24,10 +24,13 @@ import {
 import {
   activate,
   activeTab,
+  canMoveToGroup,
   closeTabs,
   cycle,
+  focusedGroup,
   keepTab,
   moveTab,
+  moveToGroup,
   openSpace,
   pinnedSpaces,
   reopenClosed,
@@ -36,11 +39,14 @@ import {
   setSpacePinned,
   tabBusy,
   tabSpace,
+  visibleTabs,
+  type Group,
   type Tab,
 } from "@/plugins/tabs"
 import { BadgePill } from "./space-badge"
 import { useSpaces, type SpaceView } from "./use-spaces"
-import { useTabs } from "./use-tabs"
+import { splitEdge } from "@/lib/split"
+import { useGroups, type GroupView } from "./use-tabs"
 
 /** Текст вкладки: свой (имя файла) или заголовок страницы. */
 function useTitle(): (tab: Tab) => string {
@@ -58,7 +64,10 @@ function useTitle(): (tab: Tab) => string {
   }
 }
 
-/** Клавиши вкладок: Ctrl+W (в `[data-capture-keys]`: Ctrl+Shift+W), Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T. */
+/**
+ * Клавиши вкладок (группы в фокусе): Ctrl+W (в `[data-capture-keys]`: Ctrl+Shift+W), Ctrl+Tab /
+ * Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T, Ctrl+\: перенести вкладку в другую группу.
+ */
 function useTabKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -77,6 +86,10 @@ function useTabKeys() {
       else if (e.code === "PageDown" && !e.shiftKey) act(() => cycle(1))
       else if (e.code === "PageUp" && !e.shiftKey) act(() => cycle(-1))
       else if (e.code === "KeyT" && e.shiftKey) act(reopenClosed)
+      else if (e.code === "Backslash" && !e.shiftKey && !captured) {
+        const tab = activeTab()
+        if (tab && canMoveToGroup(tab)) act(() => moveToGroup(tab.id, focusedGroup() === 0 ? 1 : 0))
+      }
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
@@ -85,29 +98,27 @@ function useTabKeys() {
 
 /**
  * Полоса вкладок в шапке (как в VS Code): ярлыки пространств, закреплённые первыми, перетаскивание, меню,
- * средняя кнопка. `title`: вкладок нет: вместо них заголовок открытой страницы.
+ * средняя кнопка. Область разделена: две полосы, каждая над своей группой (граница по `splitEdge`).
+ * `title`: вкладок нет: вместо них заголовок открытой страницы.
  */
 export function TabStrip({ title: pageTitle }: { title?: string }) {
-  const { t } = useTranslation()
-  const busy = useStore(tabBusy)
-  const { tabs, active } = useTabs()
-  const title = useTitle()
-  const all = useStore(pages)
+  const { groups, focus, split } = useGroups()
   const spaceList = useSpaces()
-  // Закреплённые видны во всех пространствах, у них иконка своего пространства.
-  const everywhere = useStore(pinnedTabsScope) === "all"
-  const strip = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null)
   const launchers = useStore(pinnedSpaces)
     .map((key) => spaceList.find((s) => s.key === key))
     .filter((s): s is SpaceView => !!s)
+  const edge = useStore(splitEdge)
+  const left = useRef<HTMLDivElement>(null)
+  const [width, setWidth] = useState<number | null>(null)
   useTabKeys()
 
-  // Активная вкладка всегда видна.
-  useEffect(() => {
-    if (!active) return
-    strip.current?.querySelector(`[data-tab-id="${active.id}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
-  }, [active, tabs.length])
+  // Левая полоса кончается там, где начинается правая группа: черта между полосами стоит ровно над
+  // её левой границей (8 = `gap-1` полосы + `mx-1` черты), вкладки справа с тем же отступом, что слева.
+  useLayoutEffect(() => {
+    const el = left.current
+    if (!split || edge === null || !el) return setWidth(null)
+    setWidth(Math.max(120, Math.round(edge - el.getBoundingClientRect().left - 8)))
+  }, [split, edge])
 
   const heading = (
     <Breadcrumb className="min-w-0">
@@ -118,14 +129,60 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
       </BreadcrumbList>
     </Breadcrumb>
   )
-  if (tabs.length === 0 && launchers.length === 0) return pageTitle === undefined ? null : heading
+  const tabs = groups[0].tabs
+  if (tabs.length === 0 && !split && launchers.length === 0) return pageTitle === undefined ? null : heading
+
+  return (
+    <div className="flex h-full min-w-0 flex-1 items-center gap-1">
+      <div ref={left} className="flex h-full min-w-0 items-center gap-1" style={split && width !== null ? { width, flex: "none" } : { flex: "1 1 0%" }}>
+        {launchers.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1 py-1" data-testid="space-launchers">
+            {launchers.map((s) => (
+              <SpaceLauncher key={s.key} space={s} />
+            ))}
+            <div className="mx-1 h-4 w-px bg-border" aria-hidden />
+          </div>
+        )}
+        {tabs.length === 0 && pageTitle !== undefined && heading}
+        <GroupStrip group={0} view={groups[0]} focused={focus === 0} split={split} />
+      </div>
+      {split && (
+        <>
+          <div className="mx-1 h-full w-px shrink-0 bg-border" aria-hidden />
+          <GroupStrip group={1} view={groups[1]} focused={focus === 1} split={split} />
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Полоса вкладок одной группы. */
+function GroupStrip({ group, view, focused, split }: { group: Group; view: GroupView; focused: boolean; split: boolean }) {
+  const { t } = useTranslation()
+  const busy = useStore(tabBusy)
+  const { tabs, active } = view
+  const title = useTitle()
+  const all = useStore(pages)
+  const spaceList = useSpaces()
+  const launchers = useStore(pinnedSpaces)
+  // Закреплённые видны во всех пространствах, у них иконка своего пространства.
+  const everywhere = useStore(pinnedTabsScope) === "all"
+  const strip = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ id: string; x: number; moved: boolean } | null>(null)
+
+  // Активная вкладка всегда видна.
+  useEffect(() => {
+    if (!active) return
+    strip.current?.querySelector(`[data-tab-id="${active.id}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  }, [active, tabs.length])
 
   const menu = (e: React.MouseEvent, tab: Tab) => {
     e.preventDefault()
     const i = tabs.indexOf(tab)
     // Пространство вкладки показано ярлыком на полосу (закреплённая может быть из чужого пространства).
     const space = spaceList.find((s) => s.key === (tabSpace(tab.id) ?? activeSpace()))
-    const spacePinned = !!space && launchers.some((s) => s.key === space.key)
+    const spacePinned = !!space && launchers.includes(space.key)
+    const other: Group = group === 0 ? 1 : 0
     const items: MenuItem[] = [
       tab.pinned
         ? { label: t("tabs.unpin"), icon: PinIcon, onSelect: () => setPinned(tab.id, false) }
@@ -137,11 +194,18 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
               : { label: t("tabs.pinSpace", { name: space.label }), icon: PinIcon, onSelect: () => setSpacePinned(space.key, true) },
           ]
         : []),
+      {
+        label: t(other === 1 ? "tabs.moveRight" : "tabs.moveLeft"),
+        icon: other === 1 ? ArrowRightToLineIcon : ArrowLeftToLineIcon,
+        shortcut: "Ctrl+\\",
+        disabled: !canMoveToGroup(tab),
+        onSelect: () => moveToGroup(tab.id, other),
+      },
       { type: "separator" },
       { label: t("tabs.close"), icon: XIcon, shortcut: "Ctrl+W", disabled: tab.pinned, onSelect: () => closeTabs("one", tab.id) },
       { label: t("tabs.closeOthers"), disabled: !tabs.some((x) => x !== tab && !x.pinned), onSelect: () => closeTabs("others", tab.id) },
       { label: t("tabs.closeRight"), disabled: !tabs.slice(i + 1).some((x) => !x.pinned), onSelect: () => closeTabs("right", tab.id) },
-      { label: t("tabs.closeAll"), disabled: !tabs.some((x) => !x.pinned), onSelect: () => closeTabs("all", null) },
+      { label: t("tabs.closeAll"), disabled: !tabs.some((x) => !x.pinned), onSelect: () => closeTabs("all", tab.id) },
     ]
     // Пункты плагина страницы (например, «Показать в библиотеке»).
     const page = all.find((p) => p.key === tab.page)
@@ -162,7 +226,8 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
     contextMenu.set({ pluginId: page?.pluginId ?? "core", x: e.clientX, y: e.clientY, items, returnFocus: e.currentTarget as HTMLElement })
   }
 
-  // Перетаскивание: после сдвига на 5 px вкладка едет за указателем внутри своей группы.
+  // Перетаскивание: после сдвига на 5 px вкладка едет за указателем внутри своей группы; над полосой
+  // другой группы, переезжает в неё.
   const onPointerDown = (e: ReactPointerEvent, tab: Tab) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest("[data-tab-action]")) return
     drag.current = { id: tab.id, x: e.clientX, moved: false }
@@ -172,15 +237,25 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
       if (!d.moved && Math.abs(ev.clientX - d.x) < 5) return
       d.moved = true
       document.documentElement.dataset.draggingTab = ""
-      const els = [...(strip.current?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? [])]
-      const from = els.findIndex((el) => el.dataset.tabId === d.id)
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-tab-group]")
+      const into = over ? (Number(over.dataset.tabGroup) as Group) : null
+      const cur = tabSpace(d.id) !== null ? document.querySelector<HTMLElement>(`[data-tab-id="${d.id}"]`)?.closest<HTMLElement>("[data-tab-group]") : null
+      const from = cur ? (Number(cur.dataset.tabGroup) as Group) : group
+      if (into !== null && into !== from) {
+        const moving = visibleTabsOf(d.id)
+        if (moving && canMoveToGroup(moving)) moveToGroup(d.id, into)
+        return
+      }
+      const host = cur ?? strip.current
+      const els = [...(host?.querySelectorAll<HTMLElement>("[data-tab-id]") ?? [])]
+      const at = els.findIndex((el) => el.dataset.tabId === d.id)
       let to = els.findIndex((el) => {
         const r = el.getBoundingClientRect()
         return ev.clientX < r.left + r.width / 2
       })
       if (to < 0) to = els.length
-      if (to > from) to -= 1
-      if (to !== from) moveTab(d.id, to)
+      if (to > at) to -= 1
+      if (to !== at) moveTab(d.id, to)
     }
     const onUp = () => {
       window.removeEventListener("pointermove", onMove)
@@ -194,117 +269,114 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
-      {launchers.length > 0 && (
-        <div className="flex shrink-0 items-center gap-1 py-1" data-testid="space-launchers">
-          {launchers.map((s) => (
-            <SpaceLauncher key={s.key} space={s} />
-          ))}
-          <div className="mx-1 h-4 w-px bg-border" aria-hidden />
-        </div>
-      )}
-      {tabs.length === 0 && pageTitle !== undefined && heading}
-      <div
-        ref={strip}
-        role="tablist"
-        aria-label={t("tabs.label")}
-        className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
-        data-testid="tab-strip"
-        onWheel={(e) => {
-          if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY
-        }}
-      >
-        {tabs.map((tab, i) => {
-          const isActive = tab.id === active?.id
-          const text = title(tab)
-          const pinnedEnd = tab.pinned && !tabs[i + 1]?.pinned
-          const space = everywhere && tab.pinned ? spaceList.find((s) => s.key === tabSpace(tab.id)) : undefined
-          const SpaceIcon = space?.icon
-          return (
-            <div
-              key={tab.id}
-              role="tab"
-              tabIndex={isActive ? 0 : -1}
-              aria-selected={isActive}
-              title={space ? `${tab.tooltip ?? text}\n${t("tabs.space", { name: space.label })}` : (tab.tooltip ?? text)}
-              className={cn(
-                "group/tab flex h-8 max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1 rounded-md pr-1 pl-2.5 text-sm text-muted-foreground outline-none select-none",
-                "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                isActive && "bg-accent text-foreground",
-                pinnedEnd && "mr-2",
-              )}
-              data-tab-id={tab.id}
-              data-page={tab.page}
-              data-resource={tab.resource ?? undefined}
-              data-active={isActive || undefined}
-              data-pinned={tab.pinned || undefined}
-              data-preview={tab.preview || undefined}
-              data-space={space?.key}
-              onClick={() => !drag.current?.moved && activate(tab.id)}
-              onDoubleClick={() => keepTab((x) => x.id === tab.id)}
-              onAuxClick={(e) => {
-                if (e.button === 1 && !tab.pinned) {
-                  e.preventDefault()
+    <div
+      ref={strip}
+      role="tablist"
+      aria-label={t("tabs.label")}
+      className={cn("no-scrollbar flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1", split && !focused && "opacity-80")}
+      data-testid={group === 0 ? "tab-strip" : "tab-strip-right"}
+      data-tab-group={group}
+      data-focused={focused || undefined}
+      onWheel={(e) => {
+        if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY
+      }}
+    >
+      {tabs.map((tab, i) => {
+        const isActive = tab.id === active?.id
+        const text = title(tab)
+        const pinnedEnd = tab.pinned && !tabs[i + 1]?.pinned
+        const space = everywhere && tab.pinned ? spaceList.find((s) => s.key === tabSpace(tab.id)) : undefined
+        const SpaceIcon = space?.icon
+        return (
+          <div
+            key={tab.id}
+            role="tab"
+            tabIndex={isActive ? 0 : -1}
+            aria-selected={isActive}
+            title={space ? `${tab.tooltip ?? text}\n${t("tabs.space", { name: space.label })}` : (tab.tooltip ?? text)}
+            className={cn(
+              "group/tab flex h-8 max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1 rounded-md pr-1 pl-2.5 text-sm text-muted-foreground outline-none select-none",
+              "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              // Активная вкладка группы без фокуса бледнее: видно, куда откроется следующая.
+              isActive && (focused || !split ? "bg-accent text-foreground" : "bg-accent/50 text-foreground"),
+              pinnedEnd && "mr-2",
+            )}
+            data-tab-id={tab.id}
+            data-page={tab.page}
+            data-resource={tab.resource ?? undefined}
+            data-active={isActive || undefined}
+            data-pinned={tab.pinned || undefined}
+            data-preview={tab.preview || undefined}
+            data-space={space?.key}
+            onClick={() => !drag.current?.moved && activate(tab.id)}
+            onDoubleClick={() => keepTab((x) => x.id === tab.id)}
+            onAuxClick={(e) => {
+              if (e.button === 1 && !tab.pinned) {
+                e.preventDefault()
+                closeTabs("one", tab.id)
+              }
+            }}
+            onMouseDown={(e) => e.button === 1 && e.preventDefault()}
+            onPointerDown={(e) => onPointerDown(e, tab)}
+            onContextMenu={(e) => menu(e, tab)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                e.preventDefault()
+                const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length]
+                activate(next.id)
+                requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>(`[data-tab-id="${next.id}"]`)?.focus())
+              }
+            }}
+          >
+            {isTabBusy(busy, tab) && (
+              <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-tab-busy aria-label={t("tabs.busy")} />
+            )}
+            {SpaceIcon && <SpaceIcon className="size-3.5 shrink-0" aria-hidden data-tab-space-icon />}
+            <span className={cn("truncate", tab.preview && "italic")}>{text}</span>
+            {tab.pinned ? (
+              <button
+                type="button"
+                tabIndex={-1}
+                className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-foreground/10"
+                aria-label={t("tabs.unpin")}
+                title={t("tabs.unpin")}
+                data-tab-action="unpin"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setPinned(tab.id, false)
+                }}
+              >
+                <PinIcon className="size-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                tabIndex={-1}
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100",
+                  isActive && "opacity-100",
+                )}
+                aria-label={t("tabs.close")}
+                title={t("tabs.close")}
+                data-tab-action="close"
+                onClick={(e) => {
+                  e.stopPropagation()
                   closeTabs("one", tab.id)
-                }
-              }}
-              onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-              onPointerDown={(e) => onPointerDown(e, tab)}
-              onContextMenu={(e) => menu(e, tab)}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                  e.preventDefault()
-                  const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length]
-                  activate(next.id)
-                  requestAnimationFrame(() => strip.current?.querySelector<HTMLElement>(`[data-tab-id="${next.id}"]`)?.focus())
-                }
-              }}
-            >
-              {isTabBusy(busy, tab) && (
-                <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-tab-busy aria-label={t("tabs.busy")} />
-              )}
-              {SpaceIcon && <SpaceIcon className="size-3.5 shrink-0" aria-hidden data-tab-space-icon />}
-              <span className={cn("truncate", tab.preview && "italic")}>{text}</span>
-              {tab.pinned ? (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm hover:bg-foreground/10"
-                  aria-label={t("tabs.unpin")}
-                  title={t("tabs.unpin")}
-                  data-tab-action="unpin"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setPinned(tab.id, false)
-                  }}
-                >
-                  <PinIcon className="size-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded-sm opacity-0 group-hover/tab:opacity-100 hover:bg-foreground/10 focus-visible:opacity-100",
-                    isActive && "opacity-100",
-                  )}
-                  aria-label={t("tabs.close")}
-                  title={t("tabs.close")}
-                  data-tab-action="close"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    closeTabs("one", tab.id)
-                  }}
-                >
-                  <XIcon className="size-3.5" />
-                </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
+                }}
+              >
+                <XIcon className="size-3.5" />
+              </button>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
+}
+
+/** Вкладка по id в открытом пространстве (для перетаскивания между группами). */
+function visibleTabsOf(id: string): Tab | undefined {
+  return [...visibleTabs(activeSpace(), 0), ...visibleTabs(activeSpace(), 1)].find((t) => t.id === id)
 }
 
 /**

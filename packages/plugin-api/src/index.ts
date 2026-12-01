@@ -8,7 +8,7 @@
  * Во время выполнения этот модуль, `react`, `react/jsx-runtime` и `react-dom`
  * плагину отдаёт приложение (их нельзя включать в бандл плагина).
  */
-import { useSyncExternalStore, type ComponentType } from "react"
+import { createContext, useContext, useSyncExternalStore, type ComponentType } from "react"
 
 export * from "./find.ts"
 
@@ -130,7 +130,10 @@ export interface PageSpec {
   component: ComponentType
   /**
    * Пространство страницы (см. `SpaceSpec`): открыли страницу, открывается и её пространство.
-   * У каждого пространства свой набор вкладок; он сохраняется между запусками.
+   * У каждого пространства свой набор вкладок; он сохраняется между запусками. Исключение: в
+   * открытом пространстве уже есть вкладка этой страницы (например, закреплённая из её пространства,
+   * открытая рядом с другой страницей): новая вкладка открывается там же. Страница должна
+   * работать и вне своего пространства: левые секции тогда чужие.
    */
   space?: string
   /** Дополнительные пункты меню вкладки этой страницы (например, «Показать в библиотеке»); `resource`: ресурс вкладки. */
@@ -163,6 +166,51 @@ export interface TabSpec {
  *   не заменяются. Настройку приложения не учитывает.
  */
 export type TabOpenMode = "browse" | "keep" | "new" | "replace"
+
+/** Где открыть вкладку. */
+export interface TabOpenOptions {
+  /**
+   * В соседней группе: область контента делится надвое, вкладка во второй половине (уже разделена:
+   * в группе, где сейчас нет фокуса). Вкладка этого ресурса уже открыта: переезжает туда.
+   */
+  side?: boolean
+}
+
+/**
+ * Место страницы в области контента. Область делится на две группы вкладок (левая `0`, правая `1`);
+ * страница рисуется в группе, и одна страница может быть открыта в обеих сразу с разными ресурсами.
+ */
+export interface PagePlace {
+  /** Ресурс вкладки этой группы (`null`: страница без ресурса). */
+  resource: string | null
+  group: 0 | 1
+  /** Группа в фокусе: в неё открываются вкладки, к ней относятся клавиши (Ctrl+F, Ctrl+S страницы). */
+  focused: boolean
+  /**
+   * Главная копия страницы: она одна или это левая из двух. Общее для всех копий (диалоги и окна
+   * страницы, глобальные клавиши без привязки к ресурсу) рисует и слушает только она.
+   */
+  primary: boolean
+}
+
+/** Контекст места страницы: его даёт ядро вокруг компонента страницы. Плагину он не нужен: см. `usePagePlace`. */
+export const PagePlaceContext = createContext<PagePlace | null>(null)
+
+const NO_PLACE: PagePlace = { resource: null, group: 0, focused: true, primary: true }
+
+/**
+ * React-хук: место страницы: ресурс своей вкладки, группа и фокус. Страница читает ресурс отсюда,
+ * а не из `ctx.tabs.active` (он про группу в фокусе): в разделённой области их две.
+ * Вне страницы (боковая панель, диалог): `{ resource: null, group: 0, focused: true, primary: true }`.
+ */
+export function usePagePlace(): PagePlace {
+  return useContext(PagePlaceContext) ?? NO_PLACE
+}
+
+/** React-хук: ресурс вкладки этой страницы в её группе (см. `usePagePlace`). */
+export function usePageResource(): string | null {
+  return usePagePlace().resource
+}
 
 export type CommandHandler = (...args: unknown[]) => unknown
 
@@ -1621,13 +1669,18 @@ export interface PluginContext {
    */
   tabs: {
     /** Открыть вкладку ресурса или перейти на уже открытую. */
-    open(tab: TabSpec, how?: TabOpenMode): void
+    open(tab: TabSpec, how?: TabOpenMode, where?: TabOpenOptions): void
     /** Временная вкладка становится постоянной (первая правка в документе). */
     keep(page: string, resource: string): void
-    /** Ресурс активной вкладки этой страницы в открытом пространстве или `null`. */
+    /**
+     * Ресурс активной вкладки этой страницы в открытом пространстве: в группе в фокусе, иначе в другой;
+     * нет: `null`. Для команд и боковых панелей; страница берёт свой ресурс из `usePageResource()`.
+     */
     active(page: string): string | null
     /** Ресурсы всех открытых вкладок этой страницы (во всех пространствах): что держать в памяти. */
     list(page: string): string[]
+    /** Ресурсы этой страницы на экране: активные вкладки обеих групп открытого пространства. */
+    shown(page: string): string[]
     /** Новый текст или подсказка вкладки ресурса. */
     update(page: string, resource: string, tab: { title?: string; tooltip?: string }): void
     /** Индикатор работы на вкладке ресурса (крутящийся значок); не сохраняется, снимается при выключении плагина. */

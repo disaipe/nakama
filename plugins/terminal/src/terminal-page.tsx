@@ -1,16 +1,16 @@
 import { useEffect, useRef, useSyncExternalStore } from "react"
-import { useT, type PluginContext } from "@nakama/plugin-api"
+import { usePagePlace, useT, type PluginContext } from "@nakama/plugin-api"
 import { RotateCwIcon, SquareTerminalIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { TERM_PAGE, type Terminals } from "./terminals.ts"
 
-/** Страница терминала: xterm активной вкладки; без вкладки выбор профиля. */
+/** Страница терминала: xterm вкладки своей группы; без вкладки выбор профиля. */
 export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
   return function TerminalPage() {
     const t = useT(ctx)
     useSyncExternalStore(terms.subscribe, () => terms.revision)
-    const id = useSyncExternalStore(ctx.tabs.subscribe, () => ctx.tabs.active(TERM_PAGE))
+    const { resource: id, focused } = usePagePlace()
     const host = useRef<HTMLDivElement>(null)
     const ready = terms.ready
 
@@ -27,7 +27,8 @@ export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
       } else {
         entry.fit.fit()
       }
-      entry.term.focus()
+      // Фокус ввода только в группе в фокусе: терминал соседней группы его не забирает.
+      if (focused) entry.term.focus()
       const ro = new ResizeObserver(() => {
         if (box.clientWidth > 0 && box.clientHeight > 0) entry.fit.fit()
       })
@@ -36,6 +37,8 @@ export function createTerminalPage(ctx: PluginContext, terms: Terminals) {
         ro.disconnect()
         entry.el.remove()
       }
+      // focused не зависимость: смена фокуса группы не пересоздаёт вид терминала.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id, ready])
 
     if (!id) {
