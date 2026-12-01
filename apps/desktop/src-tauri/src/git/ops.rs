@@ -296,7 +296,8 @@ pub struct PushOptions {
     /// `--no-verify`: не запускать хук `pre-push`.
     #[serde(default)]
     no_verify: bool,
-    /// `--follow-tags`: вместе с коммитами отправить аннотированные теги, которые на них указывают.
+    /// `--follow-tags`: вместе с коммитами отправить аннотированные теги, которые на них указывают;
+    /// лёгкие теги на отправляемых коммитах и вершине ветки ядро добавляет явно (`light_tags`).
     #[serde(default)]
     follow_tags: bool,
 }
@@ -365,8 +366,23 @@ pub(super) fn push_args(path: &Path, o: &PushOptions) -> Result<Vec<String>> {
                 remote.clone(),
                 format!("refs/heads/{branch}:refs/heads/{branch}"),
             ]);
+            if o.follow_tags {
+                args.extend(light_tags(path, &format!("refs/heads/{branch}"), remote)?);
+            }
         }
-        (None, None) => {}
+        (None, None) => {
+            // Лёгкие теги только явными refspec, а с ними нужна и явная цель ветки.
+            // Её дают настройки ветки (`@{push}`); не вышло: обычный `git push`.
+            if o.follow_tags
+                && let Some((remote, local, dest)) = push_target(path)
+            {
+                let tags = light_tags(path, &local, &remote)?;
+                if !tags.is_empty() {
+                    args.extend([remote, format!("{local}:{dest}")]);
+                    args.extend(tags);
+                }
+            }
+        }
         _ => {
             return Err(GitError::new(
                 ErrorCode::Invalid,
@@ -375,6 +391,72 @@ pub(super) fn push_args(path: &Path, o: &PushOptions) -> Result<Vec<String>> {
         }
     }
     Ok(args)
+}
+
+/// Куда ушёл бы обычный `git push` текущей ветки: (удалённый, `refs/heads/<ветка>`, ветка там).
+/// `None`: отделённый HEAD, нет upstream, `push.default` вроде `matching` или нестандартный fetch.
+fn push_target(path: &Path) -> Option<(String, String, String)> {
+    let text = |args: &[&str]| {
+        run(path, args)
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let local = text(&["symbolic-ref", "-q", "HEAD"])?;
+    let short = local.strip_prefix("refs/heads/")?;
+    let remote = text(&["for-each-ref", "--format=%(push:remotename)", "--", &local])?;
+    check_name(&remote).ok()?;
+    let tracking = text(&[
+        "rev-parse",
+        "--symbolic-full-name",
+        &format!("{short}@{{push}}"),
+    ])?;
+    let dest = tracking.strip_prefix(&format!("refs/remotes/{remote}/"))?;
+    Some((remote, local, format!("refs/heads/{dest}")))
+}
+
+/// Лёгкие теги для отправки с `local` (`--follow-tags` берёт только аннотированные):
+/// на коммитах, которых ещё нет в `refs/remotes/<remote>/*`, и на вершине ветки:
+/// тег, поставленный после push, тоже уйдёт. Совпадающий тег на сервере git пропустит,
+/// другой (тег переставлен) отвергнет с ошибкой.
+fn light_tags(path: &Path, local: &str, remote: &str) -> Result<Vec<String>> {
+    let tags = String::from_utf8_lossy(&run(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(objecttype) %(objectname) %(refname)",
+            "refs/tags",
+        ],
+    )?)
+    .lines()
+    .filter_map(|l| {
+        let mut parts = l.splitn(3, ' ');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some("commit"), Some(oid), Some(name)) => Some((oid.to_string(), name.to_string())),
+            _ => None,
+        }
+    })
+    .collect::<Vec<_>>();
+    if tags.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut commits = String::from_utf8_lossy(&run(
+        path,
+        &["rev-list", local, "--not", &format!("--remotes={remote}")],
+    )?)
+    .lines()
+    .map(str::to_string)
+    .collect::<std::collections::BTreeSet<_>>();
+    commits.insert(
+        String::from_utf8_lossy(&run(path, &["rev-parse", "--verify", "-q", local])?)
+            .trim()
+            .to_string(),
+    );
+    Ok(tags
+        .into_iter()
+        .filter(|(oid, _)| commits.contains(oid))
+        .map(|(_, name)| name)
+        .collect())
 }
 
 /// Идущие операции: (плагин, id) → флаг отмены; репозиторий → id сетевой операции.
@@ -951,6 +1033,90 @@ mod tests {
         assert!(
             args.contains(&"--no-verify".to_string())
                 && args.contains(&"--follow-tags".to_string())
+        );
+    }
+
+    /// «С тегами» отправляет и лёгкие теги: на новых коммитах и на вершине ветки (тег после push),
+    /// в том числе обычным push по upstream; старый лёгкий тег на уже отправленном коммите нет.
+    #[test]
+    fn push_follow_tags_sends_lightweight_tags() {
+        let (_d, root) = tmp();
+        let server = root.join("server.git");
+        let s = server.to_str().unwrap();
+        git(&root, &["init", "-q", "--bare", "-b", "main", s]);
+        let a = root.join("a");
+        fs::create_dir(&a).unwrap();
+        repo_with_commit(&a);
+        git(&a, &["config", "user.name", "Test"]);
+        git(&a, &["config", "user.email", "test@example.com"]);
+        git(&a, &["remote", "add", "origin", s]);
+        let commit = |name: &str| {
+            fs::write(a.join(name), "x\n").unwrap();
+            git(&a, &["add", name]);
+            git(&a, &["commit", "-q", "-m", name]);
+        };
+        let run_net = |args: Vec<String>| {
+            let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+            exec(
+                Some(&a),
+                &argv,
+                Exec {
+                    env: network_env(&a),
+                    ..Exec::default()
+                },
+            )
+            .unwrap();
+        };
+        let on_server = |tag: &str| !git(&server, &["tag", "-l", tag]).is_empty();
+        let follow = |remote: Option<&str>| PushOptions {
+            remote: remote.map(Into::into),
+            branch: remote.map(|_| "main".into()),
+            set_upstream: remote.is_some(),
+            follow_tags: true,
+            ..Default::default()
+        };
+
+        // Публикация ветки: лёгкий тег на новом коммите уходит.
+        git(&a, &["tag", "old"]);
+        commit("b.txt");
+        git(&a, &["tag", "v1"]);
+        run_net(push_args(&a, &follow(Some("origin"))).unwrap());
+        assert!(on_server("v1") && on_server("old"));
+
+        // Тег поставлен после push, коммитов нет: обычный push по upstream его отправит.
+        git(&a, &["tag", "v1.1"]);
+        run_net(push_args(&a, &follow(None)).unwrap());
+        assert!(on_server("v1.1"));
+
+        // Новый коммит с тегом; лёгкий тег на старом отправленном коммите остаётся локальным.
+        git(&a, &["tag", "stale", "HEAD~1"]);
+        commit("c.txt");
+        git(&a, &["tag", "v2"]);
+        let args = push_args(&a, &follow(None)).unwrap();
+        assert!(args.contains(&"refs/heads/main:refs/heads/main".to_string()));
+        run_net(args);
+        assert!(on_server("v2") && !on_server("stale"));
+        assert_eq!(
+            git(&a, &["rev-parse", "HEAD"]),
+            git(&server, &["rev-parse", "main"])
+        );
+
+        // Без флажка и без лёгких тегов: прежний обычный `git push`.
+        assert_eq!(
+            push_args(&a, &PushOptions::default()).unwrap(),
+            ["push", "--progress"]
+        );
+        git(&a, &["tag", "-d", "stale"]);
+        assert_eq!(
+            push_args(&a, &follow(None)).unwrap(),
+            [
+                "push",
+                "--progress",
+                "--follow-tags",
+                "origin",
+                "refs/heads/main:refs/heads/main",
+                "refs/tags/v2"
+            ]
         );
     }
 

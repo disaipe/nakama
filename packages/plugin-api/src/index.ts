@@ -697,7 +697,10 @@ export interface GitPushOptions {
   forceWithLease?: boolean
   /** Не запускать хук `pre-push` (`--no-verify`). */
   noVerify?: boolean
-  /** Вместе с коммитами отправить аннотированные теги, которые на них указывают (`--follow-tags`). */
+  /**
+   * Вместе с коммитами отправить теги: аннотированные: `--follow-tags`, лёгкие на отправляемых
+   * коммитах и на вершине ветки ядро добавляет явными refspec.
+   */
   followTags?: boolean
 }
 
