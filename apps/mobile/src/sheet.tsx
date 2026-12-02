@@ -1,13 +1,19 @@
 // Лист снизу экрана (действия, ввод имени, выбор папки) и подтверждения `ctx.ui.confirm`
 // поверх него: на телефоне вместо меню и диалогов десктопа.
-import { useEffect, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react"
 import { asks, type Ask } from "./ctx"
 import { t } from "./i18n"
 import { backLayers, danger, outline, primary } from "./ui"
 
-/** Системная «Назад» вызывает `close`, пока компонент на экране. */
+/** Системная «Назад» вызывает `close`, пока компонент на экране (последний переданный `close`). */
 function useBackLayer(close: () => void) {
-  useEffect(() => backLayers.push(close), [close])
+  // Слой ставится один раз: обработчик, переданный стрелкой при каждой отрисовке, иначе
+  // переставлял бы слой на каждой отрисовке (а это снова отрисовка корня).
+  const latest = useRef(close)
+  useEffect(() => {
+    latest.current = close
+  })
+  useEffect(() => backLayers.push(() => latest.current()), [])
 }
 
 /** Лист у нижнего края; касание затемнения или системная «Назад» закрывают его. */

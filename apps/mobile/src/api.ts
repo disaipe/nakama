@@ -18,28 +18,6 @@ export interface CoreError {
   code: string
   message: string
 }
-export interface Account {
-  id: string
-  url: string
-  deviceId: string
-  deviceName: string
-}
-export interface Vault {
-  id: string
-  name: string
-  encryption: unknown | null
-}
-export interface Status {
-  binding: string
-  root: string
-  account: string
-  vaultName: string
-  encrypted: boolean
-  state: "idle" | "syncing" | "offline" | "error" | "locked" | "paused"
-  lastSync: number | null
-  error: string | null
-  conflicts: number
-}
 
 export const errText = (e: unknown) =>
   typeof e === "object" && e && "message" in e ? String((e as CoreError).message) : String(e)
@@ -59,17 +37,3 @@ export const files = (root: string) => ({
     invoke<{ path: string }>("files_create_file", { plugin: PLUGIN, root, dir, name, content }),
   trash: (path: string) => invoke<void>("files_trash", { plugin: PLUGIN, root, path }),
 })
-
-export const sync = {
-  deviceName: () => invoke<string>("sync_device_name"),
-  accounts: () => invoke<Account[]>("sync_accounts"),
-  connect: (url: string, code: string, deviceName: string) => invoke<Account>("sync_connect", { url, code, deviceName }),
-  disconnect: (account: string) => invoke<void>("sync_disconnect", { account }),
-  vaults: (account: string) => invoke<Vault[]>("sync_remote_vaults", { account }),
-  bind: (args: { root: string; account: string; vault?: string; name?: string; encrypted?: boolean; passphrase?: string | null }) =>
-    invoke<Status>("sync_bind", { args: { plugin: PLUGIN, ...args } }),
-  unbind: (root: string) => invoke<void>("sync_unbind", { plugin: PLUGIN, root }),
-  status: () => invoke<Status[]>("sync_status", { plugin: PLUGIN }),
-  now: (root: string) => invoke<void>("sync_now", { plugin: PLUGIN, root }),
-  pause: (root: string, paused: boolean) => invoke<void>("sync_pause", { plugin: PLUGIN, root, paused }),
-}

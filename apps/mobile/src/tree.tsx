@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { listen } from "@tauri-apps/api/event"
 import { EllipsisVertical, FileText, Folder, FolderInput, FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react"
-import { errText, files, type Node, type Status } from "./api"
+import type { SyncStatus } from "@nakama/plugin-api"
+import { errText, files, type Node } from "./api"
 import { Header, SyncBadge } from "./app"
 import { t } from "./i18n"
 import type { MobileLibrary, NodeRef } from "./library"
@@ -144,7 +145,7 @@ export function TreeScreen({
   root: string
   library: MobileLibrary
   dir: string
-  status: Status | null
+  status: SyncStatus | null
   onOpenDir: (dir: string) => void
   onOpenNote: (path: string) => void
   onSearch: () => void

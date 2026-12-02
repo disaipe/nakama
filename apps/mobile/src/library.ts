@@ -122,10 +122,13 @@ export class MobileLibrary extends Observable {
     })
   }
 
+  /** Открытые документы: синхронизация дописывает их перед заменой файла (`flush`). */
+  private sessions = new Set<DocSession>()
+
   /** Документ заметки с теми же расширениями редактора, что у десктопа (без меню и вставки файлов). */
   createSession(path: string): DocSession {
     const ctx = this.ctx
-    return new DocSession(ctx, { root: this.root, path }, (s) => [
+    const session = new DocSession(ctx, { root: this.root, path }, (s) => [
       touchSelection,
       touchLinks(
         (link) => void this.openLink(s.file, link),
@@ -145,6 +148,22 @@ export class MobileLibrary extends Observable {
         attempt: (op) => void op().catch((e) => ctx.ui.toast(ctx.i18n.t("error.action"), { kind: "error", description: String(e) })),
       }),
     ])
+    this.sessions.add(session)
+    return session
+  }
+
+  /** Закрыть документ экрана (дописав несохранённое). */
+  async closeSession(session: DocSession) {
+    try {
+      await session.dispose()
+    } finally {
+      this.sessions.delete(session)
+    }
+  }
+
+  /** Дописать несохранённое заметки `path` (в том числе закрывающейся). */
+  async flush(path: string) {
+    await Promise.all([...this.sessions].filter((s) => s.file.path === path).map((s) => s.flush()))
   }
 
   private async headingsOf(s: DocSession, path: string | null): Promise<string[]> {

@@ -113,6 +113,7 @@ pub fn run() {
             sync_client::commands::sync_devices,
             sync_client::commands::sync_invite,
             sync_client::commands::sync_revoke,
+            sync_client::commands::sync_rename_device,
             sync_client::commands::sync_bind,
             sync_client::commands::sync_unbind,
             sync_client::commands::sync_status,

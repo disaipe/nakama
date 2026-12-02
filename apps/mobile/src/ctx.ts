@@ -4,7 +4,20 @@
 // (apps/desktop/src/plugins/host.ts), от имени плагина `markdown-library`.
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
-import { FileError, type ConfirmOptions, type FileChange, type FileErrorCode, type PluginContext, type ToastOptions, type Translations } from "@nakama/plugin-api"
+import {
+  FileError,
+  SyncError,
+  type ConfirmOptions,
+  type FileChange,
+  type FileErrorCode,
+  type PluginContext,
+  type PluginSync,
+  type SyncErrorCode,
+  type SyncStatus,
+  type SyncVault,
+  type ToastOptions,
+  type Translations,
+} from "@nakama/plugin-api"
 
 import { PLUGIN } from "./api"
 import { language } from "./i18n"
@@ -172,6 +185,77 @@ function createI18n(): PluginContext["i18n"] {
   return i18n
 }
 
+// ---------- синхронизация ----------
+
+const SYNC_ERROR_CODES: readonly SyncErrorCode[] = ["offline", "unauthorized", "not_found", "invalid", "wrong_password", "denied", "refused", "server", "io"]
+
+/** Ошибка команды `sync_*` (`{ code, message }`) → SyncError, как у десктопа. */
+function toSyncError(e: unknown): Error {
+  const raw = e as { code?: string; message?: string } | null
+  if (raw && typeof raw === "object" && SYNC_ERROR_CODES.includes(raw.code as SyncErrorCode)) {
+    return new SyncError(raw.code as SyncErrorCode, raw.message ?? String(raw.code))
+  }
+  return e instanceof Error ? e : new Error(String(e))
+}
+
+export async function syncCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args)
+  } catch (e) {
+    throw toSyncError(e)
+  }
+}
+
+const toVault = (v: SyncVault & { encryption?: unknown }): SyncVault => ({
+  id: v.id,
+  name: v.name,
+  encrypted: v.encryption != null,
+  settings: v.settings,
+  created: v.created,
+})
+type RawSyncStatus = SyncStatus & { plugin: string; binding?: string }
+const toStatus = ({ plugin: _plugin, binding: _binding, ...s }: RawSyncStatus): SyncStatus => s
+
+/** `ctx.sync` библиотеки: те же команды `sync_*`, что у десктопа (host.ts), от имени `markdown-library`. */
+function createSync(): PluginSync {
+  const listeners = new Set<(s: SyncStatus) => void>()
+  void listen<RawSyncStatus>("sync://status", ({ payload }) => {
+    if (payload.plugin === PLUGIN) listeners.forEach((fn) => fn(toStatus(payload)))
+  })
+  const bytes = async (cmd: string, args: Record<string, unknown>) => new Uint8Array(await syncCall<ArrayBuffer>(cmd, { plugin: PLUGIN, ...args }))
+  return {
+    deviceName: () => syncCall("sync_device_name", {}),
+    accounts: () => syncCall("sync_accounts", {}),
+    connect: (url, code, deviceName) => syncCall("sync_connect", { url, code, deviceName }),
+    disconnect: (account) => syncCall("sync_disconnect", { account }),
+    vaults: async (account) => (await syncCall<SyncVault[]>("sync_remote_vaults", { account })).map(toVault),
+    devices: (account) => syncCall("sync_devices", { account }),
+    invite: (account) => syncCall("sync_invite", { account }),
+    revoke: (account, device) => syncCall("sync_revoke", { account, device }),
+    bind: async (root, options) => toStatus(await syncCall<RawSyncStatus>("sync_bind", { args: { ...options, plugin: PLUGIN, root } })),
+    unbind: (root) => syncCall("sync_unbind", { plugin: PLUGIN, root }),
+    status: async () => (await syncCall<RawSyncStatus[]>("sync_status", { plugin: PLUGIN })).map(toStatus),
+    syncNow: (root) => syncCall("sync_now", { plugin: PLUGIN, root }),
+    pause: (root, paused) => syncCall("sync_pause", { plugin: PLUGIN, root, paused }),
+    updateVault: async (root, patch) => toVault(await syncCall("sync_vault_settings", { plugin: PLUGIN, root, patch })),
+    conflicts: (root) => syncCall("sync_conflicts", { plugin: PLUGIN, root }),
+    conflictContent: (root, path) => bytes("sync_conflict_content", { root, path }),
+    resolve: (root, path, choice) => syncCall("sync_resolve", { plugin: PLUGIN, root, path, choice }),
+    history: (root, path) => syncCall("sync_history", { plugin: PLUGIN, root, path }),
+    versionContent: (root, blob) => bytes("sync_version_content", { root, blob }),
+    onStatus(fn) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+  }
+}
+
+/**
+ * Переименовать устройство подключения (своё или другое). Только у телефона: в контракте
+ * `ctx.sync` такого метода нет, десктоп его не показывает.
+ */
+export const renameDevice = (account: string, device: string, name: string) => syncCall<void>("sync_rename_device", { account, device, name })
+
 // ---------- ctx ----------
 
 /**
@@ -196,6 +280,9 @@ export function createMobileContext(): PluginContext {
     log,
     settings: createSettings(),
     i18n: createI18n(),
+    sync: createSync(),
+    // Модули живут, пока живёт приложение: снимать нечего.
+    onDispose: () => {},
     files: {
       tree: (root: string, options?: { extensions?: string[]; keepEmptyDirs?: boolean }) =>
         filesCall("files_tree", { root, extensions: options?.extensions ?? null, keepEmptyDirs: options?.keepEmptyDirs ?? null }),

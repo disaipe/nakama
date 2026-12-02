@@ -1,31 +1,27 @@
 // Корень мобильного приложения (docs/plans/mobile.md): стопка экранов (дерево, заметка, поиск,
-// синхронизация) и системная кнопка «Назад». Экраны: tree.tsx, search.tsx, app.tsx,
-// редактор markdown-library: note-editor.tsx.
+// синхронизация, конфликт, история) и системная кнопка «Назад». Экраны: tree.tsx, search.tsx,
+// sync-screen.tsx, редактор markdown-library: note-editor.tsx.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { listen } from "@tauri-apps/api/event"
-import { files, sync, type Status } from "./api"
-import { Header, SyncScreen, Toasts } from "./app"
+import { useObservable } from "../../../plugins/markdown-library/src/observable"
+import { SyncModel } from "../../../plugins/markdown-library/src/sync"
+import { files } from "./api"
+import { Header, Toasts } from "./app"
 import { createMobileContext } from "./ctx"
 import { MobileLibrary } from "./library"
 import { createNoteEditor } from "./note-editor"
 import { SearchScreen } from "./search"
 import { ConfirmHost } from "./sheet"
+import { createSyncScreens } from "./sync-screen"
 import { TreeScreen } from "./tree"
 import { backLayers } from "./ui"
 
-type Screen = { kind: "list"; dir: string } | { kind: "note"; path: string } | { kind: "sync" } | { kind: "search" }
-
-/** Состояние синхронизации библиотеки (событие `sync://status`). */
-function useSyncStatus(): [Status | null, () => void] {
-  const [status, setStatus] = useState<Status | null>(null)
-  const reload = useCallback(() => void sync.status().then((l) => setStatus(l[0] ?? null)), [])
-  useEffect(() => {
-    reload()
-    const un = listen<Status>("sync://status", (e) => setStatus(e.payload))
-    return () => void un.then((f) => f())
-  }, [reload])
-  return [status, reload]
-}
+type Screen =
+  | { kind: "list"; dir: string }
+  | { kind: "note"; path: string }
+  | { kind: "sync" }
+  | { kind: "search" }
+  | { kind: "conflict"; path: string }
+  | { kind: "history"; path: string }
 
 /** Путь `p` после переноса `from` → `to`: `undefined` не затронут, `null` удалён вместе с `from`. */
 function moved(p: string, from: string, to: string | null): string | null | undefined {
@@ -33,21 +29,38 @@ function moved(p: string, from: string, to: string | null): string | null | unde
   return to === null ? null : to + p.slice(from.length)
 }
 
+/** Экран после переноса `from` → `to`: `undefined` не затронут, `null` убран. */
+function movedScreen(s: Screen, from: string, to: string | null): Screen | null | undefined {
+  if (s.kind === "list") {
+    const m = s.dir ? moved(s.dir, from, to) : undefined
+    return m === undefined || m === null ? m : { kind: "list", dir: m }
+  }
+  if (s.kind === "sync" || s.kind === "search") return undefined
+  const m = moved(s.path, from, to)
+  return m === undefined || m === null ? m : { ...s, path: m }
+}
+
 /**
  * Приложение для папки библиотеки `root` (main.tsx узнаёт её до первой отрисовки): `ctx`,
- * библиотека и экран заметки создаются один раз, не во время отрисовки.
+ * библиотека, синхронизация и экраны создаются один раз, не во время отрисовки.
  */
 export function createApp(root: string) {
   const ctx = createMobileContext()
   // Переход по ссылке или из поиска открывает заметку поверх текущего экрана: выставляет App.
   let openNote: (path: string) => void = () => {}
   const library = new MobileLibrary(ctx, root, (path) => openNote(path))
-  const NoteEditor = createNoteEditor(ctx, library, { Header, trash: (path) => files(root).trash(path) })
+  // Состояние, конфликты, слияние и история: модель библиотеки десктопа; перед заменой файла
+  // она дописывает несохранённое открытой заметки.
+  const sync = new SyncModel(ctx, (file) => library.flush(file.path))
+  void sync.load()
+  const NoteEditor = createNoteEditor(ctx, library, { Header, sync, trash: (path) => files(root).trash(path) })
+  const { SyncScreen, ConflictScreen, HistoryScreen } = createSyncScreens(ctx, sync, root, Header)
 
   return function App() {
     // Стопка экранов: «Назад» снимает верхний (после перехода по ссылке: предыдущая заметка).
     const [stack, setStack] = useState<Screen[]>([{ kind: "list", dir: "" }])
-    const [status, reloadStatus] = useSyncStatus()
+    useObservable(sync)
+    const status = sync.statusOf(root)
     const layers = useSyncExternalStore(backLayers.subscribe, backLayers.get)
     const push = useCallback((s: Screen) => setStack((st) => [...st, s]), [])
     const back = useCallback(() => history.back(), [])
@@ -59,10 +72,9 @@ export function createApp(root: string) {
         setStack((st) => {
           const next: Screen[] = []
           for (const s of st) {
-            const key = s.kind === "note" ? s.path : s.kind === "list" ? s.dir : null
-            const m = key ? moved(key, from, to) : undefined
+            const m = movedScreen(s, from, to)
             if (m === undefined) next.push(s)
-            else if (m !== null) next.push(s.kind === "note" ? { kind: "note", path: m } : { kind: "list", dir: m })
+            else if (m !== null) next.push(m)
           }
           return next.length ? next : [{ kind: "list", dir: "" }]
         }),
@@ -122,9 +134,19 @@ export function createApp(root: string) {
             onBack={stack.length > 1 ? back : undefined}
           />
         )}
-        {screen.kind === "note" && <NoteEditor key={`${stack.length}\0${screen.path}`} path={screen.path} onBack={back} />}
+        {screen.kind === "note" && (
+          <NoteEditor
+            key={`${stack.length}\0${screen.path}`}
+            path={screen.path}
+            onBack={back}
+            onConflict={(path) => push({ kind: "conflict", path })}
+            onHistory={(path) => push({ kind: "history", path })}
+          />
+        )}
         {screen.kind === "search" && <SearchScreen library={library} onBack={back} />}
-        {screen.kind === "sync" && <SyncScreen root={root} status={status} reloadStatus={reloadStatus} onBack={back} />}
+        {screen.kind === "sync" && <SyncScreen onBack={back} onConflict={(path) => push({ kind: "conflict", path })} />}
+        {screen.kind === "conflict" && <ConflictScreen key={screen.path} path={screen.path} onBack={back} />}
+        {screen.kind === "history" && <HistoryScreen key={screen.path} path={screen.path} onBack={back} />}
         <ConfirmHost />
         <Toasts />
       </div>
