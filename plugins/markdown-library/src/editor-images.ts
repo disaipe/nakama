@@ -1,5 +1,6 @@
 /** Картинки в редакторе: под строкой с `![](путь)` или `![[картинка.png]]`: сама картинка (как Live Preview в Obsidian). */
 import type { PluginContext } from "@nakama/plugin-api"
+import { syntaxTree } from "@codemirror/language"
 import { StateField, type EditorState, type Extension } from "@codemirror/state"
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view"
 
@@ -97,7 +98,9 @@ const unsubscribes = new WeakMap<HTMLElement, () => void>()
 function build(state: EditorState, source: ImageSource): DecorationSet {
   const byLine = new Map<number, ImageRef[]>()
   // `![[…]]` разбираются всегда: настройку проверяет виджет (редактор пересоздаётся при её смене).
-  for (const ref of imageRefs(state.sliceDoc(), true)) byLine.set(ref.lineEnd, [...(byLine.get(ref.lineEnd) ?? []), ref])
+  // Дерево разбора: редактора (оно обновляется по частям), а не новый полный разбор документа:
+  // на заметке в несколько тысяч строк он занимал около 100 мс на каждое нажатие клавиши.
+  for (const ref of imageRefs(state.sliceDoc(), true, syntaxTree(state))) byLine.set(ref.lineEnd, [...(byLine.get(ref.lineEnd) ?? []), ref])
   return Decoration.set(
     [...byLine].map(([pos, refs]) => Decoration.widget({ widget: new ImagesWidget(refs, source), block: true, side: 1 }).range(pos)),
   )
@@ -106,7 +109,8 @@ function build(state: EditorState, source: ImageSource): DecorationSet {
 export function editorImages(source: ImageSource): Extension {
   return StateField.define<DecorationSet>({
     create: (state) => build(state, source),
-    update: (deco, tr) => (tr.docChanged ? build(tr.state, source) : deco),
+    // Разбор дошёл до новой части документа (он идёт по частям): картинки ниже появляются.
+    update: (deco, tr) => (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? build(tr.state, source) : deco),
     provide: (field) => EditorView.decorations.from(field),
   })
 }

@@ -120,18 +120,23 @@ export interface ImageRef {
 
 const CODE = new Set(["FencedCode", "CodeBlock", "InlineCode", "CodeText", "HTMLBlock", "CommentBlock", "Comment"])
 
+/** Дерево разбора markdown (lezer). */
+export type MarkdownTree = ReturnType<typeof markdownLanguage.parser.parse>
+
 /**
  * Картинки документа по порядку: `![alt](путь)` и (если `wiki`) `![[картинка.ext]]`.
  * Код в блоках и `обратных кавычках` пропускается. Вставки не-картинок (`![[заметка]]`) не картинки.
+ * `tree`: уже готовое дерево разбора `text` (редактор передаёт своё, разобранное по частям):
+ * полный разбор большого документа на каждое нажатие клавиши занимает десятки миллисекунд.
  */
-export function imageRefs(text: string, wiki: boolean): ImageRef[] {
+export function imageRefs(text: string, wiki: boolean, tree: MarkdownTree = markdownLanguage.parser.parse(text)): ImageRef[] {
   const out: ImageRef[] = []
   const code: [number, number][] = []
   const lineEnd = (pos: number) => {
     const i = text.indexOf("\n", pos)
     return i < 0 ? text.length : text[i - 1] === "\r" ? i - 1 : i
   }
-  markdownLanguage.parser.parse(text).iterate({
+  tree.iterate({
     enter(node) {
       if (CODE.has(node.name)) {
         code.push([node.from, node.to])

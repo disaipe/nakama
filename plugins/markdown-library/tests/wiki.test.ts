@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { markdownLanguage } from "@codemirror/lang-markdown"
 import { fromMarkdown } from "mdast-util-from-markdown"
 
 import { embedSize, imageRefs, parseWiki, remarkWiki, resolveWiki, wikiLabel } from "../src/wiki.ts"
@@ -88,6 +89,8 @@ test("imageRefs: md и wiki, код пропускается, не-картин�
   assert.equal(refs[1].lineEnd, line2)
   assert.equal(text.slice(refs[4].lineEnd), "")
   assert.deepEqual(imageRefs(text, false).map((r) => r.kind), ["md", "md"])
+  // Готовое дерево (редактор передаёт своё): тот же результат, что с новым разбором.
+  assert.deepEqual(imageRefs(text, true, markdownLanguage.parser.parse(text)), refs)
 })
 
 type Node = { type: string; value?: string; url?: string; alt?: string; children?: Node[]; data?: { hProperties?: Record<string, unknown> } }
