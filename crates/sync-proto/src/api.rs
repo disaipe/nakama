@@ -57,6 +57,13 @@ pub struct RedeemRequest {
     pub device_name: String,
 }
 
+/// Новое имя устройства: `PATCH /v1/devices/{id}`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameDevice {
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RedeemResponse {

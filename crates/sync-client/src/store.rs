@@ -169,6 +169,15 @@ impl Store {
         Ok(())
     }
 
+    /// Имя этого устройства в подключении (после переименования на сервере).
+    pub fn set_device_name(&self, id: &str, name: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE accounts SET device_name = ? WHERE id = ?",
+            params![name, id],
+        )?;
+        Ok(())
+    }
+
     // ---- Привязки ----
 
     pub fn add_binding(&self, b: &Binding) -> Result<()> {

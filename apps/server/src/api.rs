@@ -17,7 +17,7 @@ use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use sync_proto::api::{
     ChangesPage, CommitRequest, CommitResponse, CreateVault, Device, ErrorBody, ErrorCode, Health,
-    HistoryEntry, Invite, RedeemRequest, RedeemResponse, UpdateVault, Vault,
+    HistoryEntry, Invite, RedeemRequest, RedeemResponse, RenameDevice, UpdateVault, Vault,
 };
 use sync_proto::{is_content_hash, path};
 use tokio_stream::wrappers::BroadcastStream;
@@ -40,7 +40,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/redeem", post(redeem))
         .route("/v1/invites", post(create_invite))
         .route("/v1/devices", get(list_devices))
-        .route("/v1/devices/{id}", axum::routing::delete(revoke_device))
+        .route(
+            "/v1/devices/{id}",
+            axum::routing::patch(rename_device).delete(revoke_device),
+        )
         .route("/v1/vaults", get(list_vaults).post(create_vault))
         .route(
             "/v1/vaults/{id}",
@@ -209,6 +212,21 @@ async fn list_devices(
     AuthDevice(device): AuthDevice,
 ) -> ApiResult<Json<Vec<Device>>> {
     Ok(Json(state.db.list_devices(Some(&device))?))
+}
+
+/// Переименовать устройство (любое устройство сервера: как и отключить).
+async fn rename_device(
+    State(state): State<Arc<AppState>>,
+    _: AuthDevice,
+    Path(id): Path<String>,
+    Json(req): Json<RenameDevice>,
+) -> ApiResult<StatusCode> {
+    let name = check_name(&req.name)?;
+    if state.db.rename_device(&id, &name)? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found())
+    }
 }
 
 async fn revoke_device(

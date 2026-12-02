@@ -410,6 +410,30 @@ fn unbind_keeps_files_and_disconnect_revokes_nothing_on_disk() {
     assert!(a.m.accounts().unwrap().is_empty());
 }
 
+/// Переименование устройств: на сервере, своё имя и в подключении.
+#[test]
+fn rename_device_updates_server_and_own_account() {
+    let srv = server(1000);
+    let (a, b) = pair(&srv, false);
+    let own = a.m.accounts().unwrap()[0].device_id.clone();
+    let other = b.m.accounts().unwrap()[0].device_id.clone();
+    a.m.rename_device(&a.account, &own, " Телефон ").unwrap();
+    a.m.rename_device(&a.account, &other, "ПК").unwrap();
+    assert_eq!(a.m.accounts().unwrap()[0].device_name, "Телефон");
+    // Чужое имя в подключении B не меняется само: B узнаёт его из списка устройств.
+    assert_eq!(b.m.accounts().unwrap()[0].device_name, "B");
+    let mut names: Vec<_> =
+        a.m.devices(&a.account)
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+    names.sort();
+    assert_eq!(names, ["ПК", "Телефон"]);
+    // Пустое имя сервер отклоняет (400: ошибка сервера с его текстом).
+    assert!(a.m.rename_device(&a.account, &own, "").is_err());
+}
+
 /// С фоновыми потоками: правка на A доходит до B сама (событие сервера → синхронизация).
 #[test]
 fn background_threads_propagate_changes() {

@@ -120,6 +120,17 @@ pub async fn sync_revoke(app: AppHandle, account: String, device: String) -> Res
     blocking(move || m.revoke(&account, &device)).await
 }
 
+#[tauri::command]
+pub async fn sync_rename_device(
+    app: AppHandle,
+    account: String,
+    device: String,
+    name: String,
+) -> Result<()> {
+    let m = manager(&app);
+    blocking(move || m.rename_device(&account, &device, &name)).await
+}
+
 /// Куда привязать: `vault`: существующее хранилище, иначе новое `name`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

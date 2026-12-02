@@ -324,6 +324,18 @@ impl Manager {
         Ok(self.client(account)?.revoke(device)?)
     }
 
+    /// Переименовать устройство на сервере; своё: и в подключении (`deviceName`).
+    pub fn rename_device(&self, account: &str, device: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        self.client(account)?.rename_device(device, name)?;
+        if let Some(a) = self.store.account(account)?
+            && a.device_id == device
+        {
+            self.store.set_device_name(account, name)?;
+        }
+        Ok(())
+    }
+
     // ---- Привязки ----
 
     pub fn binding_of(&self, plugin: &str, root: &str) -> Result<Binding> {

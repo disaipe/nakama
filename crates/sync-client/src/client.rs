@@ -13,8 +13,8 @@ use reqwest::blocking::{Client as Http, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
 use sync_proto::api::{
     ChangeEvent, ChangeInput, ChangesPage, CommitRequest, CommitResult, CreateVault, Device,
-    ErrorBody, ErrorCode, Health, HistoryEntry, Invite, RedeemRequest, RedeemResponse, UpdateVault,
-    Vault,
+    ErrorBody, ErrorCode, Health, HistoryEntry, Invite, RedeemRequest, RedeemResponse,
+    RenameDevice, UpdateVault, Vault,
 };
 use sync_proto::{Hasher, PROTOCOL};
 
@@ -165,6 +165,16 @@ impl Client {
 
     pub fn revoke(&self, device: &str) -> Result<()> {
         self.send(self.http.delete(self.url(&format!("devices/{device}"))))?;
+        Ok(())
+    }
+
+    pub fn rename_device(&self, device: &str, name: &str) -> Result<()> {
+        let body = RenameDevice { name: name.into() };
+        self.send(
+            self.http
+                .patch(self.url(&format!("devices/{device}")))
+                .json(&body),
+        )?;
         Ok(())
     }
 

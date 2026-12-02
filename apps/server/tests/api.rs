@@ -196,7 +196,36 @@ async fn devices_invite_and_revoke() {
         .collect();
     assert_eq!(names, vec![("ПК", true), ("Телефон", false)]);
 
+    // Переименовать другое устройство; пустое имя и чужой id отклоняются.
     let id = phone["deviceId"].as_str().unwrap();
+    let rename = |id: String, name: &'static str| {
+        let srv = &srv;
+        let pc = pc.clone();
+        async move {
+            srv.json(
+                Method::PATCH,
+                &format!("/v1/devices/{id}"),
+                Some(&pc),
+                Some(json!({ "name": name })),
+            )
+            .await
+            .0
+        }
+    };
+    assert_eq!(rename(id.into(), " Pixel ").await, StatusCode::NO_CONTENT);
+    assert_eq!(rename(id.into(), "  ").await, StatusCode::BAD_REQUEST);
+    assert_eq!(rename("nope".into(), "x").await, StatusCode::NOT_FOUND);
+    let (_, list) = srv
+        .json(Method::GET, "/v1/devices", Some(phone_token), None)
+        .await;
+    let names: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["name"].as_str().unwrap(), d["current"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(names, vec![("ПК", false), ("Pixel", true)]);
+
     let (s, _) = srv
         .json(
             Method::DELETE,
