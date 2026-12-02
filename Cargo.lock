@@ -3017,6 +3017,7 @@ dependencies = [
  "gtk",
  "libc",
  "log",
+ "nakama-files",
  "notify-debouncer-full",
  "notify-rust",
  "png",
@@ -3035,6 +3036,19 @@ dependencies = [
  "trash",
  "tungstenite",
  "webkit2gtk",
+]
+
+[[package]]
+name = "nakama-files"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "notify-debouncer-full",
+ "serde",
+ "serde_json",
+ "sync-client",
+ "tauri",
+ "tempfile",
 ]
 
 [[package]]
@@ -5078,6 +5092,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sync-proto",
+ "tauri",
  "tempfile",
  "tokio",
 ]

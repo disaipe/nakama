@@ -1,0 +1,18 @@
+[package]
+name = "nakama-files"
+description = "Файлы плагинов nakama: корни, дерево, чтение и запись с версией, наблюдение; команды Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4.35"
+notify-debouncer-full = "0.7.0"
+# Атомарная запись и пропускаемые каталоги общие с движком синхронизации.
+sync-client.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

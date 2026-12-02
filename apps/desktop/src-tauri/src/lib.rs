@@ -57,7 +57,11 @@ fn sync_state(app: &tauri::AppHandle) -> Result<sync::commands::SyncState, Strin
     if let Err(e) = manager.start() {
         log::warn!("sync: {}", e.message);
     }
-    Ok(sync::commands::SyncState(manager))
+    let files = app.clone();
+    Ok(sync::commands::SyncState::new(
+        manager,
+        move |plugin, root| files.state::<files::FilesState>().has_root(plugin, root),
+    ))
 }
 
 /// `nakama` запущен как `SSH_ASKPASS` терминала: ответить ssh и выйти (`askpass.rs`).
@@ -77,7 +81,10 @@ pub fn run() {
             if let Err(e) = plugins::start_watcher(app.handle()) {
                 log::warn!("plugins watcher disabled: {e}");
             }
-            app.manage(files::FilesState::load(app.handle())?);
+            app.manage(files::FilesState::load(
+                app.handle(),
+                files::platform(app.handle()),
+            )?);
             // Без наблюдателя плагины не узнают о внешних изменениях файлов.
             if let Err(e) = files::start_watcher(app.handle()) {
                 log::warn!("files watcher disabled: {e}");

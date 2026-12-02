@@ -14,14 +14,14 @@
 | `apps/desktop/src/plugins/ui/` | менеджер плагинов, описание плагина (README), диалог «Настройки», меню и подтверждения |
 | `apps/desktop/src/components/ui/` | компоненты shadcn приложения (добавлять из `apps/desktop`: `npx shadcn@latest add <name>`) |
 | `apps/desktop/src-tauri/src/plugins.rs` | Rust: список плагинов, чтение `main.js`/`main.css`/README/картинок, наблюдение за папкой |
-| `apps/desktop/src-tauri/src/files.rs` | Rust: файлы только внутри папок, выбранных пользователем; атомарная запись, корзина, watcher |
+| `crates/files/` | Rust (`nakama-files`, общий с мобильным приложением): файлы только внутри папок, выбранных пользователем; атомарная запись, корзина, watcher. Только десктоп (диалог выбора папки, «показать в папке», «открыть программой»): `apps/desktop/src-tauri/src/files.rs` |
 | `apps/desktop/src-tauri/src/git.rs` | Rust: git (системный `git`) только для репозиториев, выбранных пользователем, и их worktree; watcher каталога `.git` |
 | `apps/desktop/src-tauri/src/terminal.rs` | Rust: терминал, профили запуска с одобрением пользователя, сеансы в PTY (живут в ядре), поток вывода с подтверждением |
 | `apps/desktop/src-tauri/src/ssh.rs` | Rust: хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
-| `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri: `apps/desktop/src-tauri/src/sync/commands.rs` |
+| `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri в нём же (возможность `tauri`) |
 | `packages/plugin-api/` | контракт плагинов: типы `ctx` (`src/index.ts`), общая тема (`theme.css`), конфиг сборки (`vite.ts`) |
 | `templates/plugin/` | шаблон и пример плагина `hello` |
 | `plugins/markdown-library/` | рабочий плагин: библиотека markdown на CodeMirror 6, образец для сложных плагинов |

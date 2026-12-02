@@ -8,6 +8,8 @@ license.workspace = true
 [features]
 # Системное хранилище секретов (Secret Service) для десктопа; на Android свой бэкенд.
 keyring = ["dep:keyring"]
+# Команды Tauri (`commands`): их регистрируют десктоп и мобильное приложение.
+tauri = ["dep:tauri"]
 
 [dependencies]
 sync-proto.workspace = true
@@ -19,6 +21,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "h
 rusqlite = { version = "0.37", features = ["bundled"] }
 ignore = "0.4"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"], optional = true }
+tauri = { version = "2", features = [], optional = true }
 
 [dev-dependencies]
 tempfile = "3"

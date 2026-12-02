@@ -35,7 +35,9 @@ png = "0.18"
 # Синхронизация библиотек (docs/plans/sync.md): клиент общий с мобильным приложением,
 # токены и ключи (и пароли SSH терминала): в системном хранилище секретов.
 sync-proto.workspace = true
-sync-client = { workspace = true, features = ["keyring"] }
+sync-client = { workspace = true, features = ["keyring", "tauri"] }
+# Файлы плагинов (ctx.files): общие с мобильным приложением.
+nakama-files.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
 base64 = "0.22"
 # Встроенный терминал: псевдотерминал (PTY) для оболочки и tmux.

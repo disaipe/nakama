@@ -1,5 +1,6 @@
-//! Команды Tauri синхронизации. Сеть и диск в `spawn_blocking`: клиент блокирующий.
-//! Корень принимается, только если пользователь выбрал его для этого плагина.
+//! Команды Tauri синхронизации (возможность `tauri`), общие для десктопа и телефона.
+//! Сеть и диск в `spawn_blocking`: клиент блокирующий. Корень принимается, только
+//! если приложение подтвердило, что он выбран для этого плагина (`SyncState::new`).
 
 use std::sync::Arc;
 
@@ -7,12 +8,29 @@ use serde::Deserialize;
 use sync_proto::api::{Device, HistoryEntry, Invite, UpdateVault, Vault};
 use tauri::{AppHandle, Manager as _, State};
 
-use super::engine::Choice;
-use super::store::{Account, Conflict};
-use super::{BindRequest, BindTarget, Error, ErrorCode, Manager, Result, Status};
-use crate::files::FilesState;
+use crate::engine::Choice;
+use crate::store::{Account, Conflict};
+use crate::{BindRequest, BindTarget, Error, ErrorCode, Manager, Result, Status};
 
-pub struct SyncState(pub Arc<Manager>);
+/// Проверка корня: `(plugin, root)` выбран пользователем (на десктопе: `files.rs`).
+type RootCheck = dyn Fn(&str, &str) -> bool + Send + Sync;
+
+pub struct SyncState {
+    pub manager: Arc<Manager>,
+    has_root: Box<RootCheck>,
+}
+
+impl SyncState {
+    pub fn new(
+        manager: Arc<Manager>,
+        has_root: impl Fn(&str, &str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            manager,
+            has_root: Box::new(has_root),
+        }
+    }
+}
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tauri::async_runtime::spawn_blocking(f)
@@ -21,11 +39,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
 }
 
 fn manager(app: &AppHandle) -> Arc<Manager> {
-    app.state::<SyncState>().0.clone()
+    app.state::<SyncState>().manager.clone()
 }
 
 fn check_root(app: &AppHandle, plugin: &str, root: &str) -> Result<()> {
-    if app.state::<FilesState>().has_root(plugin, root) {
+    if (app.state::<SyncState>().has_root)(plugin, root) {
         Ok(())
     } else {
         Err(Error::new(
@@ -44,6 +62,10 @@ fn binding(app: &AppHandle, plugin: &str, root: &str) -> Result<String> {
 /// Имя компьютера: подпись устройства по умолчанию.
 #[tauri::command]
 pub fn sync_device_name() -> String {
+    // У Android в hostname всегда `localhost`.
+    if cfg!(target_os = "android") {
+        return "Android".into();
+    }
     ["/etc/hostname", "/proc/sys/kernel/hostname"]
         .iter()
         .find_map(|f| std::fs::read_to_string(f).ok())
@@ -54,7 +76,7 @@ pub fn sync_device_name() -> String {
 
 #[tauri::command]
 pub fn sync_accounts(state: State<SyncState>) -> Result<Vec<Account>> {
-    state.0.accounts()
+    state.manager.accounts()
 }
 
 #[tauri::command]
@@ -146,7 +168,7 @@ pub async fn sync_unbind(app: AppHandle, plugin: String, root: String) -> Result
 
 #[tauri::command]
 pub fn sync_status(state: State<SyncState>, plugin: String) -> Result<Vec<Status>> {
-    state.0.statuses(&plugin)
+    state.manager.statuses(&plugin)
 }
 
 #[tauri::command]
