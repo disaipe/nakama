@@ -1,11 +1,11 @@
 import { useState, type MouseEvent, type ReactNode } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type MenuItem, type PluginContext } from "@nakama/plugin-api"
-import { CopyIcon, ExternalLinkIcon, EyeIcon, FileCodeIcon, FileIcon, FolderOpenIcon } from "lucide-react"
+import { CopyIcon, ExternalLinkIcon, EyeIcon, FileCodeIcon, FileIcon, FileTextIcon, FolderOpenIcon } from "lucide-react"
 
 import { copyText } from "./clipboard.ts"
-import { mediaFolder, mediaKind, mediaName } from "./media.ts"
+import { mediaActions, mediaFolder, mediaKind, mediaName, type MediaAction } from "./media.ts"
 import { MessageImage } from "./message-image.tsx"
-import type { PathRef } from "./path-links.ts"
+import { viewKind, type PathRef } from "./path-links.ts"
 import { Tip } from "@nakama/plugin-api/ui"
 
 /** Файл агента (`MEDIA:`): где он доступен и как открыть его папку. */
@@ -13,6 +13,8 @@ export interface MediaHost {
   scope: HermesConnectionOptions
   /** Папка в файловом менеджере; у удалённого подключения нет. */
   openFolder?: (path: string) => void
+  /** Файл агента по абсолютному пути: рядом с чатом, двоичный программой (как «Файлы агента» панели). */
+  openMedia?: (path: string) => void
   /** Путь из текста ответа → абсолютный (от папки сессии); без него пути остаются кодом. */
   resolvePath?: (path: string) => Promise<string | null>
   /** Показать путь из текста ответа (просмотр, картинка, программа). */
@@ -76,32 +78,47 @@ function mediaMenu(ctx: PluginContext, host: MediaHost, path: string): MenuItem[
 }
 
 /**
- * Карточка файла: имя и папка; щелчок и правый щелчок: меню («Открыть папку», «Скопировать путь»).
- * HTML (страница, макет): щелчок открывает превью рядом с чатом (`viewPath`), правый щелчок: меню
- * с «Просмотр» и «Открыть программой». Целиком в ленте страница не помещается (ширина, высота).
+ * Карточка файла: имя и папка. Щелчок: файл рядом с чатом (markdown, текст, код, HTML-превью;
+ * `openMedia`, как «Файлы агента» в панели), двоичный (pdf, docx) программой по умолчанию.
+ * Правый щелчок: меню («Просмотр», «Открыть программой», «Открыть папку файла», «Копировать путь»).
  */
 export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginContext; host: MediaHost; path: string; inline?: boolean }) {
   const t = useT(ctx)
   const html = mediaKind(path) === "html"
-  const view = html && host.viewPath ? () => host.viewPath!({ path }) : null
+  const external = viewKind(path) === "external"
+  const open = host.openMedia ?? (host.viewPath ? (p: string) => host.viewPath!({ path: p }) : null)
+  const plan = mediaActions(external, !!host.openFile)
+  const run: Record<MediaAction, (() => void) | null> = {
+    view: open && (() => open(path)),
+    openExternal: host.openFile ? () => host.openFile!(path) : null,
+    openFolder: host.openFolder ? () => host.openFolder!(mediaFolder(path)) : null,
+    copyPath: () => void copyText(ctx, path, "pathCopied"),
+  }
+  const item: Record<MediaAction, Omit<MenuItem, "onSelect">> = {
+    view: { label: t("path.view"), icon: EyeIcon },
+    openExternal: { label: t("path.openExternal"), icon: ExternalLinkIcon },
+    openFolder: { label: t("media.openFolder"), icon: FolderOpenIcon },
+    copyPath: { label: t("project.copyPath"), icon: CopyIcon },
+  }
+  const click = plan.click && run[plan.click]
   const menu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault()
     // Иначе правый щелчок дойдёт до сообщения, и его меню («Копировать как Markdown») заменит это.
     e.stopPropagation()
     const r = e.currentTarget.getBoundingClientRect()
-    const items: MenuItem[] = [
-      ...(view ? [{ label: t("path.view"), icon: EyeIcon, onSelect: view }] : []),
-      ...(html && host.openFile ? [{ label: t("path.openExternal"), icon: ExternalLinkIcon, onSelect: () => host.openFile!(path) }] : []),
-      ...mediaMenu(ctx, host, path),
-    ]
+    const items = plan.menu.flatMap((a): MenuItem[] => {
+      const onSelect = run[a]
+      return onSelect ? [{ ...item[a], onSelect } as MenuItem] : []
+    })
     ctx.ui.contextMenu(e.type === "contextmenu" ? e : { clientX: r.left, clientY: r.bottom, currentTarget: e.currentTarget }, items)
   }
   const onClick = (e: MouseEvent<HTMLElement>) => {
-    if (!view) return menu(e)
+    if (!click) return menu(e)
     e.stopPropagation()
-    view()
+    click()
   }
-  const Icon = html ? FileCodeIcon : FileIcon
+  const hint = !click ? "media.hint" : plan.click === "openExternal" ? "media.externalHint" : html ? "media.htmlHint" : "media.viewHint"
+  const Icon = html ? FileCodeIcon : /\.(md|markdown|txt)$/i.test(path) ? FileTextIcon : FileIcon
   if (inline) {
     return (
       <button
@@ -119,7 +136,7 @@ export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginCont
     )
   }
   return (
-    <Tip content={`${path}\n${t(view ? "media.htmlHint" : "media.hint")}`}>
+    <Tip content={`${path}\n${t(hint)}`}>
       <button
         type="button"
         data-hermes-media={path}

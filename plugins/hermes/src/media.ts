@@ -49,6 +49,25 @@ export function mediaKind(path: string): MediaKind {
 /** Папка файла (для «Открыть каталог»). */
 export const mediaFolder = (path: string) => path.replace(/[\\/][^\\/]*$/, "") || "/"
 
+/** Пункт меню карточки файла агента. */
+export type MediaAction = "view" | "openExternal" | "openFolder" | "copyPath"
+
+/**
+ * Что умеет карточка файла агента. `view`: показать рядом с чатом (markdown, текст, код, HTML,
+ * картинка); `external`: двоичный файл (pdf, docx, архив), его открывает программа по умолчанию.
+ * «Открыть программой» и «Открыть папку» есть только у этого компьютера (`local`): у удалённого
+ * подключения файла здесь нет.
+ */
+export function mediaActions(external: boolean, local: boolean): { click: MediaAction | null; menu: MediaAction[] } {
+  const menu: MediaAction[] = [
+    ...(external ? [] : (["view"] as const)),
+    ...(local ? (["openExternal", "openFolder"] as const) : []),
+    "copyPath",
+  ]
+  // Двоичный файл у удалённого подключения открыть нечем: щелчок показывает меню.
+  return { click: external ? (local ? "openExternal" : null) : "view", menu }
+}
+
 /** Пути директив `MEDIA:` в тексте (вне кода), по порядку. */
 export function mediaPaths(text: string): string[] {
   const out: string[] = []

@@ -953,6 +953,7 @@ function AssistantBlock({
     () => ({
       scope: agent.scope,
       openFolder: agent.remote ? undefined : (p) => void agent.openFolder(p),
+      openMedia: (p) => agent.openAgentFile(id, p),
       resolvePath: (p) => agent.resolveAgentPath(id, p),
       viewPath: (ref) => void agent.viewAgentPath(id, ref),
       openFile: agent.remote ? undefined : (p) => void agent.openExternal(p),

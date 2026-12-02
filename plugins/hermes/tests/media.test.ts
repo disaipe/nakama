@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { splitPreviews } from "../src/model.ts"
-import { lineMedia, mediaFolder, mediaFromHref, mediaKind, mediaName, mediaPaths, renderMediaTags } from "../src/media.ts"
+import { lineMedia, mediaActions, mediaFolder, mediaFromHref, mediaKind, mediaName, mediaPaths, renderMediaTags } from "../src/media.ts"
 
 // Формы из настоящих ответов агента (state.db пользователя).
 const REPORT = "/home/me/Dev/my-project/.scratch/review/my-project/develop/2026-11-26T12-05-44/report.md"
@@ -46,4 +46,14 @@ test("lineMedia и splitPreviews: строка-директива отдельн
     { kind: "media", path: REPORT },
     { kind: "markdown", text: "```\nMEDIA:/tmp/x.png\n```" },
   ])
+})
+
+test("mediaActions: markdown и текст открываются рядом с чатом, двоичный программой", () => {
+  // Этот компьютер: .md (help-texts.md из ответа агента) щелчком в панель, в меню всё.
+  assert.deepEqual(mediaActions(false, true), { click: "view", menu: ["view", "openExternal", "openFolder", "copyPath"] })
+  // pdf, docx: «Просмотр» нет, щелчок открывает программой.
+  assert.deepEqual(mediaActions(true, true), { click: "openExternal", menu: ["openExternal", "openFolder", "copyPath"] })
+  // Удалённое подключение: текст просмотром, двоичный открыть нечем (щелчок покажет меню).
+  assert.deepEqual(mediaActions(false, false), { click: "view", menu: ["view", "copyPath"] })
+  assert.deepEqual(mediaActions(true, false), { click: null, menu: ["copyPath"] })
 })
