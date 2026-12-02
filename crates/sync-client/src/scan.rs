@@ -10,7 +10,7 @@ use std::time::UNIX_EPOCH;
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-use crate::files::SKIPPED_DIRS;
+use crate::fs::SKIPPED_DIRS;
 
 /// Файл правил исключений в корне (сам он скрытый и не синхронизируется).
 pub const IGNORE_FILE: &str = ".nakamaignore";

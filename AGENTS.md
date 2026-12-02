@@ -21,6 +21,7 @@
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
+| `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri: `apps/desktop/src-tauri/src/sync/commands.rs` |
 | `packages/plugin-api/` | контракт плагинов: типы `ctx` (`src/index.ts`), общая тема (`theme.css`), конфиг сборки (`vite.ts`) |
 | `templates/plugin/` | шаблон и пример плагина `hello` |
 | `plugins/markdown-library/` | рабочий плагин: библиотека markdown на CodeMirror 6, образец для сложных плагинов |

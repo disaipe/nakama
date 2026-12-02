@@ -290,7 +290,7 @@ impl Engine<'_> {
         if scan::stat(&full)? != expect {
             return Ok(None);
         }
-        crate::files::write_atomic(&full, bytes).map_err(|e| io::Error::other(e.to_string()))?;
+        crate::fs::write_atomic(&full, bytes)?;
         if mtime_ms > 0 {
             let time = UNIX_EPOCH + Duration::from_millis(mtime_ms as u64);
             // Время файла как на устройстве, где его изменили; не вышло, не беда.
@@ -328,8 +328,7 @@ impl Engine<'_> {
 
     fn save_conflict(&self, remote: &Remote, bytes: &[u8]) -> Result<()> {
         fs::create_dir_all(self.conflicts_dir)?;
-        crate::files::write_atomic(&self.conflict_file(&remote.path), bytes)
-            .map_err(|e| io::Error::other(e.to_string()))?;
+        crate::fs::write_atomic(&self.conflict_file(&remote.path), bytes)?;
         let e = &remote.entry;
         self.store.put_conflict(
             self.id(),

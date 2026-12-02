@@ -10,6 +10,7 @@ import {
   type TerminalSshHost,
   type TerminalSshTarget,
   type MenuItem,
+  type TabOpenOptions,
 } from "@nakama/plugin-api"
 import { Terminal, type ITheme } from "@xterm/xterm"
 import { ArchiveIcon, BrushCleaningIcon, ClipboardPasteIcon, CopyIcon, PencilIcon, TextSelectIcon, XIcon } from "lucide-react"
@@ -21,6 +22,8 @@ import { isTerminalReport } from "./reports.ts"
 
 /** Страница терминала: ресурс вкладки: id сеанса. */
 export const TERM_PAGE = "term"
+/** Пространство плагина. */
+export const SPACE_ID = "terminal"
 export const PROFILES_PAGE = "profiles"
 export const HOSTS_PAGE = "hosts"
 
@@ -41,6 +44,9 @@ interface Meta {
 }
 
 export type EntryState = "starting" | "running" | "exited" | "lost"
+
+/** Где открыть сеанс: `here`: рядом в открытом пространстве, `home`: в пространстве «Терминал». */
+export type Place = "here" | "home"
 
 /** Терминал вкладки: xterm и состояние процесса. */
 export class Entry {
@@ -64,6 +70,8 @@ export class Entry {
   marks = false
   /** Строка следующей команды (OSC 633;E). */
   pendingCommand: string | null = null
+  /** Когда пришёл последний вывод, мс (0: ещё не было): оболочка нового сеанса готова к вводу. */
+  outputAt = 0
   constructor(id: string, term: Terminal, fit: FitAddon, el: HTMLDivElement) {
     this.id = id
     this.term = term
@@ -196,6 +204,8 @@ export class Terminals {
   revision = 0
   /** Занятые терминалы: id вкладки или `bg:<сеанс tmux>` (опрос ядра или метки оболочки). */
   busy = new Map<string, Busy>()
+  /** Сеансы по недавности показа (последний: первым): порядок в переключателе. */
+  private recent: string[] = []
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
@@ -294,15 +304,16 @@ export class Terminals {
   }
 
   /** Сеанс tmux из фона во вкладку. */
-  async openBackground(name: string) {
+  async openBackground(name: string, place?: Place) {
     try {
       const own = this.background.find((b) => b.name === name)?.title ?? undefined
       const s = await this.ctx.terminal.attachTmux({ name, ...this.size })
       this.live.set(s.id, s)
       const title = name.slice(name.indexOf("_") + 1)
       this.setMeta(s.id, { profile: "", title, name: own, tmux: name })
-      this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title: own || title }, "new")
+      this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title: own || title }, "new", this.where(s.id, place))
       this.wire(s.id)
+      if (place) this.focusSoon(s.id)
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.spawn"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
     }
@@ -457,16 +468,17 @@ export class Terminals {
     return this.profiles.find((p) => p.id === id)?.name ?? id
   }
 
-  /** Новый терминал во вкладке. */
-  async create(options: { profile?: string; cwd?: string } = {}) {
+  /** Новый терминал во вкладке; `place` не задано: где открываются вкладки терминала (как раньше). */
+  async create(options: { profile?: string; cwd?: string; place?: Place } = {}) {
     try {
-      const s = await this.ctx.terminal.spawn({ ...options, ...this.size })
+      const s = await this.ctx.terminal.spawn({ profile: options.profile, cwd: options.cwd, ...this.size })
       this.live.set(s.id, s)
       this.refreshApproval(s.profile)
       const title = this.profileName(s.profile)
       this.setMeta(s.id, { profile: s.profile, cwd: options.cwd, title, tmux: s.tmux ?? undefined })
-      this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title, tooltip: s.cwd }, "new")
+      this.ctx.tabs.open({ page: TERM_PAGE, resource: s.id, title, tooltip: s.cwd }, "new", this.where(s.id, options.place))
       this.wire(s.id)
+      if (options.place) this.focusSoon(s.id)
       this.notify()
       return s.id
     } catch (e) {
@@ -681,6 +693,7 @@ export class Terminals {
         entry.id,
         (data) =>
           new Promise<void>((resolve) => {
+            entry.outputAt = Date.now()
             if (!replay) return entry.term.write(data, resolve)
             // Флаг снимает обратный вызов этого куска: следующий кусок может прийти раньше, чем
             // xterm разберёт этот, но разбирается он строго после.
@@ -731,6 +744,8 @@ export class Terminals {
   private syncTabs() {
     if (!this.ready) return
     const open = new Set(this.ctx.tabs.list(TERM_PAGE))
+    const shown = this.ctx.tabs.active(TERM_PAGE)
+    this.recent = [...(shown ? [shown] : []), ...this.recent.filter((x) => x !== shown && open.has(x))]
     let changed = false
     let tmuxChanged = false
     for (const [id, s] of [...this.live]) {
@@ -778,6 +793,9 @@ export class Terminals {
     if (busy) this.busy.set(key, busy)
     else this.busy.delete(key)
     if (!key.startsWith("bg:")) this.ctx.tabs.setBusy(TERM_PAGE, key, !!busy)
+    // Крутилка на ярлыке «Терминал»: видно из любого пространства, что команда ещё идёт.
+    const n = this.busy.size
+    this.ctx.spaces.setBadge(SPACE_ID, n ? { count: n, busy: true, tooltip: this.ctx.i18n.t("badgeBusy", { count: n }) } : null)
   }
 
   /** Опрос ядра: терминал занят или освободился. */
@@ -849,6 +867,88 @@ export class Terminals {
     } else {
       void this.ctx.ui.desktopNotify({ title, body, actionLabel: t("done.open") }).then((clicked) => clicked && open())
     }
+  }
+
+  /**
+   * Куда открыть вкладку сеанса. `here`: в открытом пространстве, в соседней половине (уже на
+   * экране: там, где есть); `home`: в пространстве «Терминал».
+   */
+  private where(id: string, place: Place | undefined): TabOpenOptions | undefined {
+    if (place === "home") return { space: "page" }
+    if (place === "here") return { space: "current", side: !this.ctx.tabs.shown(TERM_PAGE).includes(id) }
+    return undefined
+  }
+
+  /** Показать сеанс (вкладка переезжает, если она в другом пространстве) и перевести в него ввод. */
+  open(id: string, place: Place) {
+    this.ctx.tabs.open({ page: TERM_PAGE, resource: id, title: this.displayTitle(id) }, "keep", this.where(id, place))
+    this.focusSoon(id)
+  }
+
+  /** Ввод в терминал после того, как страница его покажет (окно выбора, меню уже закрыты). */
+  focusSoon(id: string) {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const e = this.entries.get(id)
+        if (e?.opened && e.el.isConnected) e.term.focus()
+      }),
+    )
+  }
+
+  /** Сеансы по недавности показа: последний показанный первым. */
+  byRecent(): { id: string; title: string; state: EntryState }[] {
+    const rank = (id: string) => {
+      const i = this.recent.indexOf(id)
+      return i < 0 ? Infinity : i
+    }
+    return this.sessionList()
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => rank(a.s.id) - rank(b.s.id) || a.i - b.i)
+      .map(({ s }) => s)
+  }
+
+  /** Подпись сеанса в списках выбора: команда, если занят, иначе папка запуска. */
+  sessionHint(id: string): string {
+    const b = this.busy.get(id)
+    return b?.command || this.live.get(id)?.cwd || ""
+  }
+
+  /**
+   * Текст в строку ввода терминала (команда из ответа агента). Куда: `id`; иначе терминал на экране,
+   * не занятый командой; нет такого: новый в `cwd` рядом. `run`: и Enter. Вставка как из буфера
+   * (bracketed paste): многострочный текст не выполняется по строкам. `true`: вставлено.
+   */
+  async insert(text: string, options: { id?: string; run?: boolean; cwd?: string } = {}): Promise<boolean> {
+    if (!this.ready) return false
+    const usable = (id: string) => this.entries.get(id)?.state === "running" && !this.busy.has(id)
+    const shown = this.ctx.tabs.shown(TERM_PAGE)
+    const active = this.ctx.tabs.active(TERM_PAGE)
+    let id: string | null = options.id ?? [active, ...shown].find((x): x is string => !!x && shown.includes(x) && usable(x)) ?? null
+    if (id) this.open(id, "here")
+    else id = await this.create({ cwd: options.cwd, place: "here" })
+    if (!id || !(await this.whenReady(id))) return false
+    const entry = this.entries.get(id)!
+    const body = text.replace(/\r?\n/g, "\r")
+    const data = (entry.term.modes.bracketedPasteMode ? `\x1b[200~${body}\x1b[201~` : body) + (options.run ? "\r" : "")
+    try {
+      await this.ctx.terminal.write(id, data)
+    } catch {
+      return false
+    }
+    this.focusSoon(id)
+    return true
+  }
+
+  /** Сеанс запущен и оболочка вывела приглашение (вывод стих), но не дольше 5 с. */
+  private async whenReady(id: string): Promise<boolean> {
+    const until = Date.now() + 5000
+    while (Date.now() < until) {
+      const e = this.entries.get(id)
+      if (!e || e.state === "exited" || e.state === "lost") return false
+      if (e.state === "running" && e.outputAt > 0 && Date.now() - e.outputAt > 250) return true
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    return this.entries.get(id)?.state === "running"
   }
 
   /** Сеансы ядра, у которых есть вкладка, для списка в левой панели. */

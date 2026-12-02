@@ -41,8 +41,8 @@ const MAX_TREE_ENTRIES: usize = 50_000;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 /// Копия файла из буфера (вставка вложения): видео и архивы бывают большими.
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// Каталоги, которые никогда не показываем в дереве.
-pub(crate) const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
+/// Каталоги, которые никогда не показываем в дереве (и не синхронизируем).
+pub(crate) use sync_client::fs::SKIPPED_DIRS;
 
 // ---------- ошибки ----------
 
@@ -566,31 +566,16 @@ pub(crate) fn write_checked(
     })
 }
 
-/// Временный файл рядом с целевым (та же файловая система) → fsync → rename.
-/// Если файл уже был, его права переносятся на новый.
+/// Атомарная запись (`sync_client::fs::write_atomic`: временный файл, fsync, rename).
 pub(crate) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = target
-        .parent()
-        .ok_or_else(|| FileError::new(ErrorCode::Io, "no parent directory"))?;
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    // Имя начинается с точки: дерево и наблюдатель скрытые файлы пропускают.
-    let tmp = dir.join(format!(".{name}.nakama-{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut f = fs::File::create(&tmp).map_err(|e| FileError::io(&tmp, e))?;
-        f.write_all(bytes).map_err(|e| FileError::io(&tmp, e))?;
-        f.sync_all().map_err(|e| FileError::io(&tmp, e))?;
-        if let Ok(meta) = fs::metadata(target) {
-            let _ = fs::set_permissions(&tmp, meta.permissions());
-        }
-        fs::rename(&tmp, target).map_err(|e| FileError::io(target, e))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
+    sync_client::fs::write_atomic(target, bytes).map_err(|e| {
+        let code = if e.kind() == std::io::ErrorKind::NotFound {
+            ErrorCode::NotFound
+        } else {
+            ErrorCode::Io
+        };
+        FileError::new(code, e.to_string())
+    })
 }
 
 // ---------- создание, переименование, корзина ----------

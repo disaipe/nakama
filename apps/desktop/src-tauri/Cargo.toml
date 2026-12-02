@@ -32,13 +32,11 @@ log = "0.4.35"
 # image-data: картинка из буфера (WebKitGTK её странице не отдаёт); png: снова в PNG.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 png = "0.18"
-# Синхронизация библиотек (docs/plans/sync.md): протокол, HTTP-клиент, локальное
-# состояние, правила .nakamaignore, токены и ключи: в системном хранилище секретов.
+# Синхронизация библиотек (docs/plans/sync.md): клиент общий с мобильным приложением,
+# токены и ключи (и пароли SSH терминала): в системном хранилище секретов.
 sync-proto.workspace = true
+sync-client = { workspace = true, features = ["keyring"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
-ignore = "0.4"
-keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 base64 = "0.22"
 # Встроенный терминал: псевдотерминал (PTY) для оболочки и tmux.
 portable-pty = "0.9"
@@ -48,9 +46,6 @@ notify-rust = "~4.12"
 
 [dev-dependencies]
 tempfile = "3"
-# Тесты синхронизации с настоящим сервером на свободном порту.
-nakama-server.workspace = true
-tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }
 
 # Профили сборки в корневом Cargo.toml workspace.
 

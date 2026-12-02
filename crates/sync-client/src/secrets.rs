@@ -4,11 +4,10 @@
 //! Имя записи включает папку данных приложения: у отдельного профиля
 //! (`XDG_DATA_HOME` для e2e) свои записи, основной профиль они не трогают.
 
-#[cfg(test)]
 use std::collections::HashMap;
-#[cfg(test)]
 use std::sync::Mutex;
 
+#[cfg(feature = "keyring")]
 const SERVICE: &str = "nakama-sync";
 
 pub trait Secrets: Send + Sync {
@@ -17,13 +16,15 @@ pub trait Secrets: Send + Sync {
     fn delete(&self, name: &str) -> Result<(), String>;
 }
 
-/// Системное хранилище секретов.
+/// Системное хранилище секретов (возможность `keyring`; на Android свой бэкенд).
+#[cfg(feature = "keyring")]
 pub struct Keyring {
     service: &'static str,
     /// Префикс имён: папка данных приложения.
     scope: String,
 }
 
+#[cfg(feature = "keyring")]
 impl Keyring {
     pub fn new(scope: &str) -> Self {
         Self::with_service(SERVICE, scope)
@@ -43,6 +44,7 @@ impl Keyring {
     }
 }
 
+#[cfg(feature = "keyring")]
 impl Secrets for Keyring {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         match self.entry(name)?.get_password() {
@@ -67,11 +69,9 @@ impl Secrets for Keyring {
 }
 
 /// Секреты в памяти (тесты).
-#[cfg(test)]
 #[derive(Default)]
 pub struct Memory(Mutex<HashMap<String, String>>);
 
-#[cfg(test)]
 impl Secrets for Memory {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         Ok(self.0.lock().unwrap().get(name).cloned())

@@ -1,0 +1,27 @@
+[package]
+name = "sync-client"
+description = "Клиент синхронизации nakama: движок, локальное состояние, HTTP и события сервера"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Системное хранилище секретов (Secret Service) для десктопа; на Android свой бэкенд.
+keyring = ["dep:keyring"]
+
+[dependencies]
+sync-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+log = "0.4.35"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+ignore = "0.4"
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"], optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+# Тесты синхронизации с настоящим сервером на свободном порту.
+nakama-server.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync"] }

@@ -1,0 +1,77 @@
+//! Файловые примитивы, общие для движка синхронизации и файловых команд приложений.
+
+use std::fs;
+use std::io::{self, Write as _};
+use std::path::Path;
+
+/// Каталоги, которые не показываются в дереве и не синхронизируются.
+pub const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
+
+/// Временный файл рядом с целевым (та же файловая система) → fsync → rename.
+/// Если файл уже был, его права переносятся на новый. В тексте ошибки есть путь.
+pub fn write_atomic(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = target
+        .parent()
+        .ok_or_else(|| io::Error::other(format!("{}: no parent directory", target.display())))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // Имя начинается с точки: дерево и наблюдатель скрытые файлы пропускают.
+    let tmp = dir.join(format!(".{name}.nakama-{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut f = fs::File::create(&tmp).map_err(at(&tmp))?;
+        f.write_all(bytes).map_err(at(&tmp))?;
+        f.sync_all().map_err(at(&tmp))?;
+        if let Ok(meta) = fs::metadata(target) {
+            let _ = fs::set_permissions(&tmp, meta.permissions());
+        }
+        fs::rename(&tmp, target).map_err(at(target))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Ошибка с путём в тексте; вид ошибки (`kind`) сохраняется.
+fn at(path: &Path) -> impl FnOnce(io::Error) -> io::Error + '_ {
+    move |e| io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_content_keeps_permissions_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.md");
+        fs::write(&file, "old").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        write_atomic(&file, b"new").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(
+                fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn error_names_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("missing").join("a.md");
+        let e = write_atomic(&file, b"x").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
+        assert!(e.to_string().contains("missing"), "{e}");
+    }
+}

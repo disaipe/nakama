@@ -3015,19 +3015,16 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "gtk",
- "ignore",
- "keyring",
  "libc",
  "log",
- "nakama-server",
  "notify-debouncer-full",
  "notify-rust",
  "png",
  "portable-pty",
  "reqwest",
- "rusqlite",
  "serde",
  "serde_json",
+ "sync-client",
  "sync-proto",
  "tauri",
  "tauri-build",
@@ -3035,7 +3032,6 @@ dependencies = [
  "tauri-plugin-log",
  "tauri-plugin-opener",
  "tempfile",
- "tokio",
  "trash",
  "tungstenite",
  "webkit2gtk",
@@ -5066,6 +5062,24 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "sync-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ignore",
+ "keyring",
+ "log",
+ "nakama-server",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sync-proto",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
