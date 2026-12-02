@@ -4,7 +4,7 @@
 // (apps/desktop/src/plugins/host.ts), от имени плагина `markdown-library`.
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
-import { FileError, type FileChange, type FileErrorCode, type PluginContext, type ToastOptions, type Translations } from "@nakama/plugin-api"
+import { FileError, type ConfirmOptions, type FileChange, type FileErrorCode, type PluginContext, type ToastOptions, type Translations } from "@nakama/plugin-api"
 
 import { PLUGIN } from "./api"
 import { language } from "./i18n"
@@ -61,6 +61,44 @@ export const toasts = (() => {
   }
 })()
 
+// ---------- подтверждения ----------
+
+export interface Ask extends ConfirmOptions {
+  id: number
+  resolve: (ok: boolean) => void
+  /** Ответ «нет» (одна функция на вопрос: слой «Назад»). */
+  cancel: () => void
+}
+
+/** Открытые вопросы `ctx.ui.confirm` для `<ConfirmHost>` (sheet.tsx): свой лист вместо window.confirm. */
+export const asks = (() => {
+  let list: Ask[] = []
+  let next = 1
+  const listeners = new Set<() => void>()
+  const emit = () => listeners.forEach((fn) => fn())
+  const answer = (id: number, ok: boolean) => {
+    const a = list.find((x) => x.id === id)
+    list = list.filter((x) => x.id !== id)
+    emit()
+    a?.resolve(ok)
+  }
+  return {
+    get: () => list,
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+    ask(options: ConfirmOptions) {
+      return new Promise<boolean>((resolve) => {
+        const id = next++
+        list = [...list, { ...options, id, resolve, cancel: () => answer(id, false) }]
+        emit()
+      })
+    },
+    answer,
+  }
+})()
+
 // ---------- настройки ----------
 
 /** Настройки библиотеки: в localStorage окна (на телефоне один «плагин»). */
@@ -104,7 +142,13 @@ function createI18n(): PluginContext["i18n"] {
     return undefined
   }
   const build = () => (key: string, values?: Record<string, unknown>) => {
-    const raw = lookup(language, key) ?? lookup("en", key) ?? key
+    // Множественные формы i18next: `ключ_one/_few/_many/_other` по `count`.
+    let raw: string | undefined
+    if (values && typeof values.count === "number") {
+      const form = new Intl.PluralRules(language).select(values.count)
+      raw = lookup(language, `${key}_${form}`) ?? lookup(language, `${key}_other`) ?? lookup("en", `${key}_other`)
+    }
+    raw ??= lookup(language, key) ?? lookup("en", key) ?? key
     return values ? raw.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => (name in values ? String(values[name]) : m)) : raw
   }
   const i18n = {
@@ -159,6 +203,11 @@ export function createMobileContext(): PluginContext {
       readBytes: async (root: string, path: string) => new Uint8Array(await filesCall<ArrayBuffer>("files_read_bytes", { root, path })),
       writeText: (root: string, path: string, content: string, options?: { expectedVersion?: string }) =>
         filesCall("files_write_text", { root, path, content, expectedVersion: options?.expectedVersion ?? null }),
+      createFile: (root: string, dir: string, name: string, content = "") => filesCall("files_create_file", { root, dir, name, content }),
+      createDir: (root: string, dir: string, name: string) => filesCall("files_create_dir", { root, dir, name }),
+      rename: (root: string, path: string, newName: string) => filesCall("files_rename", { root, path, newName }),
+      move: (root: string, path: string, destRoot: string, destDir: string) => filesCall("files_move", { root, path, destRoot, destDir }),
+      trash: (root: string, path: string) => filesCall<void>("files_trash", { root, path }),
       onChange(fn: (change: FileChange) => void) {
         fileListeners.add(fn)
         return () => void fileListeners.delete(fn)
@@ -166,7 +215,7 @@ export function createMobileContext(): PluginContext {
     },
     ui: {
       toast: (message: string, options?: ToastOptions) => toasts.show(message, options),
-      confirm: async (o: { title: string; description?: string }) => window.confirm(o.description ? `${o.title}\n\n${o.description}` : o.title),
+      confirm: (o: ConfirmOptions) => asks.ask(o),
       // Своего меню на телефоне нет: долгое нажатие оставлено системному выделению (note-editor.tsx).
       contextMenu: () => {},
       async openUrl(url: string) {

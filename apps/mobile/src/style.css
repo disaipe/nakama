@@ -20,3 +20,11 @@ body,
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* Горизонтальная лента кнопок (панель оформления): без полосы прокрутки. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

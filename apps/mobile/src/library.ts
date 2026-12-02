@@ -2,18 +2,89 @@
 // картинки) и переходы по ссылкам. Модули библиотеки подключаются импортом, без копий;
 // здесь только то, что на десктопе делают вкладки и `Library` (plugins/markdown-library/src/library.ts).
 import { ViewPlugin } from "@codemirror/view"
-import type { PluginContext } from "@nakama/plugin-api"
+import { FileError, type PluginContext } from "@nakama/plugin-api"
 
 import { Assets } from "../../../plugins/markdown-library/src/assets"
 import { DocSession, type FileRef } from "../../../plugins/markdown-library/src/document"
 import { markdownEditing } from "../../../plugins/markdown-library/src/editing"
 import { createImageSource, editorImages } from "../../../plugins/markdown-library/src/editor-images"
 import { translations } from "../../../plugins/markdown-library/src/i18n"
-import { headingLine, headingsInText, splitAnchor, type LinkInfo } from "../../../plugins/markdown-library/src/link-edit"
+import { headingLine, headingsInText, linkAt, splitAnchor, type LinkInfo } from "../../../plugins/markdown-library/src/link-edit"
+import { applyEdits, buildNameIndex, linkEdits, mappedPath, mayLink, oldPathOf, type Rename } from "../../../plugins/markdown-library/src/links"
+import { activeLines } from "../../../plugins/markdown-library/src/live-preview"
 import { Observable } from "../../../plugins/markdown-library/src/observable"
-import { fileKind, isExternal, resolveRelative, stripUrl } from "../../../plugins/markdown-library/src/paths"
+import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl } from "../../../plugins/markdown-library/src/paths"
+import { findInText, type Match } from "../../../plugins/markdown-library/src/search"
 import { docMode } from "../../../plugins/markdown-library/src/settings"
 import { resolveWiki } from "../../../plugins/markdown-library/src/wiki"
+
+/** Узел дерева библиотеки, над которым действие (переименовать, перенести, удалить). */
+export interface NodeRef {
+  path: string
+  kind: "file" | "dir"
+}
+
+/** Результат поиска по одной заметке. */
+export interface SearchGroup {
+  path: string
+  matches: Match[]
+  /** Совпало имя файла. */
+  byName: boolean
+}
+
+const MD_EXT = /\.(md|markdown)$/i
+const nameOf = (path: string) => path.split("/").pop() ?? path
+const dirOf = (path: string) => path.split("/").slice(0, -1).join("/")
+
+/**
+ * Касание ссылки в живом просмотре открывает её (на десктопе: Ctrl+щелчок). Строка, где стоит
+ * курсор (разметка видна, идёт правка), ведёт себя как обычно: касание ставит курсор. Следом за
+ * касанием WebView шлёт touchend, mousedown и click: их гасим, иначе CodeMirror поставит курсор
+ * и откроет клавиатуру уже на новом экране.
+ */
+export function touchLinks(open: (link: LinkInfo) => void, live: () => boolean) {
+  return ViewPlugin.define((view) => {
+    let start: { x: number; y: number; t: number; link: LinkInfo } | null = null
+    let swallowUntil = 0
+    const down = (e: PointerEvent) => {
+      start = null
+      if (e.pointerType !== "touch" || !live()) return
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
+      if (pos === null) return
+      const link = linkAt(view.state, pos)
+      if (!link) return
+      // Строка с курсором показывает разметку (как её рисует живой просмотр): там касание правит.
+      if (activeLines(view.state).has(view.state.doc.lineAt(pos).number)) return
+      start = { x: e.clientX, y: e.clientY, t: e.timeStamp, link }
+    }
+    const up = (e: PointerEvent) => {
+      const s = start
+      start = null
+      if (!s || e.pointerType !== "touch") return
+      // Прокрутка или долгое нажатие (выделение): не переход.
+      if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10 || e.timeStamp - s.t > 500) return
+      swallowUntil = performance.now() + 700
+      e.preventDefault()
+      e.stopPropagation()
+      open(s.link)
+    }
+    const swallow = (e: Event) => {
+      if (performance.now() > swallowUntil) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    const events = [
+      ["pointerdown", down],
+      ["pointerup", up],
+      ["touchend", swallow],
+      ["mousedown", swallow],
+      ["mouseup", swallow],
+      ["click", swallow],
+    ] as const
+    for (const [type, fn] of events) view.dom.addEventListener(type, fn as EventListener, true)
+    return { destroy: () => events.forEach(([type, fn]) => view.dom.removeEventListener(type, fn as EventListener, true)) }
+  })
+}
 
 /** Куда прокрутить документ после перехода по ссылке с якорем (`#заголовок`). */
 export interface Reveal {
@@ -56,6 +127,10 @@ export class MobileLibrary extends Observable {
     const ctx = this.ctx
     return new DocSession(ctx, { root: this.root, path }, (s) => [
       touchSelection,
+      touchLinks(
+        (link) => void this.openLink(s.file, link),
+        () => docMode(ctx) === "live",
+      ),
       editorImages(createImageSource(ctx, this.assets, () => s.file)),
       markdownEditing({
         ui: s.ui,
@@ -155,5 +230,179 @@ export class MobileLibrary extends Observable {
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("error.action"), { kind: "error", description: String(e) })
     }
+  }
+
+  // ---------- дерево: создание, переименование, перенос, корзина ----------
+
+  private movedListeners = new Set<(from: string, to: string | null) => void>()
+
+  /** Путь переехал (`to`) или удалён (`null`): экраны в истории переходов следуют за ним. */
+  onMoved(fn: (from: string, to: string | null) => void) {
+    this.movedListeners.add(fn)
+    return () => void this.movedListeners.delete(fn)
+  }
+
+  /** Ошибка файловой команды → понятный текст (как у десктопа). */
+  private nice(e: unknown, name: string): Error {
+    const t = this.ctx.i18n.t
+    if (e instanceof FileError && e.code === "exists") return new Error(t("error.exists", { name }), { cause: e })
+    if (e instanceof FileError && e.code === "invalid_name") return new Error(t("error.invalidName"), { cause: e })
+    return e instanceof Error ? e : new Error(String(e))
+  }
+
+  /** Новая заметка в папке `dir`: `.md` дописывается, первая строка: заголовок. Путь новой заметки. */
+  async createNote(dir: string, typed: string): Promise<string> {
+    const name = typed.trim()
+    const file = MD_EXT.test(name) ? name : `${name}.md`
+    try {
+      return (await this.ctx.files.createFile(this.root, dir, file, `# ${name.replace(MD_EXT, "")}\n\n`)).path
+    } catch (e) {
+      throw this.nice(e, file)
+    }
+  }
+
+  async createDir(dir: string, typed: string): Promise<string> {
+    const name = typed.trim()
+    try {
+      return (await this.ctx.files.createDir(this.root, dir, name)).path
+    } catch (e) {
+      throw this.nice(e, name)
+    }
+  }
+
+  /** Переименовать; у заметки `.md` сохраняется, если не введено своё расширение. Ссылки на неё правятся. */
+  async rename(node: NodeRef, typed: string): Promise<string> {
+    const oldName = nameOf(node.path)
+    const name = node.kind === "file" ? renamedFileName(oldName, typed.trim()) : typed.trim()
+    if (!name || name === oldName) return node.path
+    const before = await this.assets.ready(this.root)
+    let path: string
+    try {
+      path = (await this.ctx.files.rename(this.root, node.path, name)).path
+    } catch (e) {
+      throw this.nice(e, name)
+    }
+    this.movedListeners.forEach((fn) => fn(node.path, path))
+    await this.updateLinks({ from: node.path, to: path, kind: node.kind }, before)
+    return path
+  }
+
+  /** Перенести в папку `dir` ("" = корень библиотеки). Ссылки правятся, как при переименовании. */
+  async move(node: NodeRef, dir: string): Promise<string> {
+    if (dirOf(node.path) === dir) return node.path
+    const before = await this.assets.ready(this.root)
+    let path: string
+    try {
+      path = (await this.ctx.files.move(this.root, node.path, this.root, dir)).path
+    } catch (e) {
+      throw this.nice(e, nameOf(node.path))
+    }
+    this.movedListeners.forEach((fn) => fn(node.path, path))
+    await this.updateLinks({ from: node.path, to: path, kind: node.kind }, before)
+    return path
+  }
+
+  /** В корзину после подтверждения; `false`: пользователь передумал. */
+  async trash(node: NodeRef): Promise<boolean> {
+    const t = this.ctx.i18n.t
+    const name = node.kind === "file" ? nameOf(node.path).replace(MD_EXT, "") : nameOf(node.path)
+    const ok = await this.ctx.ui.confirm({
+      title: t("delete.title", { name }),
+      description: t(node.kind === "file" ? "delete.fileBody" : "delete.dirBody"),
+      confirmLabel: t("delete.confirm"),
+      danger: true,
+    })
+    if (!ok) return false
+    await this.ctx.files.trash(this.root, node.path)
+    this.movedListeners.forEach((fn) => fn(node.path, null))
+    return true
+  }
+
+  /**
+   * Ссылки на переименованный файл или папку во всех заметках (как `Library.updateLinks`
+   * десктопа). Открытых документов на телефоне в этот момент нет: правка на диске с проверкой
+   * версии, изменённый снаружи файл не затирается, а попадает в уведомление об ошибке.
+   */
+  private async updateLinks(rename: Rename, before: string[]) {
+    const index = buildNameIndex(before)
+    const docs = before.map((p) => mappedPath(p, rename)).filter((p) => fileKind(p) === "note")
+    const updated: string[] = []
+    const failed: string[] = []
+    const one = async (path: string) => {
+      const oldPath = oldPathOf(path, rename)
+      try {
+        const disk = await this.ctx.files.readText(this.root, path)
+        const text = disk.content
+        const edits = oldPath !== path || mayLink(text, rename) ? linkEdits(text, oldPath, rename, index, path) : []
+        if (edits.length === 0) return
+        await this.ctx.files.writeText(this.root, path, applyEdits(text, edits), { expectedVersion: disk.version })
+        updated.push(path)
+      } catch (e) {
+        this.ctx.log.warn("links", path, e)
+        failed.push(path)
+      }
+    }
+    await this.pool(docs, one)
+    const t = this.ctx.i18n.t
+    if (updated.length) {
+      this.ctx.ui.toast(t("links.updated", { count: updated.length }), {
+        kind: "success",
+        description: updated.map((p) => p.replace(MD_EXT, "")).join(", "),
+      })
+    }
+    if (failed.length) this.ctx.ui.toast(t("links.failedTitle"), { kind: "error", description: failed.join(", ") })
+  }
+
+  /** `fn` для каждого элемента, не больше 8 одновременно. */
+  private async pool<T>(items: T[], fn: (item: T) => Promise<void>) {
+    const queue = [...items]
+    await Promise.all(
+      Array.from({ length: Math.min(8, queue.length) }, async () => {
+        for (let x = queue.shift(); x !== undefined; x = queue.shift()) await fn(x)
+      }),
+    )
+  }
+
+  // ---------- поиск ----------
+
+  private searchRun = 0
+
+  /**
+   * Поиск по всем заметкам (без учёта регистра) и по именам файлов, как на десктопе.
+   * `null`: запрос устарел (начат новый). Не больше 1000 совпадений.
+   */
+  async search(query: string): Promise<{ groups: SearchGroup[]; truncated: boolean } | null> {
+    const run = ++this.searchRun
+    const q = query.trim()
+    if (!q) return { groups: [], truncated: false }
+    const notes = (await this.assets.ready(this.root)).filter((p) => fileKind(p) === "note")
+    const groups: SearchGroup[] = []
+    const LIMIT = 1000
+    let total = 0
+    const lower = q.toLocaleLowerCase()
+    await this.pool(notes, async (path) => {
+      if (run !== this.searchRun || total >= LIMIT) return
+      try {
+        const { content } = await this.ctx.files.readText(this.root, path)
+        const matches = findInText(content, q, 100)
+        const byName = nameOf(path).replace(MD_EXT, "").toLocaleLowerCase().includes(lower)
+        if (matches.length || byName) {
+          groups.push({ path, matches, byName })
+          total += matches.length
+        }
+      } catch (e) {
+        this.ctx.log.warn("search", path, e)
+      }
+    })
+    if (run !== this.searchRun) return null
+    // Сначала совпадения по имени, затем по пути.
+    groups.sort((a, b) => Number(b.byName) - Number(a.byName) || a.path.localeCompare(b.path))
+    return { groups, truncated: total >= LIMIT }
+  }
+
+  /** Открыть заметку со строкой `line` вверху экрана (результат поиска). */
+  openAt(path: string, line: number) {
+    this.pendingReveal = { path, line }
+    this.navigate(path)
   }
 }

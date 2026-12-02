@@ -1,31 +1,12 @@
-// Экраны мобильного приложения (docs/plans/mobile.md): список заметок, окно синхронизации,
-// шапка и уведомления. Корень и переходы: root.tsx, редактор: note-editor.tsx.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { listen } from "@tauri-apps/api/event"
-import { ChevronLeft, Cloud, CloudOff, FileText, Folder, Plus, RefreshCw } from "lucide-react"
-import { errText, files, sync, type Account, type Node, type Status, type Vault } from "./api"
+// Общие части экранов телефона (docs/plans/mobile.md): шапка, уведомления, значок и окно
+// синхронизации. Корень и переходы: root.tsx, дерево: tree.tsx, поиск: search.tsx,
+// редактор: note-editor.tsx.
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { ChevronLeft, Cloud, CloudOff, RefreshCw } from "lucide-react"
+import { errText, sync, type Account, type Status, type Vault } from "./api"
 import { toasts } from "./ctx"
 import { t } from "./i18n"
-
-export type Screen = { kind: "list"; dir: string } | { kind: "note"; path: string } | { kind: "sync" }
-
-const button = "inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50"
-const primary = `${button} bg-primary text-primary-foreground`
-const outline = `${button} border bg-background`
-const ghost = `${button} hover:bg-accent`
-const input = "w-full rounded-md border bg-background px-3 py-2 text-base outline-none focus:ring-2 focus:ring-ring/50"
-
-/** Изменения файлов библиотеки (наблюдатель ядра). */
-function useFileChanges(fn: (paths: string[]) => void) {
-  const ref = useRef(fn)
-  useEffect(() => {
-    ref.current = fn
-  })
-  useEffect(() => {
-    const un = listen<{ paths: string[] }>("files://changed", (e) => ref.current(e.payload.paths))
-    return () => void un.then((f) => f())
-  }, [])
-}
+import { ghost, input, outline, primary } from "./ui"
 
 export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
   return (
@@ -43,12 +24,12 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
   )
 }
 
-/** Уведомления `ctx.ui.toast` над нижним краем экрана. */
+/** Уведомления `ctx.ui.toast` под шапкой: внизу их закрывали бы листы и панель оформления. */
 export function Toasts() {
   const list = useSyncExternalStore(toasts.subscribe, toasts.get)
   if (list.length === 0) return null
   return (
-    <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-3" data-testid="toasts">
+    <div className="safe-top pointer-events-none fixed inset-x-0 top-14 z-50 flex flex-col items-center gap-2 p-3" data-testid="toasts">
       {list.map((x) => (
         <button
           key={x.id}
@@ -64,14 +45,7 @@ export function Toasts() {
   )
 }
 
-function findDir(nodes: Node[], dir: string): Node[] {
-  if (!dir) return nodes
-  let list = nodes
-  for (const part of dir.split("/")) list = list.find((n) => n.kind === "dir" && n.name === part)?.children ?? []
-  return list
-}
-
-function SyncBadge({ status, onClick }: { status: Status | null; onClick: () => void }) {
+export function SyncBadge({ status, onClick }: { status: Status | null; onClick: () => void }) {
   const bad = status && ["offline", "error", "locked"].includes(status.state)
   return (
     <button className={ghost} onClick={onClick} aria-label={t("sync")} data-testid="sync-badge" data-state={status?.state ?? "none"}>
@@ -84,87 +58,6 @@ function SyncBadge({ status, onClick }: { status: Status | null; onClick: () => 
       )}
       {!!status?.conflicts && <span className="text-xs text-destructive">{status.conflicts}</span>}
     </button>
-  )
-}
-
-export function NoteList({
-  root,
-  dir,
-  status,
-  onOpen,
-  onBack,
-}: {
-  root: string
-  dir: string
-  status: Status | null
-  onOpen: (s: Screen) => void
-  onBack?: () => void
-}) {
-  const [tree, setTree] = useState<Node[]>([])
-  const [error, setError] = useState("")
-  const [naming, setNaming] = useState<string | null>(null)
-  const load = useCallback(
-    () =>
-      void files(root)
-        .tree()
-        .then((t) => (setTree(t), setError("")))
-        .catch((e) => setError(errText(e))),
-    [root],
-  )
-  useEffect(load, [load])
-  useFileChanges(load)
-  const list = findDir(tree, dir)
-  const create = async () => {
-    const name = (naming ?? "").trim()
-    if (!name) return
-    try {
-      const file = name.toLowerCase().endsWith(".md") ? name : `${name}.md`
-      const r = await files(root).create(dir, file, `# ${name.replace(/\.md$/i, "")}\n\n`)
-      setNaming(null)
-      onOpen({ kind: "note", path: r.path })
-    } catch (e) {
-      setError(errText(e))
-    }
-  }
-  return (
-    <>
-      <Header title={dir ? dir.split("/").pop()! : t("library")} onBack={onBack}>
-        <SyncBadge status={status} onClick={() => onOpen({ kind: "sync" })} />
-      </Header>
-      {error && <div className="px-4 py-2 text-sm text-destructive">{error}</div>}
-      <ul className="min-h-0 flex-1 overflow-y-auto py-1" data-testid="note-list">
-        {list.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">{t("empty")}</li>}
-        {list.map((n) => (
-          <li key={n.path}>
-            <button
-              className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-accent"
-              data-node={n.path}
-              onClick={() => onOpen(n.kind === "dir" ? { kind: "list", dir: n.path } : { kind: "note", path: n.path })}
-            >
-              {n.kind === "dir" ? <Folder className="size-5 text-muted-foreground" /> : <FileText className="size-5 text-muted-foreground" />}
-              <span className="min-w-0 flex-1 truncate">{n.kind === "file" ? n.name.replace(/\.md$/i, "") : n.name}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="safe-bottom shrink-0 border-t p-3">
-        {naming === null ? (
-          <button className={`${primary} w-full`} onClick={() => setNaming("")} data-testid="new-note">
-            <Plus className="size-4" /> {t("newNote")}
-          </button>
-        ) : (
-          <form className="flex gap-2" onSubmit={(e) => (e.preventDefault(), void create())}>
-            <input className={input} autoFocus value={naming} placeholder={t("noteName")} onChange={(e) => setNaming(e.target.value)} />
-            <button className={primary} type="submit">
-              {t("create")}
-            </button>
-            <button className={outline} type="button" onClick={() => setNaming(null)}>
-              {t("cancel")}
-            </button>
-          </form>
-        )}
-      </div>
-    </>
   )
 }
 

@@ -15,6 +15,7 @@ import { createPreview } from "../../../plugins/markdown-library/src/preview"
 import { docMode, type DocMode } from "../../../plugins/markdown-library/src/settings"
 import { refreshLive } from "../../../plugins/markdown-library/src/live-preview"
 import { t as appT } from "./i18n"
+import { FormatBar } from "./format-bar"
 import type { MobileLibrary } from "./library"
 
 const button = "inline-flex items-center justify-center gap-1 rounded-md px-2 py-2 text-sm font-medium disabled:opacity-50"
@@ -118,8 +119,9 @@ export function createNoteEditor(ctx: PluginContext, library: MobileLibrary, ui:
     }, [session])
 
     const name = session.name.replace(/\.(md|markdown)$/i, "")
+    const editing = mode !== "preview" && session.state !== null
     const remove = async () => {
-      if (!(await ctx.ui.confirm({ title: appT("deleteConfirm", { name }) }))) return
+      if (!(await ctx.ui.confirm({ title: appT("deleteConfirm", { name }), confirmLabel: appT("delete"), danger: true }))) return
       await session.dispose()
       await ui.trash(session.file.path)
       onBack()
@@ -152,7 +154,7 @@ export function createNoteEditor(ctx: PluginContext, library: MobileLibrary, ui:
           </button>
         </Header>
         <ProblemBanner session={session} />
-        <div className="safe-bottom min-h-0 flex-1 overflow-y-auto" data-testid="note-scroll" data-mode={mode}>
+        <div className={`${editing ? "" : "safe-bottom"} min-h-0 flex-1 overflow-y-auto`} data-testid="note-scroll" data-mode={mode}>
           {session.state === null ? (
             !session.problem && <p className="p-4 text-sm text-muted-foreground">{t("status.loading")}</p>
           ) : mode !== "preview" ? (
@@ -163,6 +165,7 @@ export function createNoteEditor(ctx: PluginContext, library: MobileLibrary, ui:
             </div>
           )}
         </div>
+        {editing && <FormatBar session={session} />}
       </>
     )
   }
