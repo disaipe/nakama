@@ -1,12 +1,13 @@
-// Каркас мобильного приложения (этап 2, docs/plans/mobile.md): список заметок,
-// простой редактор и окно синхронизации. Редактор markdown-library: этап 3.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+// Экраны мобильного приложения (docs/plans/mobile.md): список заметок, окно синхронизации,
+// шапка и уведомления. Корень и переходы: root.tsx, редактор: note-editor.tsx.
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { listen } from "@tauri-apps/api/event"
-import { ChevronLeft, Cloud, CloudOff, FileText, Folder, Plus, RefreshCw, Trash2 } from "lucide-react"
-import { errCode, errText, files, libraryRoot, sync, type Account, type Node, type Status, type Vault } from "./api"
+import { ChevronLeft, Cloud, CloudOff, FileText, Folder, Plus, RefreshCw } from "lucide-react"
+import { errText, files, sync, type Account, type Node, type Status, type Vault } from "./api"
+import { toasts } from "./ctx"
 import { t } from "./i18n"
 
-type Screen = { kind: "list"; dir: string } | { kind: "note"; path: string } | { kind: "sync" }
+export type Screen = { kind: "list"; dir: string } | { kind: "note"; path: string } | { kind: "sync" }
 
 const button = "inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium disabled:opacity-50"
 const primary = `${button} bg-primary text-primary-foreground`
@@ -26,19 +27,7 @@ function useFileChanges(fn: (paths: string[]) => void) {
   }, [])
 }
 
-/** Состояние синхронизации библиотеки (событие `sync://status`). */
-function useSyncStatus(): [Status | null, () => void] {
-  const [status, setStatus] = useState<Status | null>(null)
-  const reload = useCallback(() => void sync.status().then((l) => setStatus(l[0] ?? null)), [])
-  useEffect(() => {
-    reload()
-    const un = listen<Status>("sync://status", (e) => setStatus(e.payload))
-    return () => void un.then((f) => f())
-  }, [reload])
-  return [status, reload]
-}
-
-function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
+export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
   return (
     <header className="safe-top shrink-0 border-b">
       <div className="flex h-14 items-center gap-1 px-2">
@@ -54,36 +43,23 @@ function Header({ title, onBack, children }: { title: string; onBack?: () => voi
   )
 }
 
-export function App() {
-  const [root, setRoot] = useState<string | null>(null)
-  const [screen, setScreen] = useState<Screen>({ kind: "list", dir: "" })
-  const [status, reloadStatus] = useSyncStatus()
-  useEffect(() => void libraryRoot().then(setRoot), [])
-  // Системная кнопка «Назад»: шаг назад по экранам, а не выход из приложения.
-  const back = useCallback(() => {
-    setScreen((s) => {
-      if (s.kind === "note") return { kind: "list", dir: s.path.split("/").slice(0, -1).join("/") }
-      if (s.kind === "list" && s.dir) return { kind: "list", dir: s.dir.split("/").slice(0, -1).join("/") }
-      return { kind: "list", dir: "" }
-    })
-  }, [])
-  useEffect(() => {
-    const atTop = screen.kind === "list" && !screen.dir
-    if (atTop) return
-    history.pushState(null, "")
-    const onPop = () => back()
-    addEventListener("popstate", onPop)
-    return () => removeEventListener("popstate", onPop)
-  }, [screen, back])
-
-  if (!root) return null
+/** Уведомления `ctx.ui.toast` над нижним краем экрана. */
+export function Toasts() {
+  const list = useSyncExternalStore(toasts.subscribe, toasts.get)
+  if (list.length === 0) return null
   return (
-    <div className="flex h-full flex-col bg-background text-foreground">
-      {screen.kind === "list" && (
-        <NoteList root={root} dir={screen.dir} status={status} onOpen={setScreen} onBack={screen.dir ? () => history.back() : undefined} />
-      )}
-      {screen.kind === "note" && <NoteEditor key={screen.path} root={root} path={screen.path} onBack={() => history.back()} />}
-      {screen.kind === "sync" && <SyncScreen root={root} status={status} reloadStatus={reloadStatus} onBack={() => history.back()} />}
+    <div className="safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-50 flex flex-col items-center gap-2 p-3" data-testid="toasts">
+      {list.map((x) => (
+        <button
+          key={x.id}
+          className={`pointer-events-auto w-full max-w-md rounded-lg border bg-popover px-3 py-2 text-left text-sm text-popover-foreground shadow-md ${x.kind === "error" ? "border-destructive/50" : ""}`}
+          data-toast={x.kind ?? "info"}
+          onClick={() => toasts.remove(x.id)}
+        >
+          <div className={x.kind === "error" ? "font-medium text-destructive" : "font-medium"}>{x.message}</div>
+          {x.description && <div className="truncate text-xs text-muted-foreground">{x.description}</div>}
+        </button>
+      ))}
     </div>
   )
 }
@@ -111,7 +87,7 @@ function SyncBadge({ status, onClick }: { status: Status | null; onClick: () => 
   )
 }
 
-function NoteList({
+export function NoteList({
   root,
   dir,
   status,
@@ -192,111 +168,6 @@ function NoteList({
   )
 }
 
-/** Простой редактор (этап 2): запись с проверкой версии, внешние изменения с диска. */
-function NoteEditor({ root, path, onBack }: { root: string; path: string; onBack: () => void }) {
-  const api = useMemo(() => files(root), [root])
-  const [text, setText] = useState<string | null>(null)
-  const [state, setState] = useState<"saved" | "saving" | "conflict" | "deleted">("saved")
-  const version = useRef<string | null>(null)
-  const dirty = useRef(false)
-  const timer = useRef<number>(0)
-  const latest = useRef("")
-
-  const load = useCallback(
-    () =>
-      api.read(path).then(
-        (f) => {
-          version.current = f.version
-          latest.current = f.content
-          dirty.current = false
-          setText(f.content)
-          setState("saved")
-        },
-        (e) => errCode(e) === "not_found" && setState("deleted"),
-      ),
-    [api, path],
-  )
-  useEffect(() => void load(), [load])
-
-  // «Сохранение…» ставит ввод (onChange); здесь состояние меняется только по ответу ядра.
-  const save = useCallback(
-    (force = false) => {
-      window.clearTimeout(timer.current)
-      if (!dirty.current) return Promise.resolve()
-      return api.write(path, latest.current, force ? null : version.current).then(
-        (r) => {
-          version.current = r.version
-          dirty.current = false
-          setState("saved")
-        },
-        (e) => setState(errCode(e) === "conflict" ? "conflict" : errCode(e) === "not_found" ? "deleted" : "saved"),
-      )
-    },
-    [api, path],
-  )
-  // Ушли со страницы или приложение свернули: дописать сразу.
-  useEffect(() => {
-    const flush = () => void save()
-    document.addEventListener("visibilitychange", flush)
-    return () => (document.removeEventListener("visibilitychange", flush), flush())
-  }, [save])
-  useFileChanges((paths) => {
-    if (!paths.includes(path)) return
-    if (!dirty.current) void load()
-    else void api.read(path).then((f) => f.version !== version.current && setState("conflict"), () => setState("deleted"))
-  })
-
-  const name = path.split("/").pop()!.replace(/\.md$/i, "")
-  const remove = async () => {
-    if (!confirm(t("deleteConfirm", { name }))) return
-    window.clearTimeout(timer.current)
-    dirty.current = false
-    await api.trash(path)
-    onBack()
-  }
-  return (
-    <>
-      <Header title={name} onBack={onBack}>
-        <span className="px-2 text-xs text-muted-foreground" data-testid="note-state" data-state={state}>
-          {state === "saving" ? t("saving") : state === "saved" ? t("saved") : ""}
-        </span>
-        <button className={ghost} onClick={() => void remove()} aria-label={t("delete")}>
-          <Trash2 className="size-5" />
-        </button>
-      </Header>
-      {state === "conflict" && (
-        <div className="flex flex-wrap items-center gap-2 border-b bg-warning/10 px-4 py-2 text-sm">
-          <span className="flex-1">{t("conflict")}</span>
-          <button className={outline} onClick={() => void load()}>
-            {t("reload")}
-          </button>
-          <button className={primary} onClick={() => (setState("saving"), void save(true))}>
-            {t("keepMine")}
-          </button>
-        </div>
-      )}
-      {state === "deleted" && <div className="border-b bg-destructive/10 px-4 py-2 text-sm text-destructive">{t("deleted")}</div>}
-      {text !== null && (
-        <textarea
-          className="safe-bottom min-h-0 flex-1 resize-none bg-background p-4 font-mono text-base outline-none"
-          value={text}
-          spellCheck
-          data-testid="note-text"
-          onChange={(e) => {
-            setText(e.target.value)
-            latest.current = e.target.value
-            dirty.current = true
-            setState((s) => (s === "saved" ? "saving" : s))
-            window.clearTimeout(timer.current)
-            timer.current = window.setTimeout(() => void save(), 800)
-          }}
-          onBlur={() => void save()}
-        />
-      )}
-    </>
-  )
-}
-
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex justify-between gap-4 py-1 text-sm">
@@ -306,7 +177,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function SyncScreen({ root, status, reloadStatus, onBack }: { root: string; status: Status | null; reloadStatus: () => void; onBack: () => void }) {
+export function SyncScreen({ root, status, reloadStatus, onBack }: { root: string; status: Status | null; reloadStatus: () => void; onBack: () => void }) {
   const [account, setAccount] = useState<Account | null>(null)
   const [vaults, setVaults] = useState<Vault[]>([])
   const [url, setUrl] = useState("")

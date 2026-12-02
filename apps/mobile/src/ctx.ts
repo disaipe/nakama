@@ -1,0 +1,183 @@
+// Подмножество `ctx` плагина (packages/plugin-api) для модулей markdown-library, которые
+// мобильное приложение подключает статически (docs/plans/mobile.md, этап 3): файлы, настройки,
+// переводы, уведомления, подтверждение, журнал. Команды ядра те же, что у десктопа
+// (apps/desktop/src/plugins/host.ts), от имени плагина `markdown-library`.
+import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
+import { FileError, type FileChange, type FileErrorCode, type PluginContext, type ToastOptions, type Translations } from "@nakama/plugin-api"
+
+import { PLUGIN } from "./api"
+import { language } from "./i18n"
+
+const FILE_ERROR_CODES: readonly FileErrorCode[] = ["denied", "not_found", "conflict", "too_large", "exists", "invalid_name", "io"]
+
+/** Ошибка команды `files_*` (`{ code, message }`) → FileError, как у десктопа. */
+function toFileError(e: unknown): Error {
+  const raw = e as { code?: string; message?: string } | null
+  if (raw && typeof raw === "object" && FILE_ERROR_CODES.includes(raw.code as FileErrorCode)) {
+    return new FileError(raw.code as FileErrorCode, raw.message ?? String(raw.code))
+  }
+  return e instanceof Error ? e : new Error(String(e))
+}
+
+async function filesCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, { plugin: PLUGIN, ...args })
+  } catch (e) {
+    throw toFileError(e)
+  }
+}
+
+// ---------- уведомления ----------
+
+export interface Toast extends ToastOptions {
+  id: number
+  message: string
+}
+
+/** Уведомления для `<Toasts>` (app.tsx): список и подписка. */
+export const toasts = (() => {
+  let list: Toast[] = []
+  let next = 1
+  const listeners = new Set<() => void>()
+  const emit = () => listeners.forEach((fn) => fn())
+  const remove = (id: number) => {
+    list = list.filter((x) => x.id !== id)
+    emit()
+  }
+  return {
+    get: () => list,
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+    show(message: string, options: ToastOptions = {}) {
+      const id = next++
+      list = [...list.slice(-2), { id, message, ...options }]
+      emit()
+      setTimeout(() => remove(id), options.duration ?? (options.kind === "error" ? 8000 : 4000))
+    },
+    remove,
+  }
+})()
+
+// ---------- настройки ----------
+
+/** Настройки библиотеки: в localStorage окна (на телефоне один «плагин»). */
+const SETTINGS_KEY = "nakama.settings.markdown-library"
+
+function createSettings(): PluginContext["settings"] {
+  let values: Record<string, unknown> = {}
+  try {
+    values = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Record<string, unknown>
+  } catch {
+    values = {}
+  }
+  const listeners = new Set<() => void>()
+  return {
+    get: <T>(key: string, fallback: T) => (key in values ? (values[key] as T) : fallback),
+    set<T>(key: string, value: T) {
+      values = { ...values, [key]: value }
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(values))
+      listeners.forEach((fn) => fn())
+    },
+    subscribe(fn) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+    // Экрана «Настройки» плагинов на телефоне нет.
+    define: () => () => {},
+    registerPanel: () => () => {},
+  }
+}
+
+// ---------- переводы ----------
+
+function createI18n(): PluginContext["i18n"] {
+  const resources: Translations[] = []
+  const listeners = new Set<() => void>()
+  const lookup = (lang: string, key: string) => {
+    for (let i = resources.length - 1; i >= 0; i--) {
+      const v = resources[i][lang]?.[key]
+      if (v !== undefined) return v
+    }
+    return undefined
+  }
+  const build = () => (key: string, values?: Record<string, unknown>) => {
+    const raw = lookup(language, key) ?? lookup("en", key) ?? key
+    return values ? raw.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, name: string) => (name in values ? String(values[name]) : m)) : raw
+  }
+  const i18n = {
+    language,
+    t: build(),
+    addTranslations(r: Translations) {
+      resources.push(r)
+      i18n.t = build()
+      listeners.forEach((fn) => fn())
+      return () => {
+        resources.splice(resources.indexOf(r), 1)
+        i18n.t = build()
+        listeners.forEach((fn) => fn())
+      }
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+  }
+  return i18n
+}
+
+// ---------- ctx ----------
+
+/**
+ * `ctx` для модулей библиотеки. Реализовано то, что они вызывают (files, settings, i18n,
+ * ui.toast/confirm/openUrl, log, app.fontSize); остальное контракта на телефоне не нужно:
+ * обращение к нему бросит ошибку, а не промолчит.
+ */
+export function createMobileContext(): PluginContext {
+  const fileListeners = new Set<(change: FileChange) => void>()
+  void listen<FileChange & { pluginId: string }>("files://changed", ({ payload }) => {
+    const { pluginId, ...change } = payload
+    if (pluginId === PLUGIN) fileListeners.forEach((fn) => fn(change))
+  })
+  const log = {
+    info: (...args: unknown[]) => console.info("[library]", ...args),
+    warn: (...args: unknown[]) => console.warn("[library]", ...args),
+    error: (...args: unknown[]) => console.error("[library]", ...args),
+  }
+  const fontSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const ctx = {
+    id: PLUGIN,
+    log,
+    settings: createSettings(),
+    i18n: createI18n(),
+    files: {
+      tree: (root: string, options?: { extensions?: string[]; keepEmptyDirs?: boolean }) =>
+        filesCall("files_tree", { root, extensions: options?.extensions ?? null, keepEmptyDirs: options?.keepEmptyDirs ?? null }),
+      readText: (root: string, path: string) => filesCall("files_read_text", { root, path }),
+      readBytes: async (root: string, path: string) => new Uint8Array(await filesCall<ArrayBuffer>("files_read_bytes", { root, path })),
+      writeText: (root: string, path: string, content: string, options?: { expectedVersion?: string }) =>
+        filesCall("files_write_text", { root, path, content, expectedVersion: options?.expectedVersion ?? null }),
+      onChange(fn: (change: FileChange) => void) {
+        fileListeners.add(fn)
+        return () => void fileListeners.delete(fn)
+      },
+    },
+    ui: {
+      toast: (message: string, options?: ToastOptions) => toasts.show(message, options),
+      confirm: async (o: { title: string; description?: string }) => window.confirm(o.description ? `${o.title}\n\n${o.description}` : o.title),
+      // Своего меню на телефоне нет: долгое нажатие оставлено системному выделению (note-editor.tsx).
+      contextMenu: () => {},
+      async openUrl(url: string) {
+        window.open(url, "_blank")
+      },
+    },
+    app: {
+      fontSize,
+      onFontSizeChange: () => () => {},
+      isFocused: () => document.hasFocus(),
+    },
+  }
+  return ctx as unknown as PluginContext
+}

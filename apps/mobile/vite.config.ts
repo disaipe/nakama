@@ -1,4 +1,5 @@
 import process from "node:process"
+import { fileURLToPath } from "node:url"
 import { defineConfig } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -8,6 +9,10 @@ const host = process.env.TAURI_DEV_HOST
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Модули markdown-library импортируют свои компоненты shadcn как `@/components/ui/…`.
+  resolve: {
+    alias: { "@/components/ui": fileURLToPath(new URL("../../plugins/markdown-library/src/components/ui", import.meta.url)) },
+  },
   clearScreen: false,
   // Бандл лежит в APK, лимит Vite (500 kB) рассчитан на сеть.
   build: { chunkSizeWarningLimit: 2048 },

@@ -1,5 +1,9 @@
 /* Тема и токены десктопа: один источник цветов для обоих приложений. */
 @import "../../desktop/src/index.css";
+/* Оформление документа markdown-library (живой просмотр, картинки, подсветка кода). */
+@import "../../../plugins/markdown-library/src/content.css";
+/* Классы Tailwind в модулях библиотеки (панели редактора, просмотр). */
+@source "../../../plugins/markdown-library/src";
 
 html,
 body,

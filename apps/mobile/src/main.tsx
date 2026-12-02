@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client"
-import { App } from "./app"
+import { libraryRoot } from "./api"
+import { createApp } from "./root"
 import "./style.css"
 
 // Тема телефона: светлая или тёмная, с переключением на ходу.
@@ -12,4 +13,8 @@ dark.addEventListener("change", applyTheme)
 applyTheme()
 
 // Без StrictMode: двойной запуск эффектов закрыл бы открытый документ.
-createRoot(document.getElementById("root")!).render(<App />)
+// Папка библиотеки нужна до первой отрисовки: библиотека и экраны создаются для неё один раз.
+void libraryRoot().then((root) => {
+  const App = createApp(root)
+  createRoot(document.getElementById("root")!).render(<App />)
+})

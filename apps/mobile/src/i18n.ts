@@ -95,7 +95,9 @@ const ru: typeof en = {
 
 export type Key = keyof typeof en
 
-const dict = navigator.language.toLowerCase().startsWith("ru") ? ru : en
+/** Язык интерфейса (и строк библиотеки, ctx.ts). */
+export const language = navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en"
+const dict = language === "ru" ? ru : en
 
 export function t(key: Key, vars: Record<string, string | number> = {}): string {
   return dict[key].replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ""))
