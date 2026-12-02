@@ -520,6 +520,44 @@ pub fn files_read_text(
     Ok(TextFile { content, version })
 }
 
+/// Какие из файлов `paths` содержат `query` без учёта регистра. Поиск по библиотеке на
+/// телефоне: чтение тысяч заметок по одной через мост к странице занимает секунды, а так
+/// страница читает только найденные. Нечитаемые, недоступные и слишком большие пропускаются.
+#[tauri::command]
+pub async fn files_containing(
+    app: AppHandle,
+    plugin: String,
+    root: String,
+    paths: Vec<String>,
+    query: String,
+) -> Result<Vec<String>> {
+    let root = app.state::<FilesState>().root_of(&plugin, &root)?;
+    let needle = query.to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || containing(&root, &paths, &needle))
+        .await
+        .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))
+}
+
+fn containing(root: &Path, paths: &[String], needle: &str) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|rel| {
+            let Ok(file) = resolve_inside(root, rel) else {
+                return false;
+            };
+            if check_size(&file).is_err() {
+                return false;
+            }
+            fs::read(&file)
+                .is_ok_and(|b| String::from_utf8_lossy(&b).to_lowercase().contains(needle))
+        })
+        .cloned()
+        .collect()
+}
+
 /// Содержимое файла как есть (картинки для превью).
 #[tauri::command]
 pub fn files_read_bytes(
@@ -1234,6 +1272,23 @@ mod tests {
 
     fn canon(dir: &tempfile::TempDir) -> PathBuf {
         dir.path().canonicalize().unwrap()
+    }
+
+    #[test]
+    fn containing_ignores_case_and_skips_outside() {
+        let d = tmp();
+        let root = canon(&d);
+        fs::create_dir(root.join("Папка")).unwrap();
+        fs::write(root.join("a.md"), "Здесь ИГОЛКА в тексте").unwrap();
+        fs::write(root.join("Папка/b.md"), "иголка").unwrap();
+        fs::write(root.join("c.md"), "ничего").unwrap();
+        let paths: Vec<String> = ["a.md", "Папка/b.md", "c.md", "нет.md", "../a.md"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            containing(&root, &paths, &"Иголка".to_lowercase()),
+            ["a.md", "Папка/b.md"]
+        );
     }
 
     #[test]

@@ -96,6 +96,7 @@ pub fn run() {
             files::files_roots,
             files::files_tree,
             files::files_read_text,
+            files::files_containing,
             files::files_read_bytes,
             files::files_write_text,
             files::files_create_file,

@@ -215,7 +215,7 @@ export function createNoteEditor(
             </div>
           )}
         </div>
-        {editing && <FormatBar session={session} />}
+        {editing && <FormatBar session={session} library={library} />}
       </>
     )
   }

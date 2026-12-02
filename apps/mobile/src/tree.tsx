@@ -23,6 +23,9 @@ function useFileChanges(fn: (paths: string[]) => void) {
   }, [])
 }
 
+/** Последнее прочитанное дерево: переход в папку и «Назад» показывают его сразу, свежее приходит следом. */
+const lastTree = new Map<string, Node[]>()
+
 function findDir(nodes: Node[], dir: string): Node[] {
   if (!dir) return nodes
   let list = nodes
@@ -152,7 +155,7 @@ export function TreeScreen({
   onSync: () => void
   onBack?: () => void
 }) {
-  const [tree, setTree] = useState<Node[]>([])
+  const [tree, setTree] = useState<Node[]>(() => lastTree.get(root) ?? [])
   const [error, setError] = useState("")
   const [sheet, setSheet] = useState<SheetState>(null)
   const close = useCallback(() => setSheet(null), [])
@@ -160,7 +163,7 @@ export function TreeScreen({
     () =>
       void files(root)
         .tree()
-        .then((t) => (setTree(t), setError("")))
+        .then((t) => (lastTree.set(root, t), setTree(t), setError("")))
         .catch((e) => setError(errText(e))),
     [root],
   )

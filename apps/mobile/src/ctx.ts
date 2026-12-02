@@ -292,6 +292,16 @@ export function createMobileContext(): PluginContext {
         filesCall("files_write_text", { root, path, content, expectedVersion: options?.expectedVersion ?? null }),
       createFile: (root: string, dir: string, name: string, content = "") => filesCall("files_create_file", { root, dir, name, content }),
       createDir: (root: string, dir: string, name: string) => filesCall("files_create_dir", { root, dir, name }),
+      async createBinary(root: string, dir: string, name: string, bytes: Uint8Array) {
+        // Байты идут телом запроса, параметры: заголовком (как у десктопа, host.ts).
+        try {
+          return await invoke<{ path: string }>("files_create_binary", bytes, {
+            headers: { "x-nakama-args": encodeURIComponent(JSON.stringify({ plugin: PLUGIN, root, dir, name })) },
+          })
+        } catch (e) {
+          throw toFileError(e)
+        }
+      },
       rename: (root: string, path: string, newName: string) => filesCall("files_rename", { root, path, newName }),
       move: (root: string, path: string, destRoot: string, destDir: string) => filesCall("files_move", { root, path, destRoot, destDir }),
       trash: (root: string, path: string) => filesCall<void>("files_trash", { root, path }),

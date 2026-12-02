@@ -1,12 +1,16 @@
 // Библиотека телефона: одна папка, документы markdown-library (DocSession, markdownEditing,
 // картинки) и переходы по ссылкам. Модули библиотеки подключаются импортом, без копий;
 // здесь только то, что на десктопе делают вкладки и `Library` (plugins/markdown-library/src/library.ts).
-import { ViewPlugin } from "@codemirror/view"
+import { ViewPlugin, type EditorView } from "@codemirror/view"
+import { invoke } from "@tauri-apps/api/core"
 import { FileError, type PluginContext } from "@nakama/plugin-api"
 
+import { PLUGIN } from "./api"
 import { Assets } from "../../../plugins/markdown-library/src/assets"
+import { attachmentLink, numberedName, pastedName } from "../../../plugins/markdown-library/src/attachments"
 import { DocSession, type FileRef } from "../../../plugins/markdown-library/src/document"
 import { markdownEditing } from "../../../plugins/markdown-library/src/editing"
+import { attachmentPaste } from "../../../plugins/markdown-library/src/editor-paste"
 import { createImageSource, editorImages } from "../../../plugins/markdown-library/src/editor-images"
 import { translations } from "../../../plugins/markdown-library/src/i18n"
 import { headingLine, headingsInText, linkAt, splitAnchor, type LinkInfo } from "../../../plugins/markdown-library/src/link-edit"
@@ -135,6 +139,10 @@ export class MobileLibrary extends Observable {
         () => docMode(ctx) === "live",
       ),
       editorImages(createImageSource(ctx, this.assets, () => s.file)),
+      // Картинка из буфера (клавиатура телефона вставляет её файлом): в корень, ссылкой в текст.
+      // Файлов из файлового менеджера и «картинки без данных» (WebKitGTK) на телефоне нет:
+      // такие вставки возвращают пустой список, и вставляется текст.
+      attachmentPaste((clip) => (clip.files.length ? this.attachFiles(clip.files) : Promise.resolve([])), () => s.file.path),
       markdownEditing({
         ui: s.ui,
         t: (key, vars) => ctx.i18n.t(key, vars),
@@ -249,6 +257,54 @@ export class MobileLibrary extends Observable {
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("error.action"), { kind: "error", description: String(e) })
     }
+  }
+
+  // ---------- вложения ----------
+
+  /**
+   * Сохранить файлы (выбор файла, картинка из буфера) в корень библиотеки, как десктоп по
+   * умолчанию (`Library.pasteAttachments`; выбора папки вложений на телефоне нет). Занятое
+   * имя: `имя 1.ext`. Пути сохранённых; ошибка: уведомление и пустой список.
+   */
+  async attachFiles(list: File[]): Promise<string[]> {
+    const now = new Date()
+    const saved: string[] = []
+    try {
+      for (const f of list) {
+        const bytes = new Uint8Array(await f.arrayBuffer())
+        saved.push(await this.createUniqueBinary("", pastedName(f.name, f.type, now), bytes))
+      }
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("error.paste"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
+    return saved
+  }
+
+  private async createUniqueBinary(dir: string, name: string, bytes: Uint8Array) {
+    for (let n = 0; n < 1000; n++) {
+      try {
+        return (await this.ctx.files.createBinary(this.root, dir, numberedName(name, n), bytes)).path
+      } catch (e) {
+        if (!(e instanceof FileError && e.code === "exists")) throw e
+      }
+    }
+    throw new Error(`no free name for ${name}`)
+  }
+
+  /**
+   * Вставить ссылки на файлы в документ у курсора (картинка: `![](…)`, как вставка на десктопе).
+   * Кнопка «Вложить файл»: если в строке перед курсором есть текст, ссылки идут с новой строки.
+   */
+  insertAttachments(view: EditorView, docPath: string, paths: string[]) {
+    if (!paths.length) return
+    const { state } = view
+    const head = state.selection.main.from
+    const line = state.doc.lineAt(head)
+    const lead = state.sliceDoc(line.from, head).trim() ? state.lineBreak : ""
+    view.dispatch(state.replaceSelection(lead + paths.map((p) => attachmentLink(docPath, p)).join(state.lineBreak)), {
+      userEvent: "input.paste",
+      scrollIntoView: true,
+    })
   }
 
   // ---------- дерево: создание, переименование, перенос, корзина ----------
@@ -395,24 +451,38 @@ export class MobileLibrary extends Observable {
     const q = query.trim()
     if (!q) return { groups: [], truncated: false }
     const notes = (await this.assets.ready(this.root)).filter((p) => fileKind(p) === "note")
+    // Какие заметки содержат запрос, отбирает ядро (одним вызовом); страница читает только их
+    // и находит строки тем же `findInText`, что десктоп. Совпадения по имени: без чтения.
+    const lower = q.toLocaleLowerCase()
+    const byName = (path: string) => nameOf(path).replace(MD_EXT, "").toLocaleLowerCase().includes(lower)
+    let hits: Set<string>
+    try {
+      hits = new Set(await invoke<string[]>("files_containing", { plugin: PLUGIN, root: this.root, paths: notes, query: q }))
+    } catch (e) {
+      // Старое ядро без команды: читать все заметки, как раньше.
+      this.ctx.log.warn("files_containing", e)
+      hits = new Set(notes)
+    }
+    if (run !== this.searchRun) return null
     const groups: SearchGroup[] = []
     const LIMIT = 1000
     let total = 0
-    const lower = q.toLocaleLowerCase()
-    await this.pool(notes, async (path) => {
-      if (run !== this.searchRun || total >= LIMIT) return
-      try {
-        const { content } = await this.ctx.files.readText(this.root, path)
-        const matches = findInText(content, q, 100)
-        const byName = nameOf(path).replace(MD_EXT, "").toLocaleLowerCase().includes(lower)
-        if (matches.length || byName) {
-          groups.push({ path, matches, byName })
-          total += matches.length
+    await this.pool(
+      notes.filter((p) => hits.has(p) || byName(p)),
+      async (path) => {
+        if (run !== this.searchRun || total >= LIMIT) return
+        try {
+          const matches = hits.has(path) ? findInText((await this.ctx.files.readText(this.root, path)).content, q, 100) : []
+          const named = byName(path)
+          if (matches.length || named) {
+            groups.push({ path, matches, byName: named })
+            total += matches.length
+          }
+        } catch (e) {
+          this.ctx.log.warn("search", path, e)
         }
-      } catch (e) {
-        this.ctx.log.warn("search", path, e)
-      }
-    })
+      },
+    )
     if (run !== this.searchRun) return null
     // Сначала совпадения по имени, затем по пути.
     groups.sort((a, b) => Number(b.byName) - Number(a.byName) || a.path.localeCompare(b.path))
