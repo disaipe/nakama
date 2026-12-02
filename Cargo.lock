@@ -3052,6 +3052,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nakama-mobile"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "nakama-files",
+ "serde",
+ "serde_json",
+ "sync-client",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-log",
+ "tempfile",
+]
+
+[[package]]
 name = "nakama-server"
 version = "0.2.0"
 dependencies = [

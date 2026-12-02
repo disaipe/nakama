@@ -19,6 +19,7 @@
 | `apps/desktop/src-tauri/src/terminal.rs` | Rust: терминал, профили запуска с одобрением пользователя, сеансы в PTY (живут в ядре), поток вывода с подтверждением |
 | `apps/desktop/src-tauri/src/ssh.rs` | Rust: хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
+| `apps/mobile/` | приложение для Android (Tauri 2 mobile): библиотека markdown в папке данных и её синхронизация; файлы и синхронизация из общих крейтов, свои корзина (`trash.rs`) и секреты (`secrets.rs` + `gen/android/.../SecretsPlugin.kt`, Android Keystore). План: `docs/plans/mobile.md` |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
 | `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri в нём же (возможность `tauri`) |
@@ -42,6 +43,7 @@ npm test -w plugins/markdown-library      # модульные тесты пла
 npm run library:dev                       # пересборка markdown-library прямо в папку плагинов
 npm run build:app                         # только бинарник → bin/nakama, профиль release-local (~1 мин)
 npm run build:release                     # бинарник + пакеты rpm/AppImage, полная оптимизация
+npm run mobile -- android build --debug --apk --target aarch64   # APK для Android (окружение: docs/plans/mobile.md)
 npm run build:server [-- arm64|amd64]     # сервер синхронизации → bin/nakama-server-<arch> (кросс-сборка musl)
 cargo test && cargo clippy --all-targets && cargo fmt --check   # весь Rust, из корня репозитория
 ```

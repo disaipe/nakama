@@ -1,13 +1,12 @@
 import { useState, type MouseEvent, type ReactNode } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type MenuItem, type PluginContext } from "@nakama/plugin-api"
-import { CopyIcon, ExternalLinkIcon, EyeIcon, FileIcon, FolderOpenIcon } from "lucide-react"
+import { CopyIcon, ExternalLinkIcon, EyeIcon, FileCodeIcon, FileIcon, FolderOpenIcon } from "lucide-react"
 
 import { copyText } from "./clipboard.ts"
 import { mediaFolder, mediaKind, mediaName } from "./media.ts"
 import { MessageImage } from "./message-image.tsx"
 import type { PathRef } from "./path-links.ts"
-import { PreviewFrame } from "./preview-frame.tsx"
-import { Tip } from "./tip.tsx"
+import { Tip } from "@nakama/plugin-api/ui"
 
 /** Файл агента (`MEDIA:`): где он доступен и как открыть его папку. */
 export interface MediaHost {
@@ -20,6 +19,11 @@ export interface MediaHost {
   viewPath?: (ref: PathRef) => void
   /** Файл программой по умолчанию; у удалённого подключения нет. */
   openFile?: (path: string) => void
+  /**
+   * Команда из блока кода в терминал (плагин «Терминал»): в строку ввода, `run`: и Enter, `choose`:
+   * спросить, в какой сеанс. Нет: удалённое подключение (команда для другой машины) или терминал выключен.
+   */
+  toTerminal?: (command: string, options: { run: boolean; choose: boolean }) => void
 }
 
 /**
@@ -71,32 +75,60 @@ function mediaMenu(ctx: PluginContext, host: MediaHost, path: string): MenuItem[
   ]
 }
 
-/** Карточка файла: имя и папка; щелчок и правый щелчок: меню («Открыть папку», «Скопировать путь»). */
+/**
+ * Карточка файла: имя и папка; щелчок и правый щелчок: меню («Открыть папку», «Скопировать путь»).
+ * HTML (страница, макет): щелчок открывает превью рядом с чатом (`viewPath`), правый щелчок: меню
+ * с «Просмотр» и «Открыть программой». Целиком в ленте страница не помещается (ширина, высота).
+ */
 export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginContext; host: MediaHost; path: string; inline?: boolean }) {
   const t = useT(ctx)
+  const html = mediaKind(path) === "html"
+  const view = html && host.viewPath ? () => host.viewPath!({ path }) : null
   const menu = (e: MouseEvent<HTMLElement>) => {
     e.preventDefault()
+    // Иначе правый щелчок дойдёт до сообщения, и его меню («Копировать как Markdown») заменит это.
+    e.stopPropagation()
     const r = e.currentTarget.getBoundingClientRect()
-    ctx.ui.contextMenu(e.type === "contextmenu" ? e : { clientX: r.left, clientY: r.bottom, currentTarget: e.currentTarget }, mediaMenu(ctx, host, path))
+    const items: MenuItem[] = [
+      ...(view ? [{ label: t("path.view"), icon: EyeIcon, onSelect: view }] : []),
+      ...(html && host.openFile ? [{ label: t("path.openExternal"), icon: ExternalLinkIcon, onSelect: () => host.openFile!(path) }] : []),
+      ...mediaMenu(ctx, host, path),
+    ]
+    ctx.ui.contextMenu(e.type === "contextmenu" ? e : { clientX: r.left, clientY: r.bottom, currentTarget: e.currentTarget }, items)
   }
+  const onClick = (e: MouseEvent<HTMLElement>) => {
+    if (!view) return menu(e)
+    e.stopPropagation()
+    view()
+  }
+  const Icon = html ? FileCodeIcon : FileIcon
   if (inline) {
     return (
-      <button type="button" data-hermes-media={path} title={path} onClick={menu} onContextMenu={menu} className="inline-flex max-w-full items-baseline gap-1 align-baseline text-primary underline underline-offset-2">
-        <FileIcon className="size-3.5 shrink-0 self-center" />
+      <button
+        type="button"
+        data-hermes-media={path}
+        data-hermes-media-kind={html ? "html" : undefined}
+        title={path}
+        onClick={onClick}
+        onContextMenu={menu}
+        className="inline-flex max-w-full items-baseline gap-1 align-baseline text-primary underline underline-offset-2"
+      >
+        <Icon className="size-3.5 shrink-0 self-center" />
         <span className="truncate">{mediaName(path)}</span>
       </button>
     )
   }
   return (
-    <Tip content={`${path}\n${t("media.hint")}`}>
+    <Tip content={`${path}\n${t(view ? "media.htmlHint" : "media.hint")}`}>
       <button
         type="button"
         data-hermes-media={path}
-        onClick={menu}
+        data-hermes-media-kind={html ? "html" : undefined}
+        onClick={onClick}
         onContextMenu={menu}
         className="my-1.5 flex w-full max-w-md min-w-0 items-center gap-2.5 rounded-md border bg-background/40 px-3 py-2 text-left hover:bg-muted/60"
       >
-        <FileIcon className="size-5 shrink-0 text-muted-foreground" />
+        <Icon className="size-5 shrink-0 text-muted-foreground" />
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">{mediaName(path)}</span>
           <span className="truncate text-xs text-muted-foreground">{mediaFolder(path)}</span>
@@ -106,12 +138,13 @@ export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginCont
   )
 }
 
-/** Файл агента строкой ответа: картинка картинкой, HTML превью, остальное карточкой. */
-export function MediaCard({ ctx, host, path, onSend }: { ctx: PluginContext; host: MediaHost; path: string; onSend?: (prompt: string) => void }) {
+/**
+ * Файл агента строкой ответа (`MEDIA:`): картинка картинкой, остальное карточкой; HTML тоже
+ * карточкой с превью рядом с чатом, как в Hermes desktop. Живой виджет в ленте: `::preview`.
+ */
+export function MediaCard({ ctx, host, path }: { ctx: PluginContext; host: MediaHost; path: string }) {
   const [failed, setFailed] = useState(false)
-  const kind = mediaKind(path)
-  if (kind === "html") return <PreviewFrame ctx={ctx} scope={host.scope} file={path} height={null} onSend={onSend} />
-  if (kind === "image" && !failed) {
+  if (mediaKind(path) === "image" && !failed) {
     return (
       <div className="my-1.5" data-hermes-media-image={path}>
         <MessageImage ctx={ctx} src={path} scope={host.scope} onError={(e) => !(e instanceof HermesError && e.code === "not_found") && setFailed(true)} />

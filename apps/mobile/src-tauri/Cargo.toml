@@ -1,0 +1,31 @@
+[package]
+name = "nakama-mobile"
+description = "nakama для Android: библиотека markdown с синхронизацией (docs/plans/mobile.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# Суффикс `_lib`: имя библиотеки не совпадает с именем бинарника (сборка на десктопе).
+name = "nakama_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-log = "2.10.2"
+serde.workspace = true
+serde_json.workspace = true
+log = "0.4.35"
+sync-client = { workspace = true, features = ["tauri"] }
+nakama-files.workspace = true
+
+# Запуск на десктопе (разработка интерфейса): секреты в системном хранилище.
+# На Android: Keystore (SecretsPlugin.kt в gen/android).
+[target.'cfg(not(target_os = "android"))'.dependencies]
+sync-client = { workspace = true, features = ["tauri", "keyring"] }
+
+[dev-dependencies]
+tempfile = "3"

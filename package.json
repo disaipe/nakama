@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "tauri": "npm run tauri -w apps/desktop --",
+    "mobile": "npm run tauri -w apps/mobile --",
     "lint": "eslint . --max-warnings=0 && node scripts/check-theme-colors.js",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "prepare": "husky",
@@ -29,6 +30,7 @@
   },
   "workspaces": [
     "apps/desktop",
+    "apps/mobile",
     "packages/*",
     "templates/*",
     "plugins/*"

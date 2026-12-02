@@ -1,0 +1,18 @@
+/* Тема и токены десктопа: один источник цветов для обоих приложений. */
+@import "../../desktop/src/index.css";
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Системные панели Android (строка состояния, жесты): окно под ними (viewport-fit=cover). */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}

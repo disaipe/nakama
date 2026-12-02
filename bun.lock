@@ -72,6 +72,30 @@
         "vite": "^8.0.16",
       },
     },
+    "apps/mobile": {
+      "name": "@nakama/mobile",
+      "version": "0.1.0",
+      "dependencies": {
+        "@fontsource-variable/geist": "^5.3.0",
+        "@tauri-apps/api": "^2",
+        "lucide-react": "^1.75.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "shadcn": "^4.23.0",
+        "tw-animate-css": "^1.4.0",
+      },
+      "devDependencies": {
+        "@tailwindcss/typography": "^0.5.20",
+        "@tailwindcss/vite": "^4.3.5",
+        "@tauri-apps/cli": "^2",
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.3.0",
+        "tailwindcss": "^4.3.5",
+        "typescript": "~6.0.3",
+        "vite": "^8.0.16",
+      },
+    },
     "packages/plugin-api": {
       "name": "@nakama/plugin-api",
       "version": "0.1.0",
@@ -465,6 +489,8 @@
     "@modelcontextprotocol/server": ["@modelcontextprotocol/server@2.4.0", "", { "dependencies": { "@modelcontextprotocol/core": "2.4.0", "zod": "^4.2.0" } }, "sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q=="],
 
     "@nakama/desktop": ["@nakama/desktop@workspace:apps/desktop"],
+
+    "@nakama/mobile": ["@nakama/mobile@workspace:apps/mobile"],
 
     "@nakama/plugin-api": ["@nakama/plugin-api@workspace:packages/plugin-api"],
 

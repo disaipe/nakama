@@ -2,7 +2,7 @@
 # Платформа сборки задаётся при запуске (`--target`): сервер собирается под aarch64/x86_64
 # musl отдельно от десктопа (apps/server/deploy/build.sh → bin/).
 [workspace]
-members = ["apps/desktop/src-tauri", "apps/server", "crates/sync-proto", "crates/sync-client", "crates/files"]
+members = ["apps/desktop/src-tauri", "apps/server", "crates/sync-proto", "crates/sync-client", "crates/files", "apps/mobile/src-tauri"]
 resolver = "3"
 
 [workspace.package]
