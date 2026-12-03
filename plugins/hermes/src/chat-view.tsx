@@ -1017,7 +1017,7 @@ function AssistantBlock({
             p.kind === "markdown" ? (
               <Markdown key={i} ctx={ctx} text={p.text} media={media} />
             ) : p.kind === "media" ? (
-              <MediaCard key={`${i}-${p.path}`} ctx={ctx} host={media} path={p.path} onSend={onSend} />
+              <MediaCard key={`${i}-${p.path}`} ctx={ctx} host={media} path={p.path} />
             ) : (
               <PreviewFrame key={`${i}-${p.file}`} ctx={ctx} scope={agent.scope} file={p.file} height={p.height} onSend={onSend} />
             ),

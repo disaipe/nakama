@@ -214,15 +214,12 @@ export function FilePane({ ctx, agent, id, file, area }: { ctx: PluginContext; a
         </div>
       ) : text ? (
         <TextFileView ctx={ctx} agent={agent} id={id} path={path} markdown={kind === "markdown"} mode={mode} line={line} endLine={endLine} find={find} />
+      ) : kind === "html" ? (
+        // Страница целиком на всё место панели, со своей прокруткой (макет шире панели прокручивается).
+        <PreviewFrame ctx={ctx} scope={agent.scope} file={path} height={null} fill onSend={(prompt) => void agent.submit(id, prompt)} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
-          {kind === "html" ? (
-            <div className="w-full self-start">
-              <PreviewFrame ctx={ctx} scope={agent.scope} file={path} height={null} onSend={(prompt) => void agent.submit(id, prompt)} />
-            </div>
-          ) : (
-            <ViewerImage ctx={ctx} agent={agent} path={path} />
-          )}
+          <ViewerImage ctx={ctx} agent={agent} path={path} />
         </div>
       )}
     </div>

@@ -37,6 +37,7 @@ const frameHeights = new Map<string, number>()
 /**
  * `::preview{file="…"}` из ответа агента: HTML-файл живым виджетом в песочнице. Файл читает ядро
  * (`ctx.hermes.readPreview`), высота по содержимому, `hermes.send` из виджета становится сообщением агенту.
+ * `fill`: страница целиком на всё место родителя (панель файла), со своей прокруткой, без предела ширины.
  */
 export function PreviewFrame({
   ctx,
@@ -44,12 +45,14 @@ export function PreviewFrame({
   file,
   height,
   onSend,
+  fill = false,
 }: {
   ctx: PluginContext
   scope: HermesConnectionOptions
   file: string
   height: number | null
   onSend?: (prompt: string) => void
+  fill?: boolean
 }) {
   const t = useT(ctx)
   const [html, setHtml] = useState<string | null>(null)
@@ -89,6 +92,7 @@ export function PreviewFrame({
       const msg = readFrameMessage(e.data, token, now, lastIntent.current)
       if (!msg) return
       if (msg.kind === "size") {
+        if (fill) return
         frameHeights.set(file, msg.height)
         setFrameHeight(msg.height)
       } else if (msg.kind === "reject") {
@@ -102,19 +106,26 @@ export function PreviewFrame({
     }
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [token, onSend, file])
+  }, [token, onSend, file, fill])
 
   const name = file.split("/").pop() || file
   return (
-    <div className="my-2 flex min-w-0 flex-col gap-1" data-testid="hermes-preview" data-file={file} data-state={doc ? "ready" : error ? "error" : "loading"} style={{ maxWidth: MAX_WIDTH }}>
+    <div
+      className={fill ? "flex min-h-0 min-w-0 flex-1 flex-col" : "my-2 flex min-w-0 flex-col gap-1"}
+      data-testid="hermes-preview"
+      data-file={file}
+      data-fill={fill || undefined}
+      data-state={doc ? "ready" : error ? "error" : "loading"}
+      style={fill ? undefined : { maxWidth: MAX_WIDTH }}
+    >
       {doc ? (
         <iframe
           ref={frame}
           title={name}
           sandbox="allow-scripts"
           srcDoc={doc}
-          className="w-full rounded-md border-0 bg-transparent"
-          style={{ height: frameHeight }}
+          className={fill ? "min-h-0 w-full flex-1 border-0 bg-transparent" : "w-full rounded-md border-0 bg-transparent"}
+          style={fill ? undefined : { height: frameHeight }}
         />
       ) : (
         <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground">
