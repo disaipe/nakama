@@ -29,16 +29,20 @@ import { Switch } from "@/components/ui/switch"
 import {
   contentFontSize,
   FONT_SIZE,
+  MOTIONS,
+  motion,
   PINNED_TABS_SCOPES,
   pinnedTabsScope,
   SIDEBAR_FONT_SIZE,
   sidebarFontSize,
   TAB_OPEN_STYLES,
   tabOpenStyle,
+  type Motion,
   type PinnedTabsScope,
   type TabOpenStyle,
 } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
+import { gpuRendering, setGpuRendering } from "@/lib/rendering"
 import { windowFrame } from "@/lib/window-frame"
 import { isTauri } from "@tauri-apps/api/core"
 import {
@@ -229,6 +233,10 @@ function AppSection() {
   const scope = useStore(pinnedTabsScope)
   const fontSize = useStore(contentFontSize)
   const sidebarSize = useStore(sidebarFontSize)
+  const motionLevel = useStore(motion)
+  const motionId = "setting-app-motion"
+  const gpu = useStore(gpuRendering)
+  const gpuId = "setting-app-gpuRendering"
   const id = "setting-app-tabOpenStyle"
   const scopeId = "setting-app-pinnedTabsScope"
   const frameId = "setting-app-systemFrame"
@@ -327,6 +335,41 @@ function AppSection() {
           </div>
         </section>
       )}
+      <section className="flex flex-col gap-5" data-settings-group={t("settings.groupPerformance")}>
+        <GroupTitle>{t("settings.groupPerformance")}</GroupTitle>
+        <div className="flex items-center justify-between gap-6" data-setting-row="motion">
+          <div className="flex min-w-0 flex-col gap-1">
+            <Label htmlFor={motionId}>{t("settings.motion")}</Label>
+            <p className="text-sm text-muted-foreground">{t(`settings.motionHint.${motionLevel}`)}</p>
+          </div>
+          <Select value={motionLevel} onValueChange={(v) => motion.set(v as Motion)}>
+            <SelectTrigger id={motionId} className="w-56" data-setting="motion">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MOTIONS.map((m) => (
+                <SelectItem key={m} value={m} data-setting-option={m}>
+                  {t(`settings.motionOption.${m}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {isTauri() && gpu && (
+          <div className="flex items-center justify-between gap-6" data-setting-row="gpuRendering">
+            <div className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor={gpuId}>{t("settings.gpuRendering")}</Label>
+              <p className="text-sm text-muted-foreground">{t("settings.gpuRenderingHint")}</p>
+              {gpu.saved !== gpu.active && (
+                <p className="text-sm text-muted-foreground" data-setting-restart="gpuRendering">
+                  {t("settings.restartRequired")}
+                </p>
+              )}
+            </div>
+            <Switch id={gpuId} checked={gpu.saved} onCheckedChange={setGpuRendering} data-setting="gpuRendering" />
+          </div>
+        )}
+      </section>
     </div>
   )
 }

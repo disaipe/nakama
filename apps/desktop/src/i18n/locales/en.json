@@ -85,6 +85,21 @@
     },
     "groupTabs": "Tabs",
     "groupWindow": "Window",
+    "groupPerformance": "Performance",
+    "motion": "Animations",
+    "motionOption": {
+      "smooth": "Smooth",
+      "balanced": "Balanced",
+      "economy": "Power saving"
+    },
+    "motionHint": {
+      "smooth": "Loading icons spin smoothly. While something loads or the agent works, the processor is noticeably busy.",
+      "balanced": "Loading icons spin in steps, 8 times a second: several times less processor load than smooth.",
+      "economy": "Loading icons and placeholders stay still: while waiting, the app barely uses the processor."
+    },
+    "gpuRendering": "GPU-accelerated rendering",
+    "gpuRenderingHint": "Scrolling and animations are drawn by the graphics card. Text in scrollable areas may look slightly bolder. Off: everything is drawn by the processor. Takes effect after the app restarts.",
+    "restartRequired": "The change takes effect after the app restarts.",
     "systemFrame": "System window frame",
     "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header.",
     "groupFont": "Font",

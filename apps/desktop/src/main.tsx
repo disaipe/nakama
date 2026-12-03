@@ -5,6 +5,7 @@ import "./i18n";
 import "./lib/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { logUncaughtErrors, writeLog } from "@/lib/log";
+import { startRendering } from "@/lib/rendering";
 import { startWindowFrame } from "@/lib/window-frame";
 import { startFileDrop } from "@/file-page/drop";
 import { startPluginHost } from "@/plugins/host";
@@ -12,6 +13,7 @@ import App from "./App";
 
 logUncaughtErrors();
 startWindowFrame();
+startRendering();
 startFileDrop();
 
 createRoot(document.getElementById("root")!).render(

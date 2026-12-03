@@ -13,6 +13,10 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    /* Повторяющиеся анимации зависят от настройки «Анимации» (`data-motion`, lib/app-settings.ts):
+       значения `--motion-*` ниже, после блока @theme. */
+    --animate-spin: var(--motion-spin);
+    --animate-pulse: var(--motion-pulse);
     --font-heading: var(--font-ui);
     --font-sans: var(--font-ui);
     --color-sidebar-ring: var(--sidebar-ring);
@@ -91,6 +95,34 @@
     --radius-2xl: calc(var(--radius) * 1.8);
     --radius-3xl: calc(var(--radius) * 2.2);
     --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Настройка «Анимации» (lib/app-settings.ts, атрибут `data-motion` на <html>). Композитинг WebKit
+   выключен (main.rs): каждый кадр повторяющейся анимации перерисовывается программно. Один значок
+   загрузки при 60 кадрах в секунду стоит около 12% ЦП, при 8 шагах в секунду около 2%. Правила
+   с одними переменными на :root общие и для плагинов (их утилиты `animate-*` берут эти значения). */
+:root {
+    --motion-spin: spin 1s steps(8) infinite;
+    --motion-pulse: pulse 2s steps(8) infinite;
+}
+:root[data-motion="smooth"] {
+    --motion-spin: spin 1s linear infinite;
+    --motion-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+:root[data-motion="economy"] {
+    --motion-spin: none;
+    --motion-pulse: none;
+}
+/* Имена кадров в значениях выше Tailwind не видит (они в переменной): объявить явно. */
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@keyframes pulse {
+    50% {
+        opacity: 0.5;
+    }
 }
 
 :root {

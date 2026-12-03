@@ -25,6 +25,26 @@ export const pinnedTabsScope = persistedStore<PinnedTabsScope>("nakama.pinned-ta
   PINNED_TABS_SCOPES.includes(v as PinnedTabsScope),
 )
 
+/**
+ * Повторяющиеся анимации (значки загрузки, мерцание заглушек). Композитинг WebKit выключен
+ * (`main.rs`), поэтому каждый кадр такой анимации перерисовывается программно:
+ * - `smooth`: плавно, 60 кадров в секунду (заметная нагрузка на ЦП, пока что-то крутится);
+ * - `balanced`: вращение шагами, 8 кадров в секунду;
+ * - `economy`: неподвижно.
+ * Значение ставится атрибутом `data-motion` на <html>, CSS-переменные `--motion-*` в `index.css`.
+ */
+export type Motion = "smooth" | "balanced" | "economy"
+export const MOTIONS: readonly Motion[] = ["smooth", "balanced", "economy"]
+
+export const motion = persistedStore<Motion>("nakama.motion", "balanced", (v): v is Motion => MOTIONS.includes(v as Motion))
+
+function applyMotion() {
+  document.documentElement.dataset.motion = motion.get()
+}
+
+applyMotion()
+motion.subscribe(applyMotion)
+
 /** Пределы размеров шрифта (px); вне пределов значение приводится к границе. */
 export const FONT_SIZE = { min: 10, max: 32, default: 14 } as const
 export const SIDEBAR_FONT_SIZE = { min: 10, max: 24, default: 14 } as const

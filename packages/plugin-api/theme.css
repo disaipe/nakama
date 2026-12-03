@@ -2,6 +2,10 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    /* Повторяющиеся анимации зависят от настройки «Анимации» (`data-motion`, lib/app-settings.ts):
+       значения `--motion-*` ниже, после блока @theme. */
+    --animate-spin: var(--motion-spin);
+    --animate-pulse: var(--motion-pulse);
     --font-heading: var(--font-ui);
     --font-sans: var(--font-ui);
     --color-sidebar-ring: var(--sidebar-ring);

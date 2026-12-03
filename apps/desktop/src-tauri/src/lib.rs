@@ -8,6 +8,7 @@ mod git;
 mod hermes;
 mod notify;
 mod plugins;
+mod rendering;
 mod ssh;
 mod sync;
 mod terminal;
@@ -64,6 +65,11 @@ fn sync_state(app: &tauri::AppHandle) -> Result<sync::commands::SyncState, Strin
     ))
 }
 
+/// До запуска WebKit: композитинг по настройке «Ускорение отрисовки видеокартой» (`rendering.rs`).
+pub fn prepare_rendering() {
+    rendering::prepare()
+}
+
 /// `nakama` запущен как `SSH_ASKPASS` терминала: ответить ssh и выйти (`askpass.rs`).
 pub fn askpass_helper() -> Option<i32> {
     askpass::helper()
@@ -103,6 +109,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             plugins::get_plugins_dir,
+            rendering::rendering_gpu,
+            rendering::rendering_set_gpu,
             plugins::list_plugins,
             plugins::read_plugin_file,
             plugins::read_plugin_readme,
