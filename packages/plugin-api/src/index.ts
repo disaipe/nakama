@@ -76,6 +76,11 @@ export interface SpaceSpec {
   order?: number
   /** Id страницы этого плагина, которая открывается при первом входе в пространство. */
   page?: string
+  /**
+   * Пункты меню ярлыка пространства на полосе вкладок (правый щелчок), над «Открепить»: например,
+   * сеансы терминала. Вызывается при каждом открытии меню.
+   */
+  menu?: () => MenuItem[]
 }
 
 /**
@@ -176,6 +181,13 @@ export interface TabOpenOptions {
    * в группе, где сейчас нет фокуса). Вкладка этого ресурса уже открыта: переезжает туда.
    */
   side?: boolean
+  /**
+   * В каком пространстве. `current`: в открытом, даже если страница из другого (терминал рядом с
+   * чатом Hermes); `page`: в пространстве страницы. Вкладка этого ресурса в другом пространстве
+   * переезжает туда: у ресурса одна вкладка. Не задано: где вкладка ресурса уже есть, иначе в
+   * открытом, если там есть вкладки этой страницы, иначе в пространстве страницы.
+   */
+  space?: "current" | "page"
 }
 
 /** Как открыть файл на странице «Файл» ядра. */
@@ -1117,6 +1129,11 @@ export type MenuItem =
        */
       checked?: boolean
       onSelect: () => void
+      /**
+       * Второе действие пункта: кнопка-значок справа в строке (например, «Открыть рядом»). Щелчок по
+       * ней выполняет его вместо `onSelect`; с клавиатуры: Shift+Enter на пункте.
+       */
+      aside?: { label: Label; icon: IconComponent; onSelect: () => void }
     }
   | {
       /** Подменю: пункт со стрелкой, варианты открываются сбоку (наведение, → или Enter). */
@@ -1650,6 +1667,36 @@ export interface ToastOptions {
   action?: { label: string; onSelect: () => void }
 }
 
+/** Строка списка `ctx.ui.quickPick`. */
+export interface QuickPickItem {
+  /** Возвращается в ответе; уникален в списке. */
+  id: string
+  label: string
+  /** Серым справа от названия (каталог, команда); поиск идёт и по нему. */
+  description?: string
+  icon?: IconComponent
+  /** Идёт работа: вместо значка крутится индикатор. */
+  busy?: boolean
+  /** Заголовок группы: строки с одним `group` идут под общим заголовком. */
+  group?: string
+}
+
+export interface QuickPickOptions {
+  items: QuickPickItem[]
+  /** Подсказка в поле поиска. */
+  placeholder?: string
+  /** Что делает Enter (строка подсказок внизу). */
+  enterLabel?: string
+  /** Что делает Shift+Enter; не задано: второго действия нет. */
+  altLabel?: string
+}
+
+export interface QuickPickResult {
+  id: string
+  /** Выбрано вторым действием: Shift+Enter или щелчок с Shift. */
+  alt: boolean
+}
+
 export interface PluginUI {
   /** Всплывающее уведомление в общем стиле приложения. */
   toast(message: string, options?: ToastOptions): void
@@ -1665,6 +1712,11 @@ export interface PluginUI {
   contextMenu(event: { clientX: number; clientY: number; currentTarget?: EventTarget | null }, items: MenuItem[]): void
   /** Диалог подтверждения; `true`: пользователь подтвердил. */
   confirm(options: ConfirmOptions): Promise<boolean>
+  /**
+   * Список с поиском поверх окна (переключатель сеансов, выбор цели): ↑↓, Enter, Shift+Enter, Esc.
+   * `null`: закрыли без выбора (фокус вернётся туда, где был). Выбор переводит фокус сам плагин.
+   */
+  quickPick(options: QuickPickOptions): Promise<QuickPickResult | null>
   /**
    * Внешняя ссылка в браузере (программе по умолчанию). Только `http:`, `https:` и `mailto:`;
    * другой адрес: отказ (`Error`). Ошибку показывает плагин.
@@ -1745,6 +1797,8 @@ export interface PluginContext {
     register(id: string, handler: CommandHandler): Dispose
     /** Выполняет команду по полному id, в том числе команду другого плагина. */
     execute<T = unknown>(fullId: string, ...args: unknown[]): Promise<T>
+    /** Команда зарегистрирована (плагин с ней включён). */
+    has(fullId: string): boolean
   }
   settings: PluginSettings
   files: PluginFiles

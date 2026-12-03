@@ -314,7 +314,7 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
   const resource = spec.resource ?? null
   const current = activeSpace()
   // Закреплённая другого пространства, видимая здесь, переход на неё здесь, второй вкладки нет.
-  const foreign = foreignPinned(current).find((t) => t.page === spec.page && t.resource === resource)
+  const foreign = where.space === "page" ? undefined : foreignPinned(current).find((t) => t.page === spec.page && t.resource === resource)
   if (foreign) {
     if (resource !== null && (spec.title !== undefined || spec.tooltip !== undefined)) describeTab(spec.page, resource, { title: spec.title, tooltip: spec.tooltip })
     const focus = focusedGroup(current)
@@ -322,8 +322,27 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
     update(current, (set) => ({ ...withActive(placeForeign(set, foreign.id, g), g, foreign.id), focus: g }))
     return
   }
-  const hosted = setOf(current).tabs.some((t) => t.page === spec.page) || foreignPinned(current).some((t) => t.page === spec.page)
-  const space = hosted ? current : (spaceOfPage(spec.page) ?? current)
+  const same = (t: Tab) => t.page === spec.page && t.resource === resource
+  /** Вкладка ресурса в другом пространстве, чем `target` (у ресурса одна вкладка). */
+  const elsewhere = (target: string) =>
+    setOf(target).tabs.some(same)
+      ? null
+      : (Object.keys(tabState.get())
+          .filter((s) => s !== target && spaceExists(s))
+          .map((s) => ({ space: s, tab: setOf(s).tabs.find(same) }))
+          .find((x): x is { space: string; tab: Tab } => !!x.tab) ?? null)
+  let space: string
+  let moving: { space: string; tab: Tab } | null = null
+  if (where.space) {
+    // Пространство задано: вкладка ресурса из другого переезжает туда.
+    space = where.space === "current" ? current : (spaceOfPage(spec.page) ?? current)
+    moving = elsewhere(space)
+  } else {
+    // Ресурс уже открыт в другом пространстве: переход туда.
+    const there = resource !== null ? elsewhere(current) : null
+    const hosted = setOf(current).tabs.some((t) => t.page === spec.page) || foreignPinned(current).some((t) => t.page === spec.page)
+    space = there?.space ?? (hosted ? current : (spaceOfPage(spec.page) ?? current))
+  }
   if (space !== current) selectedSpace.set(space)
   const focus = focusedGroup(space)
   const target: Group = where.side ? (isSplit(space) ? (focus === 1 ? 0 : 1) : 1) : focus
@@ -347,15 +366,18 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
       })
       return { ...withActive({ ...set, tabs }, g, existing.id), focus: g }
     }
-    const fresh: Tab = { id: newId(), page: spec.page, resource, title: spec.title, tooltip: spec.tooltip, pinned: false, preview: false, ...(target === 1 && { group: 1 as const }) }
+    const fresh: Tab = moving
+      ? (({ group: _, ...t }) => ({ ...describe(t), preview: false, ...(target === 1 && { group: 1 as const }) }))(moving.tab)
+      : { id: newId(), page: spec.page, resource, title: spec.title, tooltip: spec.tooltip, pinned: false, preview: false, ...(target === 1 && { group: 1 as const }) }
     const own = (t: Tab) => groupOf(t) === target
     const active = set.tabs.find((t) => t.id === activeOf(set, target) && pageExists(t.page))
     // Заменить на месте (в своей группе): временную вкладку, текущую вкладку той же страницы или (`replace`) вкладку этой страницы.
+    // Переехавшая из другого пространства ничего не заменяет.
     let replace: Tab | undefined
-    if (resource !== null && how === "replace") {
+    if (!moving && resource !== null && how === "replace") {
       const mine = (t: Tab) => t.page === spec.page && !t.pinned && own(t)
       replace = active && mine(active) ? active : [...set.tabs].reverse().find(mine)
-    } else if (resource !== null && how !== "new") {
+    } else if (!moving && resource !== null && how !== "new") {
       if (style === "preview" && how === "browse") {
         replace = set.tabs.find((t) => t.preview && !t.pinned && own(t))
         fresh.preview = true
@@ -372,6 +394,12 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
     tabs.splice(insertIndex(tabs, anchor), 0, fresh)
     return { ...withActive({ ...set, tabs }, target, fresh.id), focus: target }
   })
+  // Сначала вставка здесь, потом удаление там: в промежутке ресурс не пропадает из `tabs.list`
+  // (иначе плагин закрыл бы сеанс вкладки).
+  if (moving) {
+    update(moving.space, (set) => ({ ...set, tabs: set.tabs.filter((t) => t.id !== moving.tab.id) }))
+    if (moving.tab.pinned) refreshOthers(moving.space)
+  }
 }
 
 /** Закреплённую другого пространства поставить в группу `g` этого пространства. */

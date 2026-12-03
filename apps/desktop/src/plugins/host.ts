@@ -26,6 +26,8 @@ import {
   type PluginContext,
   type PluginManifest,
   type PluginModule,
+  type QuickPickOptions,
+  type QuickPickResult,
   type SettingField,
   type SpaceBadge,
   type SyncErrorCode,
@@ -115,6 +117,8 @@ export interface SpaceEntry {
   order: number
   /** Полный ключ страницы, открываемой при первом входе. */
   page?: string
+  /** Пункты меню ярлыка пространства от плагина (уже с изоляцией ошибок). */
+  menu?: () => MenuItem[]
 }
 
 export interface SidebarSectionEntry {
@@ -402,7 +406,7 @@ export function guardMenu(items: MenuItem[], wrap: (fn: () => void) => () => voi
   return items.map((item) => {
     if ("type" in item) return item
     if ("items" in item) return { ...item, items: guardMenu(item.items, wrap) }
-    return { ...item, onSelect: wrap(item.onSelect) }
+    return { ...item, onSelect: wrap(item.onSelect), ...(item.aside && { aside: { ...item.aside, onSelect: wrap(item.aside.onSelect) } }) }
   })
 }
 
@@ -419,8 +423,17 @@ export interface ConfirmState {
   options: ConfirmOptions
   resolve: (ok: boolean) => void
 }
+export interface QuickPickState {
+  /** Номер вызова: новое окно на каждый вызов. */
+  n: number
+  pluginId: string
+  options: QuickPickOptions
+  resolve: (result: QuickPickResult | null) => void
+}
 export const contextMenu = new Store<ContextMenuState | null>(null)
 export const confirmDialog = new Store<ConfirmState | null>(null)
+export const quickPick = new Store<QuickPickState | null>(null)
+let quickPickSeq = 0
 
 function closePluginOverlays(pluginId: string) {
   if (contextMenu.get()?.pluginId === pluginId) contextMenu.set(null)
@@ -428,6 +441,11 @@ function closePluginOverlays(pluginId: string) {
   if (c?.pluginId === pluginId) {
     confirmDialog.set(null)
     c.resolve(false)
+  }
+  const q = quickPick.get()
+  if (q?.pluginId === pluginId) {
+    quickPick.set(null)
+    q.resolve(null)
   }
 }
 
@@ -777,6 +795,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             icon: space.icon,
             order: space.order ?? 100,
             page: space.page ? `${id}.${space.page}` : undefined,
+            menu: space.menu && (() => guardMenu(space.menu!(), (fn) => guard(id, fn))),
           }),
         )
       },
@@ -842,6 +861,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         })
       },
       execute: executeCommand as PluginContext["commands"]["execute"],
+      has: (fullId) => commands.has(fullId),
     },
     settings: {
       get: (key, fallback) => settings.get(key, fallback),
@@ -1031,6 +1051,11 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         new Promise<boolean>((resolve) => {
           confirmDialog.get()?.resolve(false)
           confirmDialog.set({ pluginId: id, options, resolve })
+        }),
+      quickPick: (options) =>
+        new Promise<QuickPickResult | null>((resolve) => {
+          quickPick.get()?.resolve(null)
+          quickPick.set({ n: ++quickPickSeq, pluginId: id, options, resolve })
         }),
       openUrl: async (url) => {
         if (!/^(https?:\/\/|mailto:)/i.test(url.trim())) throw new Error(`unsupported link: ${url}`)

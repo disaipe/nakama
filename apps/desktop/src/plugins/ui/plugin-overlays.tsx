@@ -29,6 +29,7 @@ import { useStore } from "@/lib/use-store"
 import { confirmDialog, contextMenu, resolveLabel } from "../host"
 import { AskpassDialog } from "./askpass-dialog"
 import { HermesSecretDialog } from "./hermes-secret-dialog"
+import { QuickPick } from "./quick-pick"
 
 /** Пункты меню; пункт с `items` открывает подменю сбоку. */
 function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] }) {
@@ -82,18 +83,49 @@ function MenuItems({ pluginId, items }: { pluginId: string; items: MenuItem[] })
         </DropdownMenuCheckboxItem>
       )
     }
+    const aside = item.aside
     return (
       <DropdownMenuItem
         key={i}
         disabled={item.disabled}
         variant={item.danger ? "destructive" : "default"}
         // Недоступный пункт тоже ловит наведение, чтобы длинную подпись можно было прочитать.
-        className={cn("data-disabled:pointer-events-auto", toggles && "pr-8")}
+        className={cn("data-disabled:pointer-events-auto", toggles && "pr-8", aside && "py-0.5 pr-0.5")}
         onSelect={() => item.onSelect()}
+        // Второе действие с клавиатуры: Shift+Enter (Radix выберет пункт по Enter, поэтому раньше него).
+        onKeyDown={
+          aside &&
+          ((e) => {
+            if (e.key !== "Enter" || !e.shiftKey) return
+            e.preventDefault()
+            contextMenu.set(null)
+            aside.onSelect()
+          })
+        }
       >
         {item.icon && <item.icon />}
         <MarqueeText>{resolveLabel(pluginId, item.label)}</MarqueeText>
         {item.shortcut && <Shortcut keys={item.shortcut} />}
+        {aside && (
+          <button
+            type="button"
+            tabIndex={-1}
+            title={resolveLabel(pluginId, aside.label)}
+            aria-label={resolveLabel(pluginId, aside.label)}
+            data-menu-aside=""
+            className="ml-auto grid size-6 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-background hover:text-foreground"
+            // Пункт не выбирается: только второе действие.
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              contextMenu.set(null)
+              aside.onSelect()
+            }}
+          >
+            <aside.icon className="size-4" />
+          </button>
+        )}
       </DropdownMenuItem>
     )
   })
@@ -173,6 +205,7 @@ export function PluginOverlays() {
     <>
       <PluginContextMenu />
       <PluginConfirm />
+      <QuickPick />
       <AskpassDialog />
       <HermesSecretDialog />
     </>

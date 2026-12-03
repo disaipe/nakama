@@ -204,5 +204,11 @@
       "binary": "Not a text file.",
       "denied": "This is not a file."
     }
+  },
+  "quickPick": {
+    "title": "Search",
+    "empty": "Nothing found",
+    "open": "open",
+    "close": "close"
   }
 }

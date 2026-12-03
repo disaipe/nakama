@@ -21,6 +21,7 @@ import {
   resolveLabel,
   selectedSpace,
   spaceBadges,
+  spaces,
 } from "@/plugins/host"
 import {
   activate,
@@ -407,11 +408,23 @@ function SpaceLauncher({ space }: { space: SpaceView }) {
       onClick={() => openSpace(space.key)}
       onContextMenu={(e) => {
         e.preventDefault()
+        // Пункты плагина пространства (сеансы терминала и т. п.) над «Открепить».
+        const entry = spaces.get().find((s) => s.key === space.key)
+        let own: MenuItem[] = []
+        try {
+          own = entry?.menu?.() ?? []
+        } catch (err) {
+          if (entry?.pluginId) reportPluginError(entry.pluginId, err)
+        }
         contextMenu.set({
-          pluginId: "core",
+          pluginId: entry?.pluginId ?? "core",
           x: e.clientX,
           y: e.clientY,
-          items: [{ label: t("tabs.unpinSpace", { name: space.label }), icon: PinOffIcon, onSelect: () => setSpacePinned(space.key, false) }],
+          items: [
+            ...own,
+            ...(own.length ? [{ type: "separator" } as const] : []),
+            { label: t("tabs.unpinSpace", { name: space.label }), icon: PinOffIcon, onSelect: () => setSpacePinned(space.key, false) },
+          ],
           returnFocus: e.currentTarget,
         })
       }}
