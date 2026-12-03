@@ -17,10 +17,24 @@ function StateMark({ state }: { state: WorkState }) {
 }
 
 /**
- * Над полем ввода: субагенты и фоновые процессы сессии: сводка и раскрываемый список
- * (команда процесса, хвост его вывода; цель субагента, последний инструмент).
+ * Строка состояния над полем ввода: идущий ход (`status`: «→ инструмент» и т. п.) и фоновая
+ * работа сессии (субагенты, процессы) со сводкой и раскрываемым списком (команда процесса,
+ * хвост его вывода; цель субагента, последний инструмент). Один индикатор на всё: ход и фон
+ * не дублируют друг друга, и строка не уезжает с прокруткой ленты.
  */
-export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; agent: Agent; id: string; running: boolean }) {
+export function WorkStack({
+  ctx,
+  agent,
+  id,
+  running,
+  status,
+}: {
+  ctx: PluginContext
+  agent: Agent
+  id: string
+  running: boolean
+  status: string | null
+}) {
   const t = useT(ctx)
   const [open, setOpen] = useSetting(ctx, "workOpen", false)
   const [shown, setShown] = useState<string | null>(null)
@@ -40,9 +54,10 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
 
   const key = (kind: string, x: { id: string }) => `${kind}:${x.id}`
   const { subagents, processes } = memory.visible(id, work)
-  if (!subagents.length && !processes.length) return null
+  const hasWork = subagents.length > 0 || processes.length > 0
+  if (!hasWork && !running) return null
   const now = runningCount({ subagents, processes })
-  const active = now.subagents + now.processes > 0
+  const active = running || now.subagents + now.processes > 0
   const hasFinished = subagents.some((a) => a.state !== "running") || processes.some((p) => p.state !== "running")
 
   /** «процессы: в работе 1, готово 2»: только ненулевые состояния. */
@@ -104,24 +119,45 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
     )
   }
 
+  // Слева главное сейчас: идущий ход, иначе фоновая работа; справа сводка фона.
+  const head = (
+    <>
+      {active ? <Spinner className="size-3.5 shrink-0" /> : <CheckIcon className="size-3.5 shrink-0 opacity-60" />}
+      <span className="shrink-0 font-medium" data-testid={running ? "hermes-status" : undefined}>
+        {running ? t("status.working") : active ? t("work.active") : t("work.finished")}
+      </span>
+      {running && status && (
+        <span className="min-w-0 shrink truncate text-muted-foreground" data-hermes-turn-status>
+          · {status}
+        </span>
+      )}
+      {hasWork && (
+        <span className="min-w-0 truncate text-muted-foreground" data-hermes-work-summary>
+          {running ? "· " : ""}
+          {parts.join(" · ")}
+        </span>
+      )}
+    </>
+  )
+
   return (
-    <div className="mb-1.5 rounded-lg border bg-muted/30 text-xs" data-testid="hermes-work" data-active={active || undefined}>
+    <div className="mb-1.5 rounded-lg border bg-muted/30 text-xs" data-testid="hermes-work" data-running={running || undefined} data-active={active || undefined}>
       <div className="flex items-center gap-1 pr-1">
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
-          aria-expanded={open}
-          data-hermes-work-toggle
-          onClick={() => setOpen(!open)}
-        >
-          {active ? <Spinner className="size-3.5 shrink-0" /> : <CheckIcon className="size-3.5 shrink-0 opacity-60" />}
-          <span className="shrink-0 font-medium">{active ? t("work.active") : t("work.finished")}</span>
-          <span className="min-w-0 truncate text-muted-foreground" data-hermes-work-summary>
-            {parts.join(" · ")}
-          </span>
-          <span className="flex-1" />
-          {open ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
-        </button>
+        {hasWork ? (
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
+            aria-expanded={open}
+            data-hermes-work-toggle
+            onClick={() => setOpen(!open)}
+          >
+            {head}
+            <span className="flex-1" />
+            {open ? <ChevronDownIcon className="size-3.5 shrink-0 opacity-60" /> : <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" />}
+          </button>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">{head}</div>
+        )}
         {hasFinished && (
           <Tip content={t("work.clear")}>
             <button
@@ -136,7 +172,7 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
           </Tip>
         )}
       </div>
-      {open && (
+      {open && hasWork && (
         <ul className="flex max-h-60 flex-col overflow-y-auto border-t py-1" data-hermes-work-list>
           {subagents.map(subRow)}
           {processes.map(procRow)}

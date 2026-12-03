@@ -389,7 +389,6 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
     <>
       <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-chat-info">
         <ViewToggles ctx={ctx} />
-        {s.running && <Spinner className="size-3.5 shrink-0" data-testid="hermes-running" />}
         <span className="min-w-0 truncate font-mono" title={row?.cwd}>
           {row?.cwd}
         </span>
@@ -453,12 +452,6 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
             </div>
           </KeptOpen.Provider>
           <div className="flex flex-col gap-3 has-[*]:pb-3">
-            {s.running && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-status">
-                <Spinner className="size-3.5" />
-                <span className="truncate">{s.status || t("status.working")}</span>
-              </div>
-            )}
             {s.questions.map((q) => (
               <QuestionCard key={q.key} ctx={ctx} onAnswer={(v) => void agent.answer(id, q, v)} onClarify={(answers) => void agent.answerClarify(id, q, answers)} q={q} />
             ))}
@@ -466,7 +459,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
         </div>
       </div>
       <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")} style={fontVars}>
-        <WorkStack ctx={ctx} agent={agent} id={id} running={s.running} />
+        <WorkStack ctx={ctx} agent={agent} id={id} running={s.running} status={s.running ? s.status : null} />
         <Composer
           ctx={ctx}
           agent={agent}

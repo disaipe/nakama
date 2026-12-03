@@ -5,6 +5,7 @@ import "./i18n";
 import "./lib/theme";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { logUncaughtErrors, writeLog } from "@/lib/log";
+import { startAnimationClock } from "@/lib/animation-clock";
 import { startRendering } from "@/lib/rendering";
 import { startWindowFrame } from "@/lib/window-frame";
 import { startFileDrop } from "@/file-page/drop";
@@ -14,6 +15,7 @@ import App from "./App";
 logUncaughtErrors();
 startWindowFrame();
 startRendering();
+startAnimationClock();
 startFileDrop();
 
 createRoot(document.getElementById("root")!).render(

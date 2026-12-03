@@ -243,8 +243,6 @@ export class Agent {
   /** Вложения, ещё не отправленные, по сессиям (переживают переключение вкладок). */
   private pendingAttachments = new Map<string, Attachment[]>()
   private unsubscribe: (() => void)[] = []
-  /** Индикатор работы на вкладках сессий: что уже выставлено (`tabs.setBusy`). */
-  private busyTabs = new Set<string>()
   /** Сессии, где после хода работают субагенты и фоновые процессы (`subagent.roster`). */
   roster = new Map<string, LiveWork>()
   private rosterTimer: ReturnType<typeof setInterval> | null = null
@@ -515,13 +513,6 @@ export class Agent {
     this.changed()
   }
 
-  /** Крутящийся значок на вкладках работающих сессий. */
-  private syncBusy() {
-    const now = new Set(this.ownTabs().filter((id) => this.chats.get(id)?.state.running || this.row(id)?.running))
-    for (const id of now) if (!this.busyTabs.has(id)) this.ctx.tabs.setBusy(CHAT_PAGE, this.resource(id), true)
-    for (const id of this.busyTabs) if (!now.has(id)) this.ctx.tabs.setBusy(CHAT_PAGE, this.resource(id), false)
-    this.busyTabs = now
-  }
 
   /** `ctx.hermes` этого профиля. */
   private readonly hermes = {
@@ -573,7 +564,6 @@ export class Agent {
   }
 
   private changed() {
-    this.syncBusy()
     this.onWork?.()
     this.revision++
     this.listeners.forEach((fn) => fn())
