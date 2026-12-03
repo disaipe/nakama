@@ -60,6 +60,7 @@ ctx.settings.get(key, fallback) / set(key, value) / subscribe(fn)
 ctx.settings.define([{ type: "select" | "number" | "text" | "toggle", key, label, default, ... }])
                                                 // поля в диалоге «Настройки» приложения (раздел плагина)
 ctx.settings.registerPanel(component)           // свой компонент в том же разделе, под полями
+ctx.settings.open()                             // открыть «Настройки» на разделе плагина
 ctx.i18n.addTranslations({ en: {...}, ru: {...} })   // строки плагина в своём namespace
 ctx.i18n.t(key, values?) / ctx.i18n.language / ctx.i18n.subscribe(fn)
 ctx.files.addRoot() / roots() / removeRoot(root)    // папки, выбранные пользователем в системном диалоге

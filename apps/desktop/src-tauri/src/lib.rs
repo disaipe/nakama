@@ -1,3 +1,4 @@
+mod acp;
 mod activity;
 mod askpass;
 mod clipboard;
@@ -104,6 +105,7 @@ pub fn run() {
             }
             app.manage(terminal::TerminalState::load(app.handle())?);
             app.manage(hermes::HermesState::load(app.handle())?);
+            app.manage(acp::AgentsState::load(app.handle())?);
             file_drop::start(app);
             Ok(())
         })
@@ -246,6 +248,20 @@ pub fn run() {
             terminal::terminal_pick_identity,
             terminal::terminal_ssh_remember,
             terminal::terminal_askpass_reply,
+            acp::agents_list,
+            acp::agents_save,
+            acp::agents_remove,
+            acp::agents_approve,
+            acp::agents_check_env,
+            acp::agents_connect,
+            acp::agents_status,
+            acp::agents_request,
+            acp::agents_respond,
+            acp::agents_disconnect,
+            acp::agents_busy,
+            acp::agents_pick_folder,
+            acp::agents_catalog,
+            acp::agents_install,
             hermes::hermes_program,
             hermes::hermes_set_program,
             hermes::hermes_approve,
@@ -274,6 +290,12 @@ pub fn run() {
             hermes::hermes_list_dirs,
             hermes::hermes_default_cwd,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Процессы ACP-агентов не переживают nakama (сессии остаются у агентов).
+            if let tauri::RunEvent::Exit = event {
+                app.state::<acp::AgentsState>().shutdown();
+            }
+        });
 }

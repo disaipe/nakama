@@ -295,6 +295,8 @@ export interface PluginSettings {
    * разделе диалога «Настройки», под полями (с `group` в конце этой группы полей). Один на плагин.
    */
   registerPanel(component: ComponentType, options?: { group?: Label }): Dispose
+  /** Открыть диалог «Настройки» на разделе этого плагина (кнопка «Настройки агента» в плашке). */
+  open(): void
 }
 
 /** Переводы плагина: `{ en: { key: "Text" }, ru: { key: "Текст" } }`, интерполяция `{{name}}`. */
@@ -1732,6 +1734,132 @@ export interface PluginUI {
   openUrl(url: string): Promise<void>
 }
 
+// ---------- агенты ACP ----------
+
+/** Код ошибки `ctx.agents`. `declined`: пользователь не одобрил запуск агента. */
+export type AgentErrorCode =
+  | "not_found"
+  | "not_approved"
+  | "declined"
+  | "denied"
+  | "invalid"
+  | "agent"
+  | "timeout"
+  | "disconnected"
+  | "unsupported"
+  | "io"
+
+export class AgentError extends Error {
+  readonly code: AgentErrorCode
+  /** Ошибка JSON-RPC агента: `{ code, message, data }` (у `pi-acp` нет входа: `-32000`, `data.authMethods`). */
+  readonly agent: { code: number; message: string; data?: unknown } | null
+  constructor(code: AgentErrorCode, message: string, agent: AgentError["agent"] = null) {
+    super(message)
+    this.name = "AgentError"
+    this.code = code
+    this.agent = agent
+  }
+}
+
+/** Запись агента плагина: что запускать. `id` пуст: новая запись. */
+export interface AgentRecord {
+  id?: string
+  name: string
+  /** Программа: абсолютный путь, `~/…` или имя из `PATH` (запасной: `~/.local/bin`). */
+  command: string
+  args?: string[]
+  /** Файл окружения `KEY=VALUE` (абсолютный путь или `~/…`); пусто: без него. */
+  envFile?: string
+}
+
+export interface AgentInfo {
+  id: string
+  name: string
+  command: string
+  args: string[]
+  envFile: string
+  /** Найденная программа; `null`: не найдена. */
+  program: string | null
+  /** Запуск одобрен пользователем (изменение программы, аргументов или файла окружения снимает одобрение). */
+  approved: boolean
+}
+
+export interface AgentStatus {
+  agent: string
+  /** `failed`: процесс завершился сам (причина в `reason`, с хвостом stderr); `closed`: закрыт. */
+  state: "starting" | "connected" | "failed" | "closed"
+  reason: string | null
+  /** Из ответа `initialize`. */
+  protocolVersion: unknown
+  agentInfo: { name?: string; title?: string; version?: string } | null
+  capabilities: Record<string, unknown> | null
+  authMethods: unknown[] | null
+  /** Сколько переменных прочитано из файла окружения. */
+  envCount: number | null
+  /** Идёт ход (`session/prompt` ждёт ответа). */
+  busy: boolean
+}
+
+/** Методы ACP, доступные плагину; `initialize` и `authenticate` выполняет ядро. `session/cancel`: уведомление (ответ `null`). */
+export type AcpMethod =
+  | "session/new"
+  | "session/load"
+  | "session/resume"
+  | "session/list"
+  | "session/delete"
+  | "session/fork"
+  | "session/close"
+  | "session/prompt"
+  | "session/cancel"
+  | "session/set_config_option"
+  | "session/set_mode"
+
+/** Уведомление агента (`session/update` и прочие). */
+export interface AgentEvent {
+  method: string
+  params: Record<string, unknown>
+}
+
+/** Запрос агента к клиенту: `session/request_permission`, `elicitation/create`. Ответ: `respond`. */
+export interface AgentRequest {
+  id: string
+  method: string
+  params: Record<string, unknown>
+}
+
+/**
+ * Агенты по Agent Client Protocol (pi через `pi-acp`, Claude Code, Codex…). Процесс агента живёт
+ * в ядре (перезагрузка окна его не рвёт, выключение плагина закрывает), запускается только
+ * одобренный пользователем (диалог ядра). Записи агентов плагина хранит ядро.
+ * `mcpServers` в `session/new|load|resume|fork` ядро ставит пустым, `cwd` должен быть
+ * существующей абсолютной папкой. Запросы агента к файлам и терминалу ядро отклоняет.
+ */
+export interface PluginAgents {
+  list(): Promise<AgentInfo[]>
+  /** Создать или изменить запись; изменённый запуск требует нового одобрения (работающий процесс закрывается). */
+  save(agent: AgentRecord): Promise<AgentInfo>
+  remove(agentId: string): Promise<void>
+  /** Проверить файл окружения: число переменных или `AgentError("invalid")` с номером строки. Значения и имена не отдаются. */
+  checkEnv(agentId: string): Promise<number>
+  /** Запустить агента (не одобрен: диалог ядра) и выполнить `initialize`; работающий: подключить окно. */
+  connect(agentId: string): Promise<AgentStatus>
+  status(agentId: string): Promise<AgentStatus | null>
+  onStatus(agentId: string, listener: (status: AgentStatus) => void): Dispose
+  /** Метод ACP; ошибка агента: `AgentError("agent")` с его `{code, message, data}`. Срок по умолчанию 60 с, наибольший 6 ч. */
+  request<T = unknown>(agentId: string, method: AcpMethod, params?: object, options?: { timeoutMs?: number }): Promise<T>
+  onEvent(agentId: string, listener: (event: AgentEvent) => void): Dispose
+  onRequest(agentId: string, listener: (request: AgentRequest) => void): Dispose
+  /** Ответ на запрос агента: результат или ошибка JSON-RPC. */
+  respond(agentId: string, requestId: string, answer: { result: unknown } | { error: { code: number; message: string } }): Promise<void>
+  disconnect(agentId: string): Promise<void>
+  /** Папка (новой сессии) в системном диалоге; `null`: отмена. */
+  pickFolder(options?: { title?: string }): Promise<string | null>
+  /** Каталог ACP Registry. Пока не сделано: `AgentError("unsupported")`. */
+  catalog(): Promise<unknown>
+  /** Установка агента из каталога. Пока не сделано: `AgentError("unsupported")`. */
+  install(catalogId: string): Promise<AgentInfo>
+}
+
 export interface PluginContext {
   readonly manifest: Readonly<PluginManifest>
   i18n: PluginI18n
@@ -1821,6 +1949,8 @@ export interface PluginContext {
   sync: PluginSync
   terminal: PluginTerminal
   hermes: PluginHermes
+  /** Агенты ACP: записи, процесс в ядре, методы `session/*`. */
+  agents: PluginAgents
   ui: PluginUI
   app: {
     /**

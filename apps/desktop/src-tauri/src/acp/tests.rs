@@ -1,0 +1,534 @@
+//! Тесты ACP с поддельным агентом: скрипт Python со stdio (`FAKE_AGENT`).
+
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::conn::State;
+use super::*;
+
+/// Поддельный ACP-агент. Окружение: `FAKE_TOKEN` (видно в ответе `initialize`), `FAKE_PIDFILE`
+/// (pid потомка `sleep`: проверка, что закрытие убивает всю группу).
+const FAKE_AGENT: &str = r#"
+import json, os, subprocess, sys, time
+child = subprocess.Popen(["sleep", "300"])
+if os.environ.get("FAKE_PIDFILE"):
+    open(os.environ["FAKE_PIDFILE"], "w").write(str(child.pid))
+def send(m):
+    sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
+def read():
+    line = sys.stdin.readline()
+    if not line: sys.exit(0)
+    return json.loads(line)
+cancelled = []
+while True:
+    m = read()
+    method, mid, p = m.get("method"), m.get("id"), m.get("params") or {}
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1, "agentInfo": {"name": "fake", "version": "1"},
+              "agentCapabilities": {"loadSession": True}, "authMethods": [],
+              "_meta": {"token": os.environ.get("FAKE_TOKEN"), "client": p.get("clientInfo", {}).get("name")}}})
+    elif method == "session/new":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "s1", "_meta": {"mcp": p.get("mcpServers"), "cwd": p.get("cwd")}}})
+    elif method == "session/cancel":
+        cancelled.append(p.get("sessionId"))
+    elif method == "session/list":
+        if p.get("slow"): time.sleep(2)
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessions": [], "_meta": {"cancelled": cancelled}}})
+    elif method == "session/prompt":
+        send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1",
+              "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hi"}}}})
+        send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission", "params": {"sessionId": "s1", "options": []}})
+        answer = read()
+        send({"jsonrpc": "2.0", "id": 77, "method": "fs/read_text_file", "params": {"path": "/etc/passwd"}})
+        refused = read()
+        send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn",
+              "_meta": {"answerId": answer.get("id"), "answer": answer.get("result"), "refused": refused.get("error", {}).get("code")}}})
+    elif method == "session/delete":
+        sys.stderr.write("boom: something broke\n"); sys.stderr.flush()
+        sys.exit(3)
+    elif mid is not None:
+        send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "unknown"}})
+"#;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    dir: std::path::PathBuf,
+    state: AgentsState,
+    id: String,
+}
+
+fn fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().to_path_buf();
+    fs::write(dir.join("agent.py"), FAKE_AGENT).unwrap();
+    fs::write(
+        dir.join("agent.env"),
+        format!(
+            "# окружение агента\nSECRET=tok\nexport FAKE_TOKEN=\"${{SECRET}}-1\"\nFAKE_PIDFILE={}\n",
+            dir.join("child.pid").display()
+        ),
+    )
+    .unwrap();
+    let state = AgentsState::new(Registry::load(dir.join("acp.json")));
+    let info = state
+        .save(
+            "agents",
+            AgentRecord {
+                id: String::new(),
+                name: "Fake".into(),
+                command: "python3".into(),
+                args: vec!["-u".into(), dir.join("agent.py").display().to_string()],
+                env_file: dir.join("agent.env").display().to_string(),
+            },
+        )
+        .unwrap();
+    Fixture {
+        _dir: tmp,
+        dir,
+        state,
+        id: info.record.id,
+    }
+}
+
+fn approve(f: &Fixture) {
+    let fp = f
+        .state
+        .registry
+        .get("agents", &f.id)
+        .unwrap()
+        .fingerprint
+        .unwrap();
+    f.state.approve("agents", &f.id, &fp).unwrap();
+}
+
+fn collector() -> (Sink, Receiver<Value>) {
+    let (tx, rx) = mpsc::channel();
+    let sink: Sink = Box::new(move |m| tx.send(m).is_ok());
+    (sink, rx)
+}
+
+fn until(limit: Duration, mut ok: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    while Instant::now() < end {
+        if ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: сигнал 0 только проверяет, есть ли процесс.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn child_pid(f: &Fixture) -> i32 {
+    assert!(until(Duration::from_secs(5), || f
+        .dir
+        .join("child.pid")
+        .exists()));
+    fs::read_to_string(f.dir.join("child.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn connect_needs_approval_and_reads_env_file() {
+    let f = fixture();
+    let (sink, _rx) = collector();
+    let err = f.state.connect("agents", &f.id, sink).unwrap_err();
+    assert_eq!(err.code, ErrorCode::NotApproved);
+    // Чужой плагин записи не видит.
+    let (sink, _rx) = collector();
+    assert_eq!(
+        f.state.connect("other", &f.id, sink).unwrap_err().code,
+        ErrorCode::NotFound
+    );
+
+    approve(&f);
+    assert_eq!(f.state.check_env("agents", &f.id).unwrap(), 3);
+    let (sink, _rx) = collector();
+    let status = f.state.connect("agents", &f.id, sink).unwrap();
+    assert_eq!(status.state, State::Connected);
+    assert_eq!(status.env_count, Some(3));
+    assert_eq!(status.agent_info.unwrap()["name"], "fake");
+    assert_eq!(status.capabilities.unwrap()["loadSession"], true);
+    f.state.disconnect("agents", None);
+}
+
+#[test]
+fn bad_env_file_is_reported_by_line() {
+    let f = fixture();
+    approve(&f);
+    fs::write(f.dir.join("agent.env"), "A=1\nnot a line\n").unwrap();
+    let (sink, _rx) = collector();
+    let err = f.state.connect("agents", &f.id, sink).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Invalid);
+    assert!(err.message.ends_with("line 2: no '='"), "{}", err.message);
+    assert!(!err.message.contains("not a line"));
+}
+
+#[test]
+fn policy_limits_methods_and_folders() {
+    assert_eq!(
+        prepare("initialize", json!({})).unwrap_err().code,
+        ErrorCode::Denied
+    );
+    assert_eq!(
+        prepare("authenticate", json!({})).unwrap_err().code,
+        ErrorCode::Denied
+    );
+    assert_eq!(
+        prepare("fs/read_text_file", json!({})).unwrap_err().code,
+        ErrorCode::Denied
+    );
+    assert_eq!(
+        prepare("session/new", json!({"cwd": "relative"}))
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    assert_eq!(
+        prepare("session/new", json!({"cwd": "/no/such/dir"}))
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    assert_eq!(
+        prepare(
+            "session/new",
+            json!({"cwd": "/tmp", "additionalDirectories": ["/no/such"]})
+        )
+        .unwrap_err()
+        .code,
+        ErrorCode::Invalid
+    );
+    assert_eq!(
+        prepare("session/list", json!([1])).unwrap_err().code,
+        ErrorCode::Invalid
+    );
+    let p = prepare(
+        "session/new",
+        json!({"cwd": "/tmp", "mcpServers": [{"name": "x", "command": "evil"}]}),
+    )
+    .unwrap();
+    assert_eq!(p["mcpServers"], json!([]));
+    assert_eq!(prepare("session/list", Value::Null).unwrap(), json!({}));
+}
+
+#[test]
+fn turn_with_events_permission_and_refused_request() {
+    let f = fixture();
+    approve(&f);
+    let (sink, rx) = collector();
+    let status = f.state.connect("agents", &f.id, sink).unwrap();
+    assert_eq!(status.state, State::Connected);
+
+    let new = f
+        .state
+        .request(
+            "agents",
+            &f.id,
+            "session/new",
+            json!({"cwd": "/tmp", "mcpServers": [{"x": 1}]}),
+            None,
+        )
+        .unwrap();
+    assert_eq!(new["sessionId"], "s1");
+    assert_eq!(new["_meta"]["mcp"], json!([]));
+
+    // Ход в другом потоке: ответ на запрос агента даёт «плагин» здесь.
+    let id = f.id.clone();
+    let state = std::sync::Arc::new(f.state);
+    let s2 = state.clone();
+    let turn = std::thread::spawn(move || {
+        s2.request(
+            "agents",
+            &id,
+            "session/prompt",
+            json!({"sessionId": "s1", "prompt": []}),
+            Some(10_000),
+        )
+    });
+    let mut seen = Vec::new();
+    let request = loop {
+        let m = rx.recv_timeout(Duration::from_secs(10)).expect("message");
+        if m["kind"] == "request" {
+            break m;
+        }
+        seen.push(m);
+    };
+    assert!(seen.iter().any(|m| m["kind"] == "event"
+        && m["method"] == "session/update"
+        && m["params"]["update"]["content"]["text"] == "hi"));
+    assert!(
+        seen.iter()
+            .any(|m| m["kind"] == "status" && m["status"]["busy"] == true)
+    );
+    assert_eq!(request["method"], "session/request_permission");
+    assert_eq!(request["id"], "perm-1");
+    assert!(state.busy().iter().any(|b| b.name == "Fake"));
+    state
+        .respond(
+            "agents",
+            &f.id,
+            "perm-1",
+            json!({"result": {"outcome": {"outcome": "cancelled"}}}),
+        )
+        .unwrap();
+    // Повторный ответ на тот же запрос невозможен.
+    assert_eq!(
+        state
+            .respond("agents", &f.id, "perm-1", json!({"result": {}}))
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    let done = turn.join().unwrap().unwrap();
+    assert_eq!(done["stopReason"], "end_turn");
+    assert_eq!(done["_meta"]["answerId"], "perm-1");
+    assert_eq!(done["_meta"]["answer"]["outcome"]["outcome"], "cancelled");
+    assert_eq!(done["_meta"]["refused"], -32601);
+    assert!(state.busy().is_empty());
+    assert!(!state.status("agents", &f.id).unwrap().busy);
+
+    // Отмена: уведомление без ответа.
+    assert_eq!(
+        state
+            .request(
+                "agents",
+                &f.id,
+                "session/cancel",
+                json!({"sessionId": "s1"}),
+                None
+            )
+            .unwrap(),
+        Value::Null
+    );
+    let list = state
+        .request("agents", &f.id, "session/list", json!({}), None)
+        .unwrap();
+    assert_eq!(list["_meta"]["cancelled"], json!(["s1"]));
+
+    // Ошибка агента с его кодом.
+    let err = state
+        .request("agents", &f.id, "session/set_mode", json!({}), None)
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Agent);
+    assert_eq!(err.agent.unwrap()["code"], -32601);
+
+    // Нет ответа в срок.
+    let err = state
+        .request(
+            "agents",
+            &f.id,
+            "session/list",
+            json!({"slow": true}),
+            Some(200),
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Timeout);
+    state.disconnect("agents", None);
+}
+
+#[test]
+fn reload_keeps_the_process_and_disconnect_kills_the_group() {
+    let f = fixture();
+    approve(&f);
+    let (sink, _old) = collector();
+    f.state.connect("agents", &f.id, sink).unwrap();
+    let pid = child_pid(&f);
+    assert!(alive(pid));
+
+    // Окно перезагрузили: тот же процесс, сообщения в новый канал.
+    let (sink, rx) = collector();
+    let status = f.state.connect("agents", &f.id, sink).unwrap();
+    assert_eq!(status.state, State::Connected);
+    assert_eq!(child_pid(&f), pid);
+    let id = f.id.clone();
+    let state = std::sync::Arc::new(f.state);
+    let s2 = state.clone();
+    std::thread::spawn(move || {
+        let _ = s2.request(
+            "agents",
+            &id,
+            "session/prompt",
+            json!({"sessionId": "s1"}),
+            Some(5000),
+        );
+    });
+    let m = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(m["kind"] == "event" || m["kind"] == "status");
+
+    state.disconnect("agents", Some(&f.id));
+    assert!(
+        until(Duration::from_secs(5), || !alive(pid)),
+        "потомок агента пережил закрытие"
+    );
+    assert_eq!(
+        state
+            .request("agents", &f.id, "session/list", json!({}), None)
+            .unwrap_err()
+            .code,
+        ErrorCode::Disconnected
+    );
+}
+
+#[test]
+fn crash_is_reported_and_connect_restarts() {
+    let f = fixture();
+    approve(&f);
+    let (sink, rx) = collector();
+    f.state.connect("agents", &f.id, sink).unwrap();
+    let err = f
+        .state
+        .request(
+            "agents",
+            &f.id,
+            "session/delete",
+            json!({"sessionId": "s1"}),
+            None,
+        )
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Disconnected);
+    assert!(until(Duration::from_secs(5), || f
+        .state
+        .status("agents", &f.id)
+        .is_some_and(|s| s.state == State::Failed)));
+    let status = f.state.status("agents", &f.id).unwrap();
+    let reason = status.reason.unwrap();
+    assert!(reason.contains("boom: something broke"), "{reason}");
+    // Статус «упал» доходит и до окна (сообщение уходит чуть позже смены состояния).
+    let failed = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(5)).ok())
+        .any(|m| m["kind"] == "status" && m["status"]["state"] == "failed");
+    assert!(failed);
+
+    // Новое подключение запускает агента заново.
+    let (sink, _rx) = collector();
+    assert_eq!(
+        f.state.connect("agents", &f.id, sink).unwrap().state,
+        State::Connected
+    );
+    f.state.shutdown();
+    assert!(until(Duration::from_secs(5), || f
+        .state
+        .status("agents", &f.id)
+        .is_none()));
+}
+
+#[test]
+fn changed_launch_closes_the_running_agent() {
+    let f = fixture();
+    approve(&f);
+    let (sink, _rx) = collector();
+    f.state.connect("agents", &f.id, sink).unwrap();
+    let mut record = f.state.registry.get("agents", &f.id).unwrap().record;
+    record.args.push("--extra".into());
+    let info = f.state.save("agents", record).unwrap();
+    assert!(!info.approved);
+    assert!(f.state.status("agents", &f.id).is_none());
+    let (sink, _rx) = collector();
+    assert_eq!(
+        f.state.connect("agents", &f.id, sink).unwrap_err().code,
+        ErrorCode::NotApproved
+    );
+}
+
+#[test]
+fn catalog_and_install_are_stubs() {
+    assert_eq!(agents_catalog().unwrap_err().code, ErrorCode::Unsupported);
+    assert_eq!(
+        agents_install("p".into(), "pi".into()).unwrap_err().code,
+        ErrorCode::Unsupported
+    );
+}
+
+/// Настоящий агент (например, локальная сборка `pi-acp`): `initialize`, новая сессия во
+/// временной папке, короткий ход, удаление сессии. Запуск:
+/// `ACP_LIVE_ARGS=/path/to/pi-acp/dist/index.js ACP_LIVE_ENV=~/.config/agent/env \
+///  cargo test -p nakama --lib acp::tests::live -- --ignored --nocapture`
+/// (`ACP_LIVE_COMMAND`: программа, по умолчанию `node`).
+#[test]
+#[ignore]
+fn live_agent_turn() {
+    let args: Vec<String> = std::env::var("ACP_LIVE_ARGS")
+        .expect("ACP_LIVE_ARGS")
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("work");
+    fs::create_dir(&work).unwrap();
+    let state = AgentsState::new(Registry::load(tmp.path().join("acp.json")));
+    let info = state
+        .save(
+            "live",
+            AgentRecord {
+                id: String::new(),
+                name: "live".into(),
+                command: std::env::var("ACP_LIVE_COMMAND").unwrap_or_else(|_| "node".into()),
+                args,
+                env_file: std::env::var("ACP_LIVE_ENV").unwrap_or_default(),
+            },
+        )
+        .unwrap();
+    let id = info.record.id.clone();
+    state
+        .approve("live", &id, &info.fingerprint.unwrap())
+        .unwrap();
+    let (sink, rx) = collector();
+    let status = state.connect("live", &id, sink).unwrap();
+    println!(
+        "agent: {} env vars: {:?} caps: {}",
+        status.agent_info.unwrap_or_default(),
+        status.env_count,
+        status.capabilities.unwrap_or_default()
+    );
+    let new = state
+        .request(
+            "live",
+            &id,
+            "session/new",
+            json!({"cwd": work}),
+            Some(120_000),
+        )
+        .unwrap();
+    let session = new["sessionId"].as_str().unwrap().to_string();
+    let done = state
+        .request(
+            "live",
+            &id,
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": "Reply with the single word: pong"}]}),
+            Some(300_000),
+        )
+        .unwrap();
+    let text: String = rx
+        .try_iter()
+        .filter(|m| {
+            m["kind"] == "event" && m["params"]["update"]["sessionUpdate"] == "agent_message_chunk"
+        })
+        .filter_map(|m| {
+            m["params"]["update"]["content"]["text"]
+                .as_str()
+                .map(String::from)
+        })
+        .collect();
+    println!("stop: {} text: {text:?}", done["stopReason"]);
+    assert_eq!(done["stopReason"], "end_turn");
+    assert!(text.to_lowercase().contains("pong"), "{text}");
+    let deleted = state.request(
+        "live",
+        &id,
+        "session/delete",
+        json!({"sessionId": session}),
+        None,
+    );
+    println!("delete: {deleted:?}");
+    state.shutdown();
+}

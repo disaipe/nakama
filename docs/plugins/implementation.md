@@ -121,6 +121,7 @@ ctx.settings.define([
 - Настройки применяются сразу, без перезапуска и без кнопки «Сохранить».
 - `group`: заголовок группы в разделе («Интерфейс», «Подключение»): поля одной группы идут вместе, группы в порядке первого поля, поля без группы первыми и без заголовка. Значок раздела в диалоге: значок пространства плагина.
 - Нужен нестандартный интерфейс: `ctx.settings.registerPanel(Component, { group? })`, он показывается под полями (с `group` в конце этой группы).
+- `ctx.settings.open()`: открыть диалог «Настройки» на разделе плагина (кнопка «Настройки агента» в плашке «агент не готов»).
 - Состояние интерфейса (режим «редактор/просмотр» и т. п.) тоже можно хранить в `ctx.settings`, не объявляя полей.
 
 Образец: `plugins/markdown-library/src/settings.ts`.
@@ -208,6 +209,18 @@ ctx.settings.define([
 - `session.stats`: только чтение, счётчики сессии для `/status` (`model`, `provider`, `fallback_model`, `context_tokens`, `context_length`, `total_tokens`, `prompt_tokens`, `completion_tokens`, `cache_read_tokens`, `reasoning_tokens`, `api_calls`, `tokens_per_s`, `avg_latency_s`, `compression_count`); событий об изменении нет: перечитывать после `message.complete`.
 - `cron.manage`: задачи по расписанию профиля соединения (профиль ставит ядро): `action` `list` (`include_disabled`: с выключенными и завершёнными) → `{jobs, count}`; `add` (`name`, `schedule`, `prompt`, `repeat`, `deliver`) → `{job_id, job}`; `pause`, `resume`, `remove`: id задачи в `name`. Навык, папку и модель задачи этот метод не принимает; правки и «запустить сейчас» в нём нет. Ошибка инструмента приходит ответом `{success: false, error}`, не `HermesError`.
 - Ошибки: `HermesError`, коды: `not_found`, `not_approved`, `declined`, `sign_in` (нужен вход в подключение `url`), `denied`, `invalid`, `gateway` (`reason`: ответ gateway), `timeout`, `disconnected`, `io`. Образец: `plugins/hermes`.
+
+### Агенты ACP
+
+- `ctx.agents`: агенты по Agent Client Protocol (pi через `pi-acp`, Claude Code, Codex…; `apps/desktop/src-tauri/src/acp/`, план: `docs/plans/agent-chat.md`). Записи агентов плагина хранит ядро (`<папка данных>/acp.json`): `list()`, `save({ name, command, args, envFile })` (пустой `id`: новая), `remove(id)`. Программа: абсолютный путь, `~/…` или имя из `PATH` (запасной: `~/.local/bin`).
+- Запуск одобряет пользователь в диалоге ядра при `connect(id)`: отпечаток найденной программы, аргументов и пути файла окружения; изменение снимает одобрение и закрывает работающий процесс.
+- Файл окружения (`envFile`): строки `KEY=VALUE` (`#`, `export `, кавычки, подстановка `${VAR}`/`$VAR`, как в bash), перечитывается при каждом запуске; плагин видит только число переменных (`checkEnv(id)`, `AgentStatus.envCount`) или ошибку с номером строки.
+- Процесс живёт в ядре (перезагрузка окна его не рвёт: `connect` подключает окно к работающему), закрывается `disconnect(id)`, выключением плагина и выходом из nakama (своя группа процессов: и потомки). Закрытие nakama посреди хода: подтверждение в диалоге ядра.
+- `initialize` выполняет ядро (`AgentStatus`: `agentInfo`, `capabilities`, `authMethods`); `request(id, method, params, { timeoutMs })` (по умолчанию 60 с, не больше 6 ч): только `AcpMethod` (`session/new|load|resume|list|delete|fork|close|prompt|cancel|set_config_option|set_mode`); `session/cancel`: уведомление, ответ `null`. В `session/new|load|resume|fork` `cwd` и `additionalDirectories`: существующие абсолютные папки, `mcpServers` ядро ставит пустым.
+- `onEvent(id, …)`: уведомления агента как есть (`session/update`, camelCase); `onRequest(id, …)`: `session/request_permission`, `elicitation/create`, ответ: `respond(id, requestId, { result } | { error })`. Запросы агента к файлам и терминалу (`fs/*`, `terminal/*`) и прочие ядро отклоняет (`-32601`). `AgentStatus.busy`: идёт ход; `state: "failed"`: процесс упал (`reason` с хвостом stderr), новый `connect` запускает заново.
+- `pickFolder({ title })`: папка новой сессии в системном диалоге (`null`: отмена).
+- Пока заглушки (`unsupported`): `catalog()` (ACP Registry) и `install(id)`; вход через терминал по `authMethods` и доверие к проекту pi ещё не сделаны.
+- Ошибки: `AgentError`, коды: `not_found`, `not_approved`, `declined`, `denied`, `invalid`, `agent` (`agent`: `{code, message, data}` агента; нет входа у `pi-acp`: `-32000` с `data.authMethods`), `timeout`, `disconnected`, `unsupported`, `io`.
 
 ## 7. Описание плагина (README)
 

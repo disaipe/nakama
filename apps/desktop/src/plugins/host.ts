@@ -47,6 +47,7 @@ import i18n from "@/i18n"
 import { contentFontSize } from "@/lib/app-settings"
 import { writeLog, type LogLevel } from "@/lib/log"
 
+import { busyAgents, createAgents } from "./agents-host"
 import { createHermes } from "./hermes-host"
 import { scopePluginCss } from "./scope-css"
 import { sharedModules } from "./shared"
@@ -674,6 +675,26 @@ export function onCoreBeforeClose(fn: () => void | Promise<void>): () => void {
   return () => void closeHandlers.delete(handler)
 }
 
+/** Агент посреди хода: закрытие nakama его прервёт. `false`: пользователь передумал закрывать. */
+async function confirmCloseWithBusyAgents(): Promise<boolean> {
+  const busy = await busyAgents()
+  if (busy.length === 0) return true
+  const names = busy.map((b) => `${b.name} (${plugins.get().find((p) => p.id === b.plugin)?.manifest?.name ?? b.plugin})`).join(", ")
+  return new Promise<boolean>((resolve) => {
+    confirmDialog.get()?.resolve(false)
+    confirmDialog.set({
+      pluginId: "core",
+      options: {
+        title: i18n.t("agents.closeBusyTitle"),
+        description: i18n.t("agents.closeBusyDescription", { names }),
+        confirmLabel: i18n.t("agents.closeBusyConfirm"),
+        danger: true,
+      },
+      resolve,
+    })
+  })
+}
+
 /** Перед закрытием окна ждём обработчики плагинов (сохранение), но не дольше 3 с. */
 async function runCloseHandlers() {
   const all = [...closeHandlers].map(async ({ pluginId, fn }) => {
@@ -881,6 +902,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         return (definedFields = track(settingsFields.add({ key: id, pluginId: id, fields: [...fields] })))
       },
       registerPanel: (component, options) => track(settingsPanels.add({ key: id, pluginId: id, component, group: options?.group })),
+      open: () => openSettings(id),
     },
     files: {
       roots: () => filesCall("files_roots", { plugin: id }),
@@ -1173,6 +1195,17 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
           confirmDialog.set({ pluginId, options, resolve })
         }),
     }),
+    agents: createAgents({
+      id,
+      name: manifest.name,
+      track,
+      guard: (fn) => guard(id, fn),
+      confirm: (pluginId, options) =>
+        new Promise<boolean>((resolve) => {
+          confirmDialog.get()?.resolve(false)
+          confirmDialog.set({ pluginId, options, resolve })
+        }),
+    }),
     app: {
       isFocused: () => windowFocused,
       fontSize: () => contentFontSize.get(),
@@ -1405,8 +1438,15 @@ export async function startPluginHost() {
   await listen<{ plugin: string; id: string; exit: TerminalExit }>("terminal://exit", ({ payload }) => {
     terminalExitListeners.get(payload.plugin)?.forEach((fn) => fn(payload.id, payload.exit))
   })
-  // Закрытие окна ждёт, пока плагины сохранят несохранённое.
-  await getCurrentWindow().onCloseRequested(runCloseHandlers)
+  // Закрытие окна: агент посреди хода (процесс в ядре закроется вместе с nakama): спросить;
+  // затем ждём, пока плагины сохранят несохранённое.
+  await getCurrentWindow().onCloseRequested(async (event) => {
+    if (!(await confirmCloseWithBusyAgents())) {
+      event.preventDefault()
+      return
+    }
+    await runCloseHandlers()
+  })
   // Автоперезагрузка: Rust сообщает, файлы каких плагинов изменились.
   await listen<string[]>("plugins://changed", async (event) => {
     pluginFilesRevision.update((n) => n + 1)

@@ -139,6 +139,7 @@ function createSettings(): PluginContext["settings"] {
     // Экрана «Настройки» плагинов на телефоне нет.
     define: () => () => {},
     registerPanel: () => () => {},
+    open: () => {},
   }
 }
 

@@ -166,6 +166,15 @@
     "signInHint": "The password is stored in the system keyring; the plugin does not see it.",
     "signIn": "Sign in"
   },
+  "agents": {
+    "approveTitle": "Start the agent “{{name}}”?",
+    "approveDescription": "The plugin “{{plugin}}” wants to start the agent “{{name}}”. nakama will run this program with your permissions:\n\n{{command}}\n\nThe agent can run commands and change files. If the program or its arguments change, you will be asked again.",
+    "approveDescriptionEnv": "The plugin “{{plugin}}” wants to start the agent “{{name}}”. nakama will run this program with your permissions:\n\n{{command}}\n\nIt also gets the variables from the environment file {{envFile}} (tokens and keys for the agent; the plugin does not see them).\n\nThe agent can run commands and change files. If the program, its arguments or the environment file change, you will be asked again.",
+    "approveRun": "Start",
+    "closeBusyTitle": "Close nakama while an agent is working?",
+    "closeBusyDescription": "The agent is in the middle of a turn: {{names}}. Closing nakama stops it; the conversation stays with the agent, but the current answer will be lost.",
+    "closeBusyConfirm": "Close anyway"
+  },
   "notify": {
     "open": "Open"
   },
