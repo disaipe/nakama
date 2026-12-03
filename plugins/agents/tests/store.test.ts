@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import type { AgentInfo } from "@nakama/plugin-api"
 
-import { folderName, groupByCwd, pickActive, splitArgs } from "../src/store.ts"
+import { pickActive, splitArgs, treeRows } from "../src/store.ts"
 
 test("аргументы из строки настроек: пробелы и кавычки", () => {
   assert.deepEqual(splitArgs("  ~/pi-acp/dist/index.js  --flag "), ["~/pi-acp/dist/index.js", "--flag"])
@@ -11,22 +11,19 @@ test("аргументы из строки настроек: пробелы и �
   assert.deepEqual(splitArgs(""), [])
 })
 
-test("сессии по папкам: папка с последним изменением выше, внутри новые сверху", () => {
-  const groups = groupByCwd([
-    { sessionId: "1", cwd: "/p/a", title: null, updatedAt: 1 },
-    { sessionId: "2", cwd: "/p/b", title: null, updatedAt: 5 },
-    { sessionId: "3", cwd: "/p/a", title: null, updatedAt: 9 },
-    { sessionId: "4", cwd: "/p/b", title: null, updatedAt: null },
-  ])
-  assert.deepEqual(
-    groups.map((g) => [g.cwd, g.sessions.map((s) => s.sessionId)]),
+test("строки дерева: своё имя и закрепление поверх списка агента", () => {
+  const rows = treeRows(
     [
-      ["/p/a", ["3", "1"]],
-      ["/p/b", ["2", "4"]],
+      { sessionId: "1", cwd: "/p/a", title: "От агента", updatedAt: 7 },
+      { sessionId: "2", cwd: "/p/b", title: null, updatedAt: null },
     ],
+    { "1": { title: "Своё", pinned: true }, "2": { pinned: true } },
   )
-  assert.equal(folderName("/home/u/project/"), "project")
-  assert.equal(folderName("/"), "/")
+  assert.deepEqual(rows, [
+    { id: "1", title: "Своё", cwd: "/p/a", pinned: true, lastActive: 7 },
+    { id: "2", title: "", cwd: "/p/b", pinned: true, lastActive: 0 },
+  ])
+  assert.equal(treeRows([{ sessionId: "3", cwd: "/p", title: "T", updatedAt: 1 }], {})[0]!.title, "T")
 })
 
 test("агент чата: выбранный, иначе из каталога, иначе первая своя команда", () => {

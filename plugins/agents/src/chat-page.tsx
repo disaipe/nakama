@@ -24,7 +24,7 @@ export function createChatPage(ctx: PluginContext, store: AgentsStore) {
           <ChatView key={sid} ctx={ctx} store={store} sid={sid} />
         ) : (
           <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
-            <NewSession ctx={ctx} store={store} />
+            <NewSession key={store.newFormKey} ctx={ctx} store={store} />
           </div>
         )}
       </div>

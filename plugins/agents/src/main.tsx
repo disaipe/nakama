@@ -19,6 +19,7 @@ export default definePlugin({
     const t = (key: string) => () => ctx.i18n.t(key)
     const s = new AgentsStore(ctx)
     store = s
+    s.init()
 
     // Агенты, их установка и файл окружения: на странице «Агенты»; здесь только общее.
     ctx.settings.define([

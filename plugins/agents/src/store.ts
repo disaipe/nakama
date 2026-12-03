@@ -34,6 +34,8 @@ import { joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCom
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
+import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
+import { patchMeta, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
 export const SPACE = "agents"
 export const CHAT_PAGE = "chat"
@@ -54,19 +56,16 @@ export function splitArgs(text: string): string[] {
   return out
 }
 
-/** Сессии по папкам: папки по последнему изменению, внутри новые сверху. */
-export function groupByCwd(sessions: readonly AcpSession[]): { cwd: string; sessions: AcpSession[] }[] {
-  const groups = new Map<string, AcpSession[]>()
-  for (const s of [...sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))) {
-    const list = groups.get(s.cwd) ?? []
-    list.push(s)
-    groups.set(s.cwd, list)
-  }
-  return [...groups].map(([cwd, list]) => ({ cwd, sessions: list }))
+/**
+ * Строки дерева слева: своё имя и закрепление из настроек плагина (в ACP их нет) поверх списка
+ * агента; время для «нового ответа»: последнее изменение сессии.
+ */
+export function treeRows(sessions: readonly AcpSession[], meta: SessionMetaMap): TreeSession[] {
+  return sessions.map((s) => {
+    const m = meta[s.sessionId]
+    return { id: s.sessionId, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned, lastActive: s.updatedAt ?? 0 }
+  })
 }
-
-/** Короткое имя папки для группы: последний компонент пути. */
-export const folderName = (cwd: string) => cwd.replace(/\/+$/, "").split("/").pop() || cwd
 
 /**
  * Агент чата: выбранный кнопкой «Использовать в чате», иначе поставленный из каталога,
@@ -141,12 +140,24 @@ export class AgentsStore {
   readonly composerHost: ComposerHost
   /** Вложения поля ввода по сессиям (переживают переключение вкладок). */
   private attachments = new Map<string, Attachment[]>()
+  /** Дерево сессий слева: сворачивание, «Показать ещё», режим показа (настройки плагина). */
+  readonly view: TreeSettings
+  /** Поиск по сессиям (имя и папка). */
+  query = ""
+  /** Строка дерева в режиме переименования. */
+  renaming: string | null = null
+  /** Форма новой сессии создаётся заново (папка из «+» у группы). */
+  newFormKey = 0
+  private syncTimer: ReturnType<typeof setTimeout> | null = null
+  private badgeKey = ""
+  private stop: (() => void)[] = []
   private listeners = new Set<() => void>()
   private wired = new Set<string>()
   private readonly ctx: PluginContext
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
+    this.view = new TreeSettings(ctx.settings, () => this.changed())
     // Картинки сообщений: `data:`-адреса (вставленные); файлов агента ядро пока не читает.
     this.files = {
       key: "agents",
@@ -216,6 +227,138 @@ export class AgentsStore {
   private changed() {
     this.revision++
     this.listeners.forEach((fn) => fn())
+    this.scheduleSync()
+  }
+
+  /**
+   * Подписки для «нового ответа» и отметки пространства: смена вкладок и страниц, фокус окна
+   * (флаг фокуса ядра обновляется позже события DOM, поэтому с задержкой).
+   */
+  init() {
+    const onFocus = () => setTimeout(() => this.scheduleSync(), 150)
+    window.addEventListener("focus", onFocus)
+    this.stop.push(
+      this.ctx.tabs.subscribe(() => this.scheduleSync()),
+      this.ctx.pages.subscribe(() => this.scheduleSync()),
+      () => window.removeEventListener("focus", onFocus),
+    )
+  }
+
+  /** Отметки прочтения и отметка пространства: после пачки изменений, не на каждое событие хода. */
+  private scheduleSync() {
+    if (this.syncTimer) return
+    this.syncTimer = setTimeout(() => {
+      this.syncTimer = null
+      this.syncMarks()
+      this.syncBadge()
+    }, 100)
+  }
+
+  /** Строки дерева слева (своё имя и закрепление поверх списка агента). */
+  treeSessions(): TreeSession[] {
+    return treeRows(this.sessions, this.meta)
+  }
+
+  private get meta(): SessionMetaMap {
+    return this.ctx.settings.get<SessionMetaMap>("sessionMeta", {})
+  }
+
+  /** Имя сессии для вкладки и списка: своё, иначе от агента, иначе «Новая сессия». */
+  titleOf(sid: string): string {
+    return this.meta[sid]?.title || this.sessions.find((s) => s.sessionId === sid)?.title || this.ctx.i18n.t("untitled")
+  }
+
+  private get marks(): ReadMarks {
+    return this.ctx.settings.get<ReadMarks>("readMarks", {})
+  }
+
+  private lastActive(sid: string): number {
+    return this.sessions.find((s) => s.sessionId === sid)?.updatedAt ?? 0
+  }
+
+  /** Состояние строки: ждёт ответа (разрешение или форма агента), ход идёт, новый ответ. */
+  statusOf(sid: string): SessionStatus {
+    const chat = this.chats.get(sid)
+    return sessionStatus({
+      waiting: !!(chat?.permissions.length || chat?.forms.length),
+      running: !!chat?.state.running,
+      unread: isUnread(this.marks, sid, this.lastActive(sid)),
+    })
+  }
+
+  /** Сессия открыта во вкладке: в свёрнутой группе видна всегда. */
+  isOpen(sid: string): boolean {
+    return this.ctx.tabs.list(CHAT_PAGE).includes(sid)
+  }
+
+  /** Сессию видно: её вкладка на экране (в любой группе) и окно в фокусе. */
+  private seen(sid: string): boolean {
+    return this.ctx.app.isFocused() && this.ctx.pages.current() === CHAT_PAGE && this.ctx.tabs.shown(CHAT_PAGE).includes(sid)
+  }
+
+  /** Прочитать видимое и запомнить новые сессии прочитанными. */
+  private syncMarks() {
+    const next = nextMarks(
+      this.marks,
+      this.sessions.map((s) => ({ id: s.sessionId, lastActive: s.updatedAt ?? 0 })),
+      (id) => this.seen(id),
+    )
+    if (!next) return
+    this.ctx.settings.set("readMarks", next)
+    this.revision++
+    this.listeners.forEach((fn) => fn())
+  }
+
+  /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
+  setUnread(sid: string, unread: boolean) {
+    const at = this.lastActive(sid)
+    this.ctx.settings.set("readMarks", { ...this.marks, [sid]: unread ? at - 1 : at })
+    this.changed()
+  }
+
+  /** Отметка пространства «Агенты»: сессии в работе и ждущие ответа (видна из любого пространства). */
+  private syncBadge() {
+    const c = countWork([...this.chats.keys()].map((id) => this.statusOf(id)))
+    const t = this.ctx.i18n.t
+    const tooltip = [c.working ? t("badge.working", { count: c.working }) : "", c.waiting ? t("badge.waiting", { count: c.waiting }) : ""].filter(Boolean).join(", ")
+    const badge = { count: c.working + c.waiting, attention: c.waiting > 0, busy: c.working > 0, tooltip }
+    const key = JSON.stringify(badge)
+    if (key === this.badgeKey) return
+    this.badgeKey = key
+    this.ctx.spaces.setBadge(SPACE, badge)
+  }
+
+  setQuery(q: string) {
+    this.query = q
+    this.changed()
+  }
+
+  setPinned(sid: string, pinned: boolean) {
+    this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { pinned }))
+    this.changed()
+  }
+
+  startRename(sid: string) {
+    this.renaming = sid
+    this.changed()
+  }
+
+  /** Своё имя сессии (пустое: снова имя от агента); `null`: отмена. */
+  rename(sid: string, title: string | null) {
+    this.renaming = null
+    if (title != null) {
+      this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { title: title.trim() }))
+      this.ctx.tabs.update(CHAT_PAGE, sid, { title: this.titleOf(sid) })
+    }
+    this.changed()
+  }
+
+  /** «+» у группы: форма новой сессии с этой папкой. */
+  newIn(cwd: string) {
+    this.ctx.settings.set("lastCwd", cwd)
+    this.newFormKey++
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") })
+    this.changed()
   }
 
   get connected() {
@@ -419,7 +562,7 @@ export class AgentsStore {
       const update = obj(e.params.update)
       if (update.sessionUpdate === "session_info_update" && typeof update.title === "string") {
         this.sessions = this.sessions.map((x) => (x.sessionId === sid ? { ...x, title: update.title as string } : x))
-        this.ctx.tabs.update(CHAT_PAGE, sid, { title: update.title })
+        this.ctx.tabs.update(CHAT_PAGE, sid, { title: this.titleOf(sid) })
       }
       if (chat) chat.state = applyUpdate(chat.state, update, chat.loading)
       this.changed()
@@ -697,6 +840,9 @@ export class AgentsStore {
     if (next) chat.queue = [next, ...rest]
     this.setBusy(sid, false)
     this.changed()
+    // Время изменения от самого агента: «новый ответ» сравнивает отметки с ним, и после перезапуска
+    // окна (список заново от агента) отметка не разойдётся со своим временем.
+    void this.refreshSessions()
   }
 
   private setBusy(sid: string, busy: boolean) {
@@ -726,12 +872,13 @@ export class AgentsStore {
   /** Удалить сессию у агента (после подтверждения). */
   async remove(sid: string): Promise<void> {
     const t = this.ctx.i18n.t
-    const title = this.sessions.find((s) => s.sessionId === sid)?.title || t("untitled")
+    const title = this.titleOf(sid)
     const ok = await this.ctx.ui.confirm({ title: t("delete.title"), description: t("delete.description", { title }), confirmLabel: t("delete.confirm"), danger: true })
     if (!ok) return
     try {
       await this.request("session/delete", { sessionId: sid })
       this.sessions = this.sessions.filter((s) => s.sessionId !== sid)
+      if (this.meta[sid]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { pinned: false, title: "" }))
       this.chats.delete(sid)
       this.ctx.tabs.close(CHAT_PAGE, sid)
       this.changed()
@@ -740,13 +887,15 @@ export class AgentsStore {
     }
   }
 
-  /** Открыть сессию вкладкой. */
-  openTab(sid: string) {
-    const title = this.sessions.find((s) => s.sessionId === sid)?.title || this.ctx.i18n.t("untitled")
-    this.ctx.tabs.open({ page: CHAT_PAGE, resource: sid, title })
+  /** Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). */
+  openTab(sid: string, how?: "new") {
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: sid, title: this.titleOf(sid), tooltip: this.cwdOf(sid) || undefined }, how)
   }
 
   dispose() {
+    if (this.syncTimer) clearTimeout(this.syncTimer)
+    this.stop.splice(0).forEach((fn) => fn())
+    this.ctx.spaces.setBadge(SPACE, null)
     this.listeners.clear()
   }
 }
