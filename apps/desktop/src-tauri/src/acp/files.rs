@@ -136,7 +136,16 @@ impl FileGrants {
         list_entries(&path)
     }
 
-    /// Картинка, выбранная пользователем, как `data:`-адрес.
+    /// Внутри одной из папок сессий плагина (путь уже после `canonicalize`).
+    fn in_session_dirs(&self, plugin: &str, real: &Path) -> bool {
+        self.by_plugin
+            .lock()
+            .unwrap()
+            .get(plugin)
+            .is_some_and(|g| g.dirs.iter().any(|root| real.starts_with(root)))
+    }
+
+    /// Картинка, выбранная пользователем или из папки сессии (ответ агента), как `data:`-адрес.
     pub fn read_image(&self, plugin: &str, path: &str) -> Result<String> {
         use base64::Engine as _;
         let real = canonical(path)?;
@@ -146,8 +155,10 @@ impl FileGrants {
             .unwrap()
             .get(plugin)
             .is_some_and(|g| g.picked.contains(&real));
-        if !picked {
-            return Err(denied("the file was not chosen by the user"));
+        if !picked && !self.in_session_dirs(plugin, &real) {
+            return Err(denied(
+                "the file was not chosen by the user and is outside the agent's session folders",
+            ));
         }
         let mime = image_mime(&real).ok_or_else(|| denied("not an image"))?;
         let meta =
@@ -164,7 +175,60 @@ impl FileGrants {
             base64::engine::general_purpose::STANDARD.encode(bytes)
         ))
     }
+
+    /// Обычный файл внутри папок сессий плагина (настоящий путь после `canonicalize`).
+    fn session_file(&self, plugin: &str, path: &str) -> Result<PathBuf> {
+        let real = canonical(path)?;
+        if !self.in_session_dirs(plugin, &real) {
+            return Err(denied("the file is outside the agent's session folders"));
+        }
+        if !real.is_file() {
+            return Err(AgentError::new(ErrorCode::Invalid, "not a file"));
+        }
+        Ok(real)
+    }
+
+    /// Текстовый файл из ответа агента (путь в тексте, `resource_link`) только внутри папок
+    /// сессий: до 2 МБ, двоичный (нулевой байт в начале): `invalid`, не UTF-8: с заменой знаков.
+    pub fn read_text(&self, plugin: &str, path: &str) -> Result<TextFile> {
+        let real = self.session_file(plugin, path)?;
+        let meta =
+            fs::metadata(&real).map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))?;
+        if meta.len() > MAX_TEXT {
+            return Err(AgentError::new(ErrorCode::Invalid, "file is over 2 MB"));
+        }
+        let bytes = fs::read(&real).map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))?;
+        if bytes[..bytes.len().min(8192)].contains(&0) {
+            return Err(AgentError::new(ErrorCode::Invalid, "binary file"));
+        }
+        Ok(TextFile {
+            path: real.display().to_string(),
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        })
+    }
+
+    /// Файл из папки сессии для программы по умолчанию; исполняемые и ярлыки (`files::launchable`):
+    /// `denied` («открыть» их значило бы запустить).
+    pub fn file_to_open(&self, plugin: &str, path: &str) -> Result<PathBuf> {
+        let real = self.session_file(plugin, path)?;
+        if crate::files::launchable(&real)
+            .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))?
+        {
+            return Err(denied("not an openable document"));
+        }
+        Ok(real)
+    }
 }
+
+/// Текстовый файл для просмотра: настоящий путь и текст.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TextFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Наибольший текстовый файл для просмотра.
+const MAX_TEXT: u64 = 2 << 20;
 
 #[cfg(test)]
 mod tests {
@@ -309,6 +373,86 @@ mod tests {
             ErrorCode::Denied
         );
         assert_eq!(g.read_image("q", &p).unwrap_err().code, ErrorCode::Denied);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_files_only_inside_session_folders() {
+        let root = tmp("text");
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        fs::write(work.join("a.md"), "# A\r\n").unwrap();
+        fs::write(work.join("dot.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        fs::write(work.join("bin.dat"), b"x\0y").unwrap();
+        fs::write(root.join("secret.txt"), "s").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("secret.txt"), work.join("out.txt")).unwrap();
+        let g = FileGrants::default();
+        let a = work.join("a.md").display().to_string();
+        let png = work.join("dot.png").display().to_string();
+        // До сессии: нельзя.
+        assert_eq!(g.read_text("p", &a).unwrap_err().code, ErrorCode::Denied);
+        assert_eq!(g.read_image("p", &png).unwrap_err().code, ErrorCode::Denied);
+        g.grant_session_dirs("p", &json!({ "cwd": work.display().to_string() }));
+        let f = g.read_text("p", &a).unwrap();
+        assert_eq!(f.text, "# A\r\n");
+        assert!(f.path.ends_with("/work/a.md"));
+        assert!(
+            g.read_image("p", &png)
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+        // Вне папки, через ссылку наружу, двоичный, папка, у другого плагина.
+        let secret = root.join("secret.txt").display().to_string();
+        assert_eq!(
+            g.read_text("p", &secret).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            g.read_text("p", &work.join("out.txt").display().to_string())
+                .unwrap_err()
+                .code,
+            ErrorCode::Denied
+        );
+        assert_eq!(
+            g.read_text("p", &work.join("bin.dat").display().to_string())
+                .unwrap_err()
+                .code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.read_text("p", &work.display().to_string())
+                .unwrap_err()
+                .code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(g.read_text("q", &a).unwrap_err().code, ErrorCode::Denied);
+        assert_eq!(
+            g.read_text("p", &format!("{}/missing.md", work.display()))
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
+        );
+        // Открыть программой: документ можно, исполняемый нельзя.
+        assert!(g.file_to_open("p", &a).is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let sh = work.join("run.sh");
+            fs::write(&sh, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&sh, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(
+                g.file_to_open("p", &sh.display().to_string())
+                    .unwrap_err()
+                    .code,
+                ErrorCode::Denied
+            );
+        }
+        assert_eq!(
+            g.file_to_open("p", &secret).unwrap_err().code,
+            ErrorCode::Denied
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

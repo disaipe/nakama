@@ -35,7 +35,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use catalog::{Catalog, Entry};
 use conn::{Conn, Launch, Sink, Status};
-use files::{DirEntry, FileGrants};
+use files::{DirEntry, FileGrants, TextFile};
 use registry::{AgentInfo, AgentRecord, Registry, expand_home, home};
 
 /// Срок запроса плагина по умолчанию и наибольший (`session/prompt`: ход агента длится долго).
@@ -677,11 +677,38 @@ pub async fn agents_list_dir(
     .map_err(join_err)?
 }
 
-/// Картинка, выбранная пользователем, `data:`-адресом (блок `image` в `session/prompt`).
+/// Картинка, выбранная пользователем или из папки сессии агента, `data:`-адресом.
 #[tauri::command]
 pub async fn agents_read_image(app: AppHandle, plugin: String, path: String) -> Result<String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<AgentsState>().files.read_image(&plugin, &path)
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Текстовый файл из ответа агента: только внутри папок сессий агентов плагина.
+#[tauri::command]
+pub async fn agents_read_text(app: AppHandle, plugin: String, path: String) -> Result<TextFile> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AgentsState>().files.read_text(&plugin, &path)
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Файл из папки сессии агента программой по умолчанию (исполняемые: `denied`).
+#[tauri::command]
+pub async fn agents_open_file(app: AppHandle, plugin: String, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = app
+            .state::<AgentsState>()
+            .files
+            .file_to_open(&plugin, &path)?;
+        app.opener()
+            .open_path(file.to_string_lossy(), None::<&str>)
+            .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))
     })
     .await
     .map_err(join_err)?

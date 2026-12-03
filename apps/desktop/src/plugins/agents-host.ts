@@ -174,6 +174,8 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     clipboardImage: () => call<string | null>("agents_clipboard_image", {}),
     listDir: (path) => call<{ name: string; dir: boolean }[]>("agents_list_dir", { plugin: id, path }),
     readImage: (path) => call<string>("agents_read_image", { plugin: id, path }),
+    readText: (path) => call<{ path: string; text: string }>("agents_read_text", { plugin: id, path }),
+    openFile: (path) => call<void>("agents_open_file", { plugin: id, path }),
     catalog: (options) => catalog(options?.refresh ?? false),
     install: async (catalogId, options) => {
       const { entry, latest, program } = await installable(catalogId)
