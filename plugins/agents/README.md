@@ -1,17 +1,17 @@
 # Agents
 
-Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `pi-acp` adapter first, others later. The agent runs on this computer as a process kept by nakama.
+Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `pi-acp` adapter first, others later. All agents of the «Agents» page run at the same time on this computer, each as a process kept by nakama; their sessions are in one list.
 
 ## Features
 
-- **Space «Agents»** with the agent's sessions on the left (the same tree as in the Hermes plugin):
+- **Space «Agents»** with the sessions of all agents on the left (the same tree as in the Hermes plugin):
   - **groups by project folder**: the folder with the latest activity first, inside pinned sessions first, then by last activity; a click on the group header collapses it (remembered), «+» on it (or «New session in this folder» in its menu): the new session form with this folder; «Copy path» in its menu;
-  - in a group the three latest sessions are visible and always the pinned, working, open in a tab, waiting and unread ones; «Show N more» opens the whole group, «Show less»: back (remembered). «View» (the button next to the search) → «Sessions in groups»: «Recent and active» (the default), «Only pinned and active» or «All sessions»;
+  - in a group the three latest sessions are visible and always the pinned, working, open in a tab, waiting and unread ones; «Show N more» opens the whole group, «Show less»: back (remembered). «View» (the button next to the search) → «Sessions in groups»: «Recent and active» (the default), «Only pinned and active» or «All sessions»; with several agents, «View» → «Agents»: a check box per agent (an unchecked agent's sessions are hidden everywhere, also in the search, except the one of the current tab; the «View» button is highlighted) and «Show all»;
   - **search** (name and folder of the session): groups with matches open, «Nothing found» otherwise; the header with the search does not scroll with the list;
-  - **session row**: the name, on the right a spinner while the agent works or a status dot: yellow: the session waits for your answer (a permission or a form of the agent); green and a bold name: a new reply you have not seen yet (read when its tab is visible and the window is focused; on the first start all sessions count as read). A collapsed group shows the loudest dot of its hidden sessions on its header;
+  - **session row**: the name, on the right the agent's letter when there are several agents (`π` for pi), then a spinner while the agent works or a status dot: yellow: the session waits for your answer (a permission or a form of the agent); green and a bold name: a new reply you have not seen yet (read when its tab is visible and the window is focused; on the first start all sessions count as read). A collapsed group shows the loudest dot of its hidden sessions on its header;
   - click: open in a tab; middle click or «Open in new tab»: always a new tab; F2 or double click: rename right in the row (Enter saves, Esc cancels; an empty name returns the agent's one); the menu: «Pin»/«Unpin», «Mark as read»/«Mark as unread», copy the folder path or the session id, «Delete» (Del; the agent deletes the session with its history, after a confirmation). ACP has no names and pins: the plugin keeps them in its settings;
   - **the «Agents» space shortcut** (pinned from the menu of any tab of the space) and the space switcher show the number of sessions working or waiting for an answer, the number is filled while one waits, the icon spins while one works; the tooltip: «1 session working, 1 waiting for your answer».
-- **New session** (`+` in «Sessions»): the project folder (type the path or «Choose…»; the agent works in this folder) and the first message in the same message field as in a chat (attachments, a draft): Enter creates the session and sends the message.
+- **New session** (`+` in «Sessions»): the agent (with several agents: a button with a list; the choice is remembered and is the same as «Default for new sessions» on the «Agents» page), the project folder (type the path or «Choose…»; the agent works in this folder) and the first message in the same message field as in a chat (attachments, a draft): Enter creates the session and sends the message.
 - **Chat**: replies stream as they are written, tool calls are cards (click: arguments, changes and result), reasoning is shown on request, the time of each message is visible. Long sessions stay fast: only the visible messages are drawn; the chat keeps to the bottom while new text arrives and keeps your place when you scrolled up.
 - **Above the chat**: the model and the reasoning level of the session (a list with search), full width, show or hide tool calls and reasoning, context usage.
 - **Message field** (the same as in the Hermes plugin): Enter sends, Shift+Enter: new line.
@@ -30,7 +30,8 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 - pi itself and Node.js (version from the release) are installed separately: the card tells what is missing.
 - **Environment file** of each agent: `KEY=VALUE` lines with its keys and tokens (for example, `ANTHROPIC_OAUTH_TOKEN`); nakama reads it on every start, the plugin does not see the values.
 - **Own command**: an agent that is not in the list (program, arguments, environment file). Its first start asks for permission in a nakama dialog; any change asks again.
-- **Use in the chat**: one agent works in the chat at a time; by default the installed one.
+- **All agents run at once**: each card shows its own state («running, sessions: N», «sign-in needed»…) and «Restart»; restarting one agent does not touch the chats of the others. A tab remembers the agent of its session.
+- **Default for new sessions**: the agent the new session form starts with; by default the installed one.
 
 ## Settings
 
@@ -38,7 +39,7 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 
 - **Pictures from the agent** (a screenshot, an image file the agent read): under the reply or the tool card; a click opens the picture over the whole window.
 
-Not yet: the ACP catalog (Claude Code, Codex and others), several agents at once, opening files mentioned in the agent's replies, the agent's plan.
+Not yet: the ACP catalog (Claude Code, Codex and others), opening files mentioned in the agent's replies, the agent's plan.
 
 ## Development
 

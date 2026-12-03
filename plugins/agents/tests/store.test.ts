@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import type { AgentInfo } from "@nakama/plugin-api"
 
-import { pickActive, splitArgs, treeRows } from "../src/store.ts"
+import { agentGlyph, migrateKeys, pickActive, sessionKey, splitArgs, splitKey, treeRows } from "../src/store.ts"
 
 test("аргументы из строки настроек: пробелы и кавычки", () => {
   assert.deepEqual(splitArgs("  ~/pi-acp/dist/index.js  --flag "), ["~/pi-acp/dist/index.js", "--flag"])
@@ -11,22 +11,44 @@ test("аргументы из строки настроек: пробелы и �
   assert.deepEqual(splitArgs(""), [])
 })
 
-test("строки дерева: своё имя и закрепление поверх списка агента", () => {
+test("строки дерева: ключ с агентом, своё имя и закрепление поверх списка агента", () => {
   const rows = treeRows(
+    "a1",
     [
       { sessionId: "1", cwd: "/p/a", title: "От агента", updatedAt: 7 },
       { sessionId: "2", cwd: "/p/b", title: null, updatedAt: null },
     ],
-    { "1": { title: "Своё", pinned: true }, "2": { pinned: true } },
+    { "a1/1": { title: "Своё", pinned: true }, "a1/2": { pinned: true }, "a2/1": { title: "Чужое" } },
   )
   assert.deepEqual(rows, [
-    { id: "1", title: "Своё", cwd: "/p/a", pinned: true, lastActive: 7 },
-    { id: "2", title: "", cwd: "/p/b", pinned: true, lastActive: 0 },
+    { id: "a1/1", agent: "a1", title: "Своё", cwd: "/p/a", pinned: true, lastActive: 7 },
+    { id: "a1/2", agent: "a1", title: "", cwd: "/p/b", pinned: true, lastActive: 0 },
   ])
-  assert.equal(treeRows([{ sessionId: "3", cwd: "/p", title: "T", updatedAt: 1 }], {})[0]!.title, "T")
+  assert.equal(treeRows("a1", [{ sessionId: "3", cwd: "/p", title: "T", updatedAt: 1 }], {})[0]!.title, "T")
 })
 
-test("агент чата: выбранный, иначе из каталога, иначе первая своя команда", () => {
+test("ключ сессии: агент до первой косой черты, id сессии может содержать свои", () => {
+  assert.equal(sessionKey("a1", "s/1"), "a1/s/1")
+  assert.deepEqual(splitKey("a1/s/1"), { agent: "a1", sid: "s/1" })
+  assert.equal(splitKey("old-sid"), null)
+  assert.equal(splitKey("/x"), null)
+})
+
+test("прежние ключи без агента переходят к агенту по умолчанию", () => {
+  assert.deepEqual(migrateKeys({ s1: 1, "a2/s2": 2, new: 3 }, "a1", ["new"]), { "a1/s1": 1, "a2/s2": 2, new: 3 })
+  // Уже перенесённое не затирается прежним значением.
+  assert.deepEqual(migrateKeys({ s1: 1, "a1/s1": 9 }, "a1"), { "a1/s1": 9 })
+  assert.equal(migrateKeys({ "a1/s1": 1, new: 2 }, "a1", ["new"]), null)
+})
+
+test("значок агента: первая буква имени, у pi: π", () => {
+  assert.equal(agentGlyph("pi"), "π")
+  assert.equal(agentGlyph(" claude code"), "C")
+  assert.equal(agentGlyph("ёж"), "Ё")
+  assert.equal(agentGlyph(""), "?")
+})
+
+test("агент по умолчанию: выбранный, иначе из каталога, иначе первая своя команда", () => {
   const agent = (id: string, source: string | null): AgentInfo => ({ id, name: id, command: "node", args: [], envFile: "", program: "/usr/bin/node", approved: true, source })
   const own = agent("own", null)
   const pi = agent("pi", "pi")

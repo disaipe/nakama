@@ -1,6 +1,7 @@
 /**
  * Страница «Агенты» (`createAgentsPage` в chat-page.tsx): агенты каталога ядра (установка, обновление, удаление по кнопке; диалоги
- * рисует ядро) и свои команды. Здесь же выбирается агент чата и его файл окружения.
+ * рисует ядро) и свои команды. Все агенты работают одновременно; здесь выбирается агент по умолчанию
+ * для новых сессий и файл окружения каждого.
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { useT, type AgentCatalogEntry, type AgentInfo, type PluginContext } from "@nakama/plugin-api"
@@ -99,12 +100,13 @@ function EnvField({ t, value, onSave, testId }: { t: T; value: string; onSave: (
   )
 }
 
-/** Состояние агента чата для строки «Состояние». */
-function stateText(t: T, store: AgentsStore): string {
-  if (store.needsLogin) return t("agents.state.login")
-  if (store.connecting || store.status?.state === "starting") return t("agents.state.starting")
-  if (store.connected) return t("agents.state.running", { count: store.sessions.length })
-  if (store.connectError || store.status?.state === "failed") return t("agents.state.failed")
+/** Состояние агента для строки «Состояние». */
+function stateText(t: T, store: AgentsStore, agent: string): string {
+  const c = store.conn(agent)
+  if (c.needsLogin) return t("agents.state.login")
+  if (c.connecting || c.status?.state === "starting") return t("agents.state.starting")
+  if (c.connected) return t("agents.state.running", { count: c.sessions.length })
+  if (c.connectError || c.status?.state === "failed") return t("agents.state.failed")
   return t("agents.state.stopped")
 }
 
@@ -112,8 +114,9 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
   const t = useT(ctx)
   const agent = store.agents.find((a) => a.id === entry.agentId) ?? null
   const active = !!agent && store.active?.id === agent.id
+  const conn = agent ? store.conn(agent.id) : null
   const installing = store.installing === entry.id
-  const busy = active && !!store.status?.busy
+  const busy = !!conn?.status?.busy
   const missing = entry.requirements.filter((r) => !r.ok)
   const latest = entry.latest
   const [envFile, setEnvFile] = useState("")
@@ -123,7 +126,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
       ? missing.length
         ? "missing"
         : "none"
-      : active && store.needsLogin
+      : conn?.needsLogin
         ? "login"
         : entry.update
           ? "update"
@@ -211,18 +214,18 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
           </p>
         </Plate>
       )}
-      {active && store.needsLogin && (
+      {agent && conn?.needsLogin && (
         <Plate kind="warn" icon={<LogInIcon />}>
           <p>
             <b className="font-medium">{t("login.needed")}</b> {t("login.hint")}
           </p>
           <div className="flex flex-wrap gap-2">
-            {store.loginCommand && (
-              <Button size="sm" onClick={() => void store.login()}>
+            {store.loginCommand(agent.id) && (
+              <Button size="sm" onClick={() => void store.login(agent.id)}>
                 {t("login.terminal")}
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => void store.reconnect()}>
+            <Button size="sm" variant="outline" onClick={() => void store.reconnect(agent.id)}>
               {t("login.restart")}
             </Button>
           </div>
@@ -242,7 +245,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
             ],
             [t("agents.folder"), <Code>{entry.dir}</Code>],
             [t("agents.run"), <Code>{commandLine(agent)}</Code>],
-            [t("agents.stateLabel"), active ? stateText(t, store) : t("agents.state.notInChat")],
+            [t("agents.stateLabel"), stateText(t, store, agent.id)],
           ]}
         />
       )}
@@ -256,15 +259,13 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
       {entry.installed && agent && (
         <div className="flex flex-wrap gap-2">
           {!active && (
-            <Button size="sm" data-testid="agent-use" onClick={() => void store.use(agent.id)}>
+            <Button size="sm" data-testid="agent-use" onClick={() => store.use(agent.id)}>
               {t("agents.use")}
             </Button>
           )}
-          {active && (
-            <Button size="sm" variant="outline" data-testid="agent-restart" disabled={store.connecting} onClick={() => void store.reconnect()}>
-              {t("agents.restart")}
-            </Button>
-          )}
+          <Button size="sm" variant="outline" data-testid="agent-restart" disabled={conn?.connecting} onClick={() => void store.reconnect(agent.id)}>
+            {t("agents.restart")}
+          </Button>
           <Button size="sm" variant="outline" data-testid="agent-refresh" disabled={store.catalogLoading} onClick={() => void store.loadCatalog(true)}>
             <RefreshCwIcon className={cn(store.catalogLoading && "animate-spin")} />
             {t("agents.checkUpdates")}
@@ -282,6 +283,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
 function CustomCard({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: AgentInfo }) {
   const t = useT(ctx)
   const active = store.active?.id === agent.id
+  const conn = store.conn(agent.id)
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-custom" data-agent={agent.id}>
       <div className="flex flex-wrap items-baseline gap-2 font-semibold">
@@ -293,21 +295,19 @@ function CustomCard({ ctx, store, agent }: { ctx: PluginContext; store: AgentsSt
       <Facts
         rows={[
           [t("agents.run"), <Code>{commandLine(agent)}</Code>],
-          [t("agents.stateLabel"), active ? stateText(t, store) : t("agents.state.notInChat")],
+          [t("agents.stateLabel"), stateText(t, store, agent.id)],
         ]}
       />
       <EnvField key={agent.envFile} t={t} value={agent.envFile} testId="custom-env" onSave={(v) => void store.setEnvFile(agent.id, v)} />
       <div className="flex flex-wrap gap-2">
         {!active && (
-          <Button size="sm" onClick={() => void store.use(agent.id)}>
+          <Button size="sm" data-testid="custom-use" onClick={() => store.use(agent.id)}>
             {t("agents.use")}
           </Button>
         )}
-        {active && (
-          <Button size="sm" variant="outline" disabled={store.connecting} onClick={() => void store.reconnect()}>
-            {t("agents.restart")}
-          </Button>
-        )}
+        <Button size="sm" variant="outline" data-testid="custom-restart" disabled={conn.connecting} onClick={() => void store.reconnect(agent.id)}>
+          {t("agents.restart")}
+        </Button>
         <Button size="sm" variant="outline" className="text-destructive" onClick={() => void store.removeAgent(agent.id)}>
           <TrashIcon />
           {t("custom.remove")}

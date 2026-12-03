@@ -1,6 +1,7 @@
 /**
- * Состояние плагина: агент (запись ядра из настроек), его процесс, сессии и чаты.
- * Протокол: Agent Client Protocol через `ctx.agents`; события в модель чата переводит
+ * Состояние плагина: агенты (записи ядра со страницы «Агенты»), их процессы, сессии и чаты.
+ * Все агенты работают одновременно; сессия в плагине: ключ `<агент>/<id сессии>` (вкладка, дерево,
+ * настройки). Протокол: Agent Client Protocol через `ctx.agents`; события в модель чата переводит
  * драйвер `@nakama/agent-chat/acp-chat.ts`.
  */
 import {
@@ -35,7 +36,7 @@ import { addUserInput, localId, type Attachment, type CompletionItem, type Compl
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
-import { patchMeta, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
+import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
 export const SPACE = "agents"
 export const CHAT_PAGE = "chat"
@@ -56,20 +57,64 @@ export function splitArgs(text: string): string[] {
   return out
 }
 
+/** Ключ сессии в плагине: агент и id сессии у агента (id агента ядра без `/`). */
+export function sessionKey(agent: string, sid: string): string {
+  return `${agent}/${sid}`
+}
+
+/** Агент и id сессии из ключа; `null`: прежний ключ без агента (до нескольких агентов). */
+export function splitKey(key: string): { agent: string; sid: string } | null {
+  const i = key.indexOf("/")
+  return i > 0 ? { agent: key.slice(0, i), sid: key.slice(i + 1) } : null
+}
+
+/**
+ * Прежние ключи (id сессии без агента) в настройке-словаре получают агента по умолчанию: до
+ * нескольких агентов сессии были только у него. `keep`: служебные ключи (форма новой сессии).
+ * `null`: менять нечего.
+ */
+export function migrateKeys<T>(map: Record<string, T>, agent: string, keep: readonly string[] = []): Record<string, T> | null {
+  let changed = false
+  const out: Record<string, T> = {}
+  for (const [k, v] of Object.entries(map)) {
+    if (splitKey(k) || keep.includes(k)) {
+      out[k] = v
+      continue
+    }
+    changed = true
+    const key = sessionKey(agent, k)
+    if (!(key in map)) out[key] = v
+  }
+  return changed ? out : null
+}
+
+/** Строка дерева слева: сессия любого агента. */
+export interface AgentTreeSession extends TreeSession {
+  agent: string
+}
+
 /**
  * Строки дерева слева: своё имя и закрепление из настроек плагина (в ACP их нет) поверх списка
  * агента; время для «нового ответа»: последнее изменение сессии.
  */
-export function treeRows(sessions: readonly AcpSession[], meta: SessionMetaMap): TreeSession[] {
+export function treeRows(agent: string, sessions: readonly AcpSession[], meta: SessionMetaMap): AgentTreeSession[] {
   return sessions.map((s) => {
-    const m = meta[s.sessionId]
-    return { id: s.sessionId, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned, lastActive: s.updatedAt ?? 0 }
+    const id = sessionKey(agent, s.sessionId)
+    const m = meta[id]
+    return { id, agent, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned, lastActive: s.updatedAt ?? 0 }
   })
 }
 
+/** Значок агента в строке дерева: первая буква имени (у pi: «π», как на странице «Агенты»). */
+export function agentGlyph(name: string): string {
+  const n = name.trim()
+  if (n.toLowerCase() === "pi") return "π"
+  return (Array.from(n)[0] ?? "?").toUpperCase()
+}
+
 /**
- * Агент чата: выбранный кнопкой «Использовать в чате», иначе поставленный из каталога,
- * иначе первая своя команда.
+ * Агент по умолчанию (форма новой сессии): выбранный (в форме или кнопкой на странице «Агенты»),
+ * иначе поставленный из каталога, иначе первая своя команда.
  */
 export function pickActive(agents: readonly AgentInfo[], chosen: string | null): AgentInfo | null {
   return agents.find((a) => a.id === chosen) ?? agents.find((a) => a.source) ?? agents[0] ?? null
@@ -112,17 +157,45 @@ export interface QueuedPrompt {
   prompt: object[]
 }
 
-type Obj = Record<string, unknown>
-const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {})
-
-export class AgentsStore {
-  revision = 0
+/** Процесс одного агента в ядре и его сессии. */
+export class AgentConn {
+  readonly id: string
   status: AgentStatus | null = null
   /** Ошибка запуска агента (не одобрен, нет программы, файл окружения). */
   connectError: string | null = null
   connecting = false
   /** Агент просит войти (решение 13 плана): отправка недоступна, плашка над полем ввода. */
   needsLogin = false
+  sessions: AcpSession[] = []
+  sessionsLoading = false
+  sessionsError: string | null = null
+  /** Идущее чтение списка сессий: открытие сессии ждёт его, а не запускает второе. */
+  sessionsReady: Promise<void> | null = null
+  wired = false
+
+  constructor(id: string) {
+    this.id = id
+  }
+
+  get connected() {
+    return this.status?.state === "connected"
+  }
+
+  /** Сброс после перезапуска или смены записи: прежние сессии и состояние не действуют. */
+  reset() {
+    this.status = null
+    this.connectError = null
+    this.needsLogin = false
+    this.sessions = []
+    this.sessionsError = null
+  }
+}
+
+type Obj = Record<string, unknown>
+const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {})
+
+export class AgentsStore {
+  revision = 0
   /** Записи агентов плагина в ядре и агенты каталога. */
   agents: AgentInfo[] = []
   agentsLoaded = false
@@ -131,9 +204,9 @@ export class AgentsStore {
   catalogError: string | null = null
   /** Идёт установка, обновление или удаление агента каталога (его id). */
   installing: string | null = null
-  sessions: AcpSession[] = []
-  sessionsLoading = false
-  sessionsError: string | null = null
+  /** Процессы агентов (по id записи ядра). */
+  readonly conns = new Map<string, AgentConn>()
+  /** Чаты по ключу сессии (`sessionKey`). */
   readonly chats = new Map<string, Chat>()
   readonly files: AgentFiles
   /** Поле ввода общего чата: команды агента, `@путь` по папке сессии, файлы и буфер обмена ядра. */
@@ -152,7 +225,6 @@ export class AgentsStore {
   private badgeKey = ""
   private stop: (() => void)[] = []
   private listeners = new Set<() => void>()
-  private wired = new Set<string>()
   private readonly ctx: PluginContext
 
   constructor(ctx: PluginContext) {
@@ -177,36 +249,69 @@ export class AgentsStore {
       },
     }
     this.composerHost = {
-      complete: (sessionId, token) => this.complete(sessionId, token),
+      complete: (key, token) => this.complete(key, token),
       pickFiles: (title) => ctx.agents.pickFiles({ title }),
       clipboardImage: () => ctx.agents.clipboardImage(),
       clipboardFiles: () => ctx.agents.clipboardFiles(),
     }
   }
 
-  /** Вложения поля ввода сессии. */
-  attachmentsOf(sid: string): Attachment[] {
-    return this.attachments.get(sid) ?? []
+  /** Процесс агента (создаётся при первом обращении). */
+  conn(agent: string): AgentConn {
+    let c = this.conns.get(agent)
+    if (!c) {
+      c = new AgentConn(agent)
+      this.conns.set(agent, c)
+    }
+    return c
   }
 
-  setAttachments(sid: string, list: Attachment[]) {
-    if (list.length) this.attachments.set(sid, list)
-    else this.attachments.delete(sid)
+  /** Агент сессии по ключу. */
+  agentOf(key: string): string | null {
+    return splitKey(key)?.agent ?? null
+  }
+
+  /** Процесс агента сессии; `null`: ключ без агента. */
+  connOf(key: string): AgentConn | null {
+    const agent = this.agentOf(key)
+    return agent ? this.conn(agent) : null
+  }
+
+  /** Запись агента ядра (имя, программа); `null`: удалена. */
+  info(agent: string | null): AgentInfo | null {
+    return this.agents.find((a) => a.id === agent) ?? null
+  }
+
+  /** Сессия из списка её агента. */
+  private session(key: string): AcpSession | null {
+    const k = splitKey(key)
+    if (!k) return null
+    return this.conns.get(k.agent)?.sessions.find((s) => s.sessionId === k.sid) ?? null
+  }
+
+  /** Вложения поля ввода сессии. */
+  attachmentsOf(key: string): Attachment[] {
+    return this.attachments.get(key) ?? []
+  }
+
+  setAttachments(key: string, list: Attachment[]) {
+    if (list.length) this.attachments.set(key, list)
+    else this.attachments.delete(key)
     this.changed()
   }
 
   /** Папка сессии (из списка агента). */
-  cwdOf(sid: string): string | null {
-    return this.sessions.find((s) => s.sessionId === sid)?.cwd ?? null
+  cwdOf(key: string): string | null {
+    return this.session(key)?.cwd ?? null
   }
 
   /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
-  async complete(sid: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
+  async complete(key: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
     const none = { items: [], replaceFrom: null }
-    if (!sid) return none
-    if (token.kind === "slash") return slashCompletions(this.chat(sid).state.commands, token)
+    if (!key) return none
+    if (token.kind === "slash") return slashCompletions(this.chat(key).state.commands, token)
     const q = pathQuery(token)
-    const cwd = this.cwdOf(sid)
+    const cwd = this.cwdOf(key)
     if (!q || !cwd) return none
     try {
       const entries = await this.ctx.agents.listDir(joinDir(cwd, q.dir))
@@ -254,9 +359,37 @@ export class AgentsStore {
     }, 100)
   }
 
-  /** Строки дерева слева (своё имя и закрепление поверх списка агента). */
-  treeSessions(): TreeSession[] {
-    return treeRows(this.sessions, this.meta)
+  /** Агенты, скрытые фильтром «Вида» (их сессий не видно и в поиске). */
+  hiddenAgents(): string[] {
+    return this.ctx.settings.get<string[]>("hiddenAgents", [])
+  }
+
+  setAgentHidden(agent: string) {
+    this.ctx.settings.set("hiddenAgents", toggleHidden(this.hiddenAgents(), agent))
+    this.changed()
+  }
+
+  showAllAgents() {
+    this.ctx.settings.set("hiddenAgents", [])
+    this.changed()
+  }
+
+  /** Скрытые агенты, которые ещё есть на странице «Агенты» (удалённые не в счёт). */
+  hiddenShown(): string[] {
+    const hidden = this.hiddenAgents()
+    return this.agents.filter((a) => hidden.includes(a.id)).map((a) => a.id)
+  }
+
+  /**
+   * Строки дерева слева: сессии всех агентов (своё имя и закрепление поверх списка агента), без
+   * скрытых фильтром; сессия активной вкладки видна всегда.
+   */
+  treeSessions(active: string | null = null): AgentTreeSession[] {
+    const hidden = this.hiddenAgents()
+    return this.agents.flatMap((a) => {
+      const rows = treeRows(a.id, this.conns.get(a.id)?.sessions ?? [], this.meta)
+      return hidden.includes(a.id) ? rows.filter((r) => r.id === active) : rows
+    })
   }
 
   private get meta(): SessionMetaMap {
@@ -264,45 +397,48 @@ export class AgentsStore {
   }
 
   /** Имя сессии для вкладки и списка: своё, иначе от агента, иначе «Новая сессия». */
-  titleOf(sid: string): string {
-    return this.meta[sid]?.title || this.sessions.find((s) => s.sessionId === sid)?.title || this.ctx.i18n.t("untitled")
+  titleOf(key: string): string {
+    return this.meta[key]?.title || this.session(key)?.title || this.ctx.i18n.t("untitled")
+  }
+
+  /** Подсказка вкладки: агент (если их несколько) и папка. */
+  tooltipOf(key: string): string | undefined {
+    const name = this.agents.length > 1 ? this.info(this.agentOf(key))?.name : null
+    return [name, this.cwdOf(key)].filter(Boolean).join(" · ") || undefined
   }
 
   private get marks(): ReadMarks {
     return this.ctx.settings.get<ReadMarks>("readMarks", {})
   }
 
-  private lastActive(sid: string): number {
-    return this.sessions.find((s) => s.sessionId === sid)?.updatedAt ?? 0
+  private lastActive(key: string): number {
+    return this.session(key)?.updatedAt ?? 0
   }
 
   /** Состояние строки: ждёт ответа (разрешение или форма агента), ход идёт, новый ответ. */
-  statusOf(sid: string): SessionStatus {
-    const chat = this.chats.get(sid)
+  statusOf(key: string): SessionStatus {
+    const chat = this.chats.get(key)
     return sessionStatus({
       waiting: !!(chat?.permissions.length || chat?.forms.length),
       running: !!chat?.state.running,
-      unread: isUnread(this.marks, sid, this.lastActive(sid)),
+      unread: isUnread(this.marks, key, this.lastActive(key)),
     })
   }
 
   /** Сессия открыта во вкладке: в свёрнутой группе видна всегда. */
-  isOpen(sid: string): boolean {
-    return this.ctx.tabs.list(CHAT_PAGE).includes(sid)
+  isOpen(key: string): boolean {
+    return this.ctx.tabs.list(CHAT_PAGE).includes(key)
   }
 
   /** Сессию видно: её вкладка на экране (в любой группе) и окно в фокусе. */
-  private seen(sid: string): boolean {
-    return this.ctx.app.isFocused() && this.ctx.pages.current() === CHAT_PAGE && this.ctx.tabs.shown(CHAT_PAGE).includes(sid)
+  private seen(key: string): boolean {
+    return this.ctx.app.isFocused() && this.ctx.pages.current() === CHAT_PAGE && this.ctx.tabs.shown(CHAT_PAGE).includes(key)
   }
 
   /** Прочитать видимое и запомнить новые сессии прочитанными. */
   private syncMarks() {
-    const next = nextMarks(
-      this.marks,
-      this.sessions.map((s) => ({ id: s.sessionId, lastActive: s.updatedAt ?? 0 })),
-      (id) => this.seen(id),
-    )
+    const all = [...this.conns.values()].flatMap((c) => c.sessions.map((s) => ({ id: sessionKey(c.id, s.sessionId), lastActive: s.updatedAt ?? 0 })))
+    const next = nextMarks(this.marks, all, (id) => this.seen(id))
     if (!next) return
     this.ctx.settings.set("readMarks", next)
     this.revision++
@@ -310,13 +446,13 @@ export class AgentsStore {
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
-  setUnread(sid: string, unread: boolean) {
-    const at = this.lastActive(sid)
-    this.ctx.settings.set("readMarks", { ...this.marks, [sid]: unread ? at - 1 : at })
+  setUnread(key: string, unread: boolean) {
+    const at = this.lastActive(key)
+    this.ctx.settings.set("readMarks", { ...this.marks, [key]: unread ? at - 1 : at })
     this.changed()
   }
 
-  /** Отметка пространства «Агенты»: сессии в работе и ждущие ответа (видна из любого пространства). */
+  /** Отметка пространства «Агенты»: сессии в работе и ждущие ответа у всех агентов. */
   private syncBadge() {
     const c = countWork([...this.chats.keys()].map((id) => this.statusOf(id)))
     const t = this.ctx.i18n.t
@@ -333,27 +469,27 @@ export class AgentsStore {
     this.changed()
   }
 
-  setPinned(sid: string, pinned: boolean) {
-    this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { pinned }))
+  setPinned(key: string, pinned: boolean) {
+    this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned }))
     this.changed()
   }
 
-  startRename(sid: string) {
-    this.renaming = sid
+  startRename(key: string) {
+    this.renaming = key
     this.changed()
   }
 
   /** Своё имя сессии (пустое: снова имя от агента); `null`: отмена. */
-  rename(sid: string, title: string | null) {
+  rename(key: string, title: string | null) {
     this.renaming = null
     if (title != null) {
-      this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { title: title.trim() }))
-      this.ctx.tabs.update(CHAT_PAGE, sid, { title: this.titleOf(sid) })
+      this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { title: title.trim() }))
+      this.ctx.tabs.update(CHAT_PAGE, key, { title: this.titleOf(key) })
     }
     this.changed()
   }
 
-  /** «+» у группы: форма новой сессии с этой папкой. */
+  /** «+» у группы: форма новой сессии с этой папкой (агент: по умолчанию). */
   newIn(cwd: string) {
     this.ctx.settings.set("lastCwd", cwd)
     this.newFormKey++
@@ -361,32 +497,56 @@ export class AgentsStore {
     this.changed()
   }
 
-  get connected() {
-    return this.status?.state === "connected"
-  }
-
-  /** Агент чата (`pickActive`). */
+  /** Агент по умолчанию (`pickActive`): форма новой сессии начинает с него. */
   get active(): AgentInfo | null {
     return pickActive(this.agents, this.ctx.settings.get<string | null>("agentId", null))
   }
 
-  private get agentId(): string | null {
-    return this.active?.id ?? null
+  /** Хоть один агент запускается (дерево показывает «Запуск агента…»). */
+  get anyConnecting(): boolean {
+    return this.agents.some((a) => {
+      const c = this.conns.get(a.id)
+      return !!c && (c.connecting || c.status?.state === "starting")
+    })
   }
 
-  get name() {
-    return this.active?.name ?? ""
+  /** Хоть один агент работает. */
+  get anyConnected(): boolean {
+    return this.agents.some((a) => this.conns.get(a.id)?.connected)
   }
 
-  /** Записи агентов из ядра. */
+  /** Записи агентов из ядра; процессы удалённых записей забываются. */
   async loadAgents(): Promise<void> {
     try {
       this.agents = await this.ctx.agents.list()
+      for (const id of [...this.conns.keys()]) if (!this.agents.some((a) => a.id === id)) this.drop(id)
+      this.migrate()
     } catch (e) {
       this.toastError(e)
     }
     this.agentsLoaded = true
     this.changed()
+  }
+
+  /**
+   * До нескольких агентов ключом сессии был её id: вкладки, имена, закрепление, отметки прочтения
+   * и черновики переходят к агенту по умолчанию (у него и были все сессии).
+   */
+  private migrate() {
+    const agent = this.active?.id
+    if (!agent) return
+    const s = this.ctx.settings
+    const meta = migrateKeys(s.get<SessionMetaMap>("sessionMeta", {}), agent)
+    if (meta) s.set("sessionMeta", meta)
+    const marks = migrateKeys(s.get<ReadMarks>("readMarks", {}), agent)
+    if (marks) s.set("readMarks", marks)
+    const drafts = migrateKeys(s.get<Record<string, string>>("drafts", {}), agent, [NEW_RESOURCE])
+    if (drafts) s.set("drafts", drafts)
+    for (const r of this.ctx.tabs.list(CHAT_PAGE)) {
+      if (r === NEW_RESOURCE || splitKey(r)) continue
+      const key = sessionKey(agent, r)
+      this.ctx.tabs.retarget(CHAT_PAGE, r, key, () => ({ title: this.titleOf(key) }))
+    }
   }
 
   /** Каталог ядра (сеть: не чаще раза в 6 часов; `refresh`: сразу). */
@@ -405,76 +565,91 @@ export class AgentsStore {
     }
   }
 
-  /** Подключиться к агенту чата (запуск процесса; не одобрен: диалог ядра), затем список сессий. */
-  async connect(): Promise<void> {
-    if (this.connecting) return
+  /**
+   * Запустить все агенты страницы «Агенты», которые ещё не запущены и не упали (по одному: диалоги
+   * одобрения ядра идут друг за другом).
+   */
+  connectAll(): Promise<void> {
+    this.connectingAll ??= this.connectEach().finally(() => {
+      this.connectingAll = null
+    })
+    return this.connectingAll
+  }
+
+  private connectingAll: Promise<void> | null = null
+
+  private async connectEach(): Promise<void> {
     if (!this.agentsLoaded) await this.loadAgents()
-    const id = this.agentId
-    if (!id) return
-    this.connecting = true
-    this.connectError = null
+    for (const a of this.agents) {
+      const c = this.conn(a.id)
+      if (c.connected || c.connecting || c.connectError || c.status?.state === "failed") continue
+      await this.connect(a.id)
+    }
+  }
+
+  /** Подключиться к агенту (запуск процесса; не одобрен: диалог ядра), затем список сессий. */
+  async connect(agent: string): Promise<void> {
+    const c = this.conn(agent)
+    if (c.connecting) return
+    if (!this.agentsLoaded) await this.loadAgents()
+    if (!this.info(agent)) return
+    c.connecting = true
+    c.connectError = null
     this.changed()
     try {
-      this.wire(id)
-      this.status = await this.ctx.agents.connect(id)
-      this.needsLogin = false
+      this.wire(c)
+      c.status = await this.ctx.agents.connect(agent)
+      c.needsLogin = false
       this.changed()
-      await this.refreshSessions()
+      await this.refreshSessions(agent)
     } catch (e) {
-      this.connectError = e instanceof Error ? e.message : String(e)
-      this.ctx.log.warn("connect failed:", errorCode(e) ?? "", this.connectError)
+      c.connectError = e instanceof Error ? e.message : String(e)
+      this.ctx.log.warn("connect failed:", errorCode(e) ?? "", c.connectError)
     } finally {
-      this.connecting = false
+      c.connecting = false
       this.changed()
     }
   }
 
-  /** Перезапуск агента чата: процесс закрывается, запуск заново. */
-  async reconnect(): Promise<void> {
-    const id = this.agentId
-    if (id) await this.ctx.agents.disconnect(id).catch(() => {})
-    this.forget()
-    await this.connect()
+  /** Перезапуск агента: процесс закрывается, запуск заново. */
+  async reconnect(agent: string): Promise<void> {
+    await this.ctx.agents.disconnect(agent).catch(() => {})
+    this.forget(agent)
+    await this.connect(agent)
   }
 
-  /** Сменился агент чата: прежние сессии и чаты не его. */
-  private forget() {
-    this.status = null
-    this.connectError = null
-    this.needsLogin = false
-    this.sessions = []
-    this.sessionsError = null
-    this.chats.clear()
+  /** Процесс агента перезапущен или сменился: его сессии и чаты не действуют. */
+  private forget(agent: string) {
+    this.conns.get(agent)?.reset()
+    for (const key of [...this.chats.keys()]) if (this.agentOf(key) === agent) this.chats.delete(key)
     this.changed()
   }
 
-  /** «Использовать в чате»: агент чата меняется, прежний процесс закрывается. */
-  async use(agentId: string): Promise<void> {
-    const before = this.agentId
-    this.ctx.settings.set("agentId", agentId)
-    if (before === agentId) return
-    if (before) await this.ctx.agents.disconnect(before).catch(() => {})
-    this.forget()
-    await this.connect()
+  /** Запись агента удалена: процесс и сессии забываются. */
+  private drop(agent: string) {
+    this.forget(agent)
+    this.conns.delete(agent)
   }
 
-  /** Установить или обновить агента каталога (диалог ядра); новый агент становится агентом чата. */
+  /** «По умолчанию для новых сессий» (страница «Агенты», выбор в форме новой сессии). */
+  use(agent: string) {
+    this.ctx.settings.set("agentId", agent)
+    this.changed()
+    const c = this.conn(agent)
+    if (!c.connected && !c.connecting) void this.connect(agent)
+  }
+
+  /** Установить или обновить агента каталога (диалог ядра); агент запускается заново. */
   async install(catalogId: string, envFile?: string): Promise<void> {
     if (this.installing) return
-    const wasActive = this.active?.source === catalogId
     this.installing = catalogId
     this.changed()
     try {
       const info = await this.ctx.agents.install(catalogId, envFile === undefined ? undefined : { envFile })
       await this.loadAgents()
       await this.loadCatalog()
-      if (wasActive || !this.active || this.active.id === info.id) {
-        this.ctx.settings.set("agentId", info.id)
-        this.forget()
-        await this.connect()
-      } else if (!this.active.source) {
-        await this.use(info.id)
-      }
+      this.forget(info.id)
+      await this.connect(info.id)
     } catch (e) {
       if (!(e instanceof AgentError && e.code === "declined")) this.toastError(e)
     } finally {
@@ -486,17 +661,12 @@ export class AgentsStore {
   /** Удалить агента каталога (диалог ядра). */
   async uninstall(catalogId: string): Promise<void> {
     if (this.installing) return
-    const wasActive = this.active?.source === catalogId
     this.installing = catalogId
     this.changed()
     try {
       await this.ctx.agents.uninstall(catalogId)
       await this.loadAgents()
       await this.loadCatalog()
-      if (wasActive) {
-        this.forget()
-        await this.connect()
-      }
     } catch (e) {
       if (!(e instanceof AgentError && e.code === "declined")) this.toastError(e)
     } finally {
@@ -508,11 +678,11 @@ export class AgentsStore {
   /** Своя команда: создать или изменить запись (изменение запуска: новое одобрение). */
   async saveAgent(record: AgentRecord): Promise<AgentInfo | null> {
     try {
-      const wasActive = !!record.id && record.id === this.agentId
+      const existed = !!record.id && this.agents.some((a) => a.id === record.id)
       const info = await this.ctx.agents.save(record)
       await this.loadAgents()
-      if (wasActive) await this.reconnect()
-      else if (!this.status && this.agents.length === 1) await this.connect()
+      if (existed) await this.reconnect(info.id)
+      else await this.connect(info.id)
       return info
     } catch (e) {
       this.toastError(e)
@@ -534,46 +704,43 @@ export class AgentsStore {
     if (!a) return
     const ok = await this.ctx.ui.confirm({ title: t("custom.removeTitle", { name: a.name }), description: t("custom.removeDescription"), confirmLabel: t("custom.remove"), danger: true })
     if (!ok) return
-    const wasActive = agentId === this.agentId
     try {
       await this.ctx.agents.remove(agentId)
       await this.loadAgents()
-      if (wasActive) {
-        this.forget()
-        await this.connect()
-      }
     } catch (e) {
       this.toastError(e)
     }
   }
 
-  private wire(id: string) {
-    if (this.wired.has(id)) return
-    this.wired.add(id)
-    this.ctx.agents.onStatus(id, (s) => {
-      this.status = s
+  private wire(c: AgentConn) {
+    if (c.wired) return
+    c.wired = true
+    const agent = c.id
+    this.ctx.agents.onStatus(agent, (s) => {
+      c.status = s
       this.changed()
     })
-    this.ctx.agents.onEvent(id, (e) => {
+    this.ctx.agents.onEvent(agent, (e) => {
       if (e.method !== "session/update") return
       const sid = typeof e.params.sessionId === "string" ? e.params.sessionId : null
       if (!sid) return
-      const chat = this.chats.get(sid)
+      const key = sessionKey(agent, sid)
+      const chat = this.chats.get(key)
       const update = obj(e.params.update)
       if (update.sessionUpdate === "session_info_update" && typeof update.title === "string") {
-        this.sessions = this.sessions.map((x) => (x.sessionId === sid ? { ...x, title: update.title as string } : x))
-        this.ctx.tabs.update(CHAT_PAGE, sid, { title: this.titleOf(sid) })
+        c.sessions = c.sessions.map((x) => (x.sessionId === sid ? { ...x, title: update.title as string } : x))
+        this.ctx.tabs.update(CHAT_PAGE, key, { title: this.titleOf(key) })
       }
       if (chat) chat.state = applyUpdate(chat.state, update, chat.loading)
       this.changed()
     })
-    this.ctx.agents.onRequest(id, (r) => this.onRequest(id, r))
+    this.ctx.agents.onRequest(agent, (r) => this.onRequest(agent, r))
   }
 
   private onRequest(agent: string, r: AgentRequest) {
+    const chatOf = () => this.chats.get(sessionKey(agent, typeof r.params.sessionId === "string" ? r.params.sessionId : ""))
     if (r.method === "session/request_permission") {
-      const sid = typeof r.params.sessionId === "string" ? r.params.sessionId : ""
-      const chat = this.chats.get(sid)
+      const chat = chatOf()
       const options = (Array.isArray(r.params.options) ? r.params.options : []).map(obj).map((o) => ({
         optionId: String(o.optionId ?? ""),
         name: String(o.name ?? o.optionId ?? ""),
@@ -589,7 +756,7 @@ export class AgentsStore {
       return
     }
     if (r.method === "elicitation/create") {
-      const chat = this.chats.get(typeof r.params.sessionId === "string" ? r.params.sessionId : "")
+      const chat = chatOf()
       const form = parseForm(r.params)
       if (chat && form) {
         chat.forms = [...chat.forms, { ...form, requestId: r.id }]
@@ -602,10 +769,11 @@ export class AgentsStore {
   }
 
   /** Ответ на форму агента: значения полей (`accept`), «Отклонить» (`decline`) или отмена. */
-  async answerForm(sid: string, requestId: string, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean> {
-    const chat = this.chats.get(sid)
+  async answerForm(key: string, requestId: string, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean> {
+    const chat = this.chats.get(key)
     const form = chat?.forms.find((f) => f.requestId === requestId)
-    if (!chat || !form || !this.agentId) return false
+    const agent = this.agentOf(key)
+    if (!chat || !form || !agent) return false
     let result: object
     if (typeof answer === "string") {
       result = { action: answer }
@@ -620,20 +788,20 @@ export class AgentsStore {
     }
     chat.forms = chat.forms.filter((f) => f.requestId !== requestId)
     this.changed()
-    await this.ctx.agents.respond(this.agentId, requestId, { result }).catch((e) => this.toastError(e))
+    await this.ctx.agents.respond(agent, requestId, { result }).catch((e) => this.toastError(e))
     return true
   }
 
   /** Команда входа агента в терминале (способ `terminal` из `initialize`); `null`: нет способа или терминала. */
-  get loginCommand(): string | null {
-    const a = this.active
+  loginCommand(agent: string): string | null {
+    const a = this.info(agent)
     if (!a?.program || !this.ctx.commands.has(TERMINAL_INSERT)) return null
-    return terminalLogin(this.status?.authMethods, a.program, a.args)
+    return terminalLogin(this.conns.get(agent)?.status?.authMethods, a.program, a.args)
   }
 
   /** Вход: команда агента во встроенном терминале; после входа: «Перезапустить агента». */
-  async login(): Promise<void> {
-    const command = this.loginCommand
+  async login(agent: string): Promise<void> {
+    const command = this.loginCommand(agent)
     if (!command) return
     try {
       await this.ctx.commands.execute(TERMINAL_INSERT, command, { run: true })
@@ -644,18 +812,19 @@ export class AgentsStore {
   }
 
   /** Ответ на вопрос о разрешении: вариант агента или отмена (`null`). */
-  async answerPermission(sid: string, requestId: string, optionId: string | null) {
-    const chat = this.chats.get(sid)
-    if (!chat || !this.agentId) return
+  async answerPermission(key: string, requestId: string, optionId: string | null) {
+    const chat = this.chats.get(key)
+    const agent = this.agentOf(key)
+    if (!chat || !agent) return
     chat.permissions = chat.permissions.filter((p) => p.requestId !== requestId)
     this.changed()
     const outcome = optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" }
-    await this.ctx.agents.respond(this.agentId, requestId, { result: { outcome } }).catch((e) => this.toastError(e))
+    await this.ctx.agents.respond(agent, requestId, { result: { outcome } }).catch((e) => this.toastError(e))
   }
 
-  private request<T>(method: Parameters<PluginContext["agents"]["request"]>[1], params: object, timeoutMs?: number): Promise<T> {
-    if (!this.agentId || !this.connected) return Promise.reject(new AgentError("disconnected", this.ctx.i18n.t("errors.notConnected")))
-    return this.ctx.agents.request<T>(this.agentId, method, params, timeoutMs ? { timeoutMs } : undefined)
+  private request<T>(agent: string, method: Parameters<PluginContext["agents"]["request"]>[1], params: object, timeoutMs?: number): Promise<T> {
+    if (!this.conns.get(agent)?.connected) return Promise.reject(new AgentError("disconnected", this.ctx.i18n.t("errors.notConnected")))
+    return this.ctx.agents.request<T>(agent, method, params, timeoutMs ? { timeoutMs } : undefined)
   }
 
   private toastError(e: unknown) {
@@ -663,78 +832,78 @@ export class AgentsStore {
   }
 
   /** Агент просит войти: признак ставится, отправка блокируется. */
-  private checkAuth(e: unknown): boolean {
+  private checkAuth(agent: string, e: unknown): boolean {
     if (e instanceof AgentError && authRequired(e.agent)) {
-      this.needsLogin = true
+      this.conn(agent).needsLogin = true
       this.changed()
       return true
     }
     return false
   }
 
-  /** Идущее чтение списка сессий: открытие сессии ждёт его, а не запускает второе. */
-  private sessionsReady: Promise<void> | null = null
-
   /** Все сессии агента (страницами по `nextCursor`). */
-  refreshSessions(): Promise<void> {
-    this.sessionsReady ??= this.loadSessions().finally(() => {
-      this.sessionsReady = null
+  refreshSessions(agent: string): Promise<void> {
+    const c = this.conn(agent)
+    c.sessionsReady ??= this.loadSessions(c).finally(() => {
+      c.sessionsReady = null
     })
-    return this.sessionsReady
+    return c.sessionsReady
   }
 
-  private async loadSessions(): Promise<void> {
-    if (!this.connected) return
-    this.sessionsLoading = true
+  private async loadSessions(c: AgentConn): Promise<void> {
+    if (!c.connected) return
+    c.sessionsLoading = true
     this.changed()
     try {
       const all: AcpSession[] = []
       let cursor: string | null = null
       for (let page = 0; page < 50; page++) {
-        const r: unknown = await this.request("session/list", cursor ? { cursor } : {})
+        const r: unknown = await this.request(c.id, "session/list", cursor ? { cursor } : {})
         const { sessions, nextCursor } = parseSessions(r)
         all.push(...sessions)
         if (!nextCursor) break
         cursor = nextCursor
       }
-      this.sessions = all
-      this.sessionsError = null
+      c.sessions = all
+      c.sessionsError = null
     } catch (e) {
-      this.sessionsError = e instanceof Error ? e.message : String(e)
+      c.sessionsError = e instanceof Error ? e.message : String(e)
     } finally {
-      this.sessionsLoading = false
+      c.sessionsLoading = false
       this.changed()
     }
   }
 
-  chat(sid: string): Chat {
-    let chat = this.chats.get(sid)
+  chat(key: string): Chat {
+    let chat = this.chats.get(key)
     if (!chat) {
       chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, permissions: [], forms: [], queue: [] }
-      this.chats.set(sid, chat)
+      this.chats.set(key, chat)
     }
     return chat
   }
 
   /** Открыть сессию: история повтором `session/load` (один раз за жизнь процесса агента). */
-  async open(sid: string): Promise<void> {
-    const chat = this.chat(sid)
-    if (chat.loaded || chat.loading || !this.connected) return
+  async open(key: string): Promise<void> {
+    const k = splitKey(key)
+    const chat = this.chat(key)
+    if (!k || chat.loaded || chat.loading || !this.conns.get(k.agent)?.connected) return
+    const c = this.conn(k.agent)
     chat.loading = true
     // Папку сессии знает список агента: после перезагрузки окна он может ещё грузиться.
-    if (!this.sessions.some((s) => s.sessionId === sid)) await (this.sessionsReady ?? this.refreshSessions())
-    const session = this.sessions.find((s) => s.sessionId === sid)
+    if (!this.session(key)) await (c.sessionsReady ?? this.refreshSessions(k.agent))
+    const session = this.session(key)
     chat.error = null
     chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
     this.changed()
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
-      const r = await this.request("session/load", { sessionId: sid, cwd: session.cwd, mcpServers: [] }, LOAD_TIMEOUT)
+      const r = await this.request(k.agent, "session/load", { sessionId: k.sid, cwd: session.cwd, mcpServers: [] }, LOAD_TIMEOUT)
       chat.state = finishReplay(applySessionSetup(chat.state, r))
       chat.loaded = true
     } catch (e) {
       chat.error = e instanceof Error ? e.message : String(e)
-      this.checkAuth(e)
+      this.checkAuth(k.agent, e)
     } finally {
       chat.loading = false
       this.changed()
@@ -742,39 +911,40 @@ export class AgentsStore {
   }
 
   /** Открыть заново после ошибки загрузки («Повторить» в ленте). */
-  reopen(sid: string): Promise<void> {
-    const chat = this.chat(sid)
+  reopen(key: string): Promise<void> {
+    const chat = this.chat(key)
     chat.loaded = false
     chat.error = null
-    return this.open(sid)
+    return this.open(key)
   }
 
-  /** Новая сессия в папке: открывается вкладкой. */
-  async newSession(cwd: string): Promise<string | null> {
+  /** Новая сессия агента в папке; ответ: ключ сессии. */
+  async newSession(agent: string, cwd: string): Promise<string | null> {
     try {
-      const r = await this.request<{ sessionId: string }>("session/new", { cwd, mcpServers: [] }, LOAD_TIMEOUT)
-      const sid = r.sessionId
-      const chat = this.chat(sid)
+      const r = await this.request<{ sessionId: string }>(agent, "session/new", { cwd, mcpServers: [] }, LOAD_TIMEOUT)
+      const c = this.conn(agent)
+      const key = sessionKey(agent, r.sessionId)
+      const chat = this.chat(key)
       chat.state = applySessionSetup(emptyAcpChat(), r)
       chat.loaded = true
-      this.sessions = [{ sessionId: sid, cwd, title: null, updatedAt: Date.now() }, ...this.sessions]
-      this.needsLogin = false
+      c.sessions = [{ sessionId: r.sessionId, cwd, title: null, updatedAt: Date.now() }, ...c.sessions]
+      c.needsLogin = false
       this.changed()
-      return sid
+      return key
     } catch (e) {
-      if (!this.checkAuth(e)) this.toastError(e)
+      if (!this.checkAuth(agent, e)) this.toastError(e)
       return null
     }
   }
 
   /**
    * Сообщение: текст и вложения. Картинки уходят блоками `image` (выбранные файлом читает ядро),
-   * если агент их принимает, иначе файлы ссылками `resource_link`. Во время хода агент держит
-   * сообщение в очереди: до начала его хода у пузыря отметка «в очереди».
+   * если агент их принимает, иначе файлы ссылками `resource_link`. Во время хода сообщение ждёт
+   * в очереди плагина: до начала его хода у пузыря отметка «в очереди».
    */
-  async send(sid: string, text: string, attachments: Attachment[] = []): Promise<void> {
-    const chat = this.chat(sid)
-    const caps = promptCaps(this.status?.capabilities)
+  async send(key: string, text: string, attachments: Attachment[] = []): Promise<void> {
+    const chat = this.chat(key)
+    const caps = promptCaps(this.connOf(key)?.status?.capabilities)
     const parts: PromptPart[] = []
     const images: string[] = []
     const files: string[] = []
@@ -805,62 +975,69 @@ export class AgentsStore {
       this.changed()
       return
     }
-    await this.run(sid, item, prompt)
+    await this.run(key, item, prompt)
   }
 
   /** Убрать сообщение из очереди (ещё не ушло агенту). */
-  unqueue(sid: string, itemId: string) {
-    const chat = this.chat(sid)
+  unqueue(key: string, itemId: string) {
+    const chat = this.chat(key)
     chat.queue = chat.queue.filter((q) => q.item.id !== itemId)
     this.changed()
   }
 
   /** Ход: сообщение в ленту, `session/prompt` до конца хода, затем следующее из очереди. */
-  private async run(sid: string, item: UserItem, prompt: object[]): Promise<void> {
-    const chat = this.chat(sid)
+  private async run(key: string, item: UserItem, prompt: object[]): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    const c = this.conn(k.agent)
+    const chat = this.chat(key)
     chat.state = startTurn({ ...chat.state, items: [...chat.state.items, item] })
-    this.setBusy(sid, true)
+    this.setBusy(key, true)
     this.changed()
     try {
-      const r = await this.request<{ stopReason?: string }>("session/prompt", { sessionId: sid, prompt }, PROMPT_TIMEOUT)
+      const r = await this.request<{ stopReason?: string }>(k.agent, "session/prompt", { sessionId: k.sid, prompt }, PROMPT_TIMEOUT)
       chat.state = finishTurn(chat.state, r?.stopReason ?? null)
     } catch (e) {
       // Нужен вход: плашка над чатом; в ленте: ответ агента (причина от провайдера).
-      this.checkAuth(e)
+      this.checkAuth(k.agent, e)
       chat.state = finishTurn(chat.state, null, e instanceof Error ? e.message : String(e))
     }
-    this.sessions = this.sessions.map((x) => (x.sessionId === sid ? { ...x, updatedAt: Date.now() } : x))
+    c.sessions = c.sessions.map((x) => (x.sessionId === k.sid ? { ...x, updatedAt: Date.now() } : x))
     const [next, ...rest] = chat.queue
     chat.queue = rest
-    if (next && this.connected && !this.needsLogin) {
+    if (next && c.connected && !c.needsLogin) {
       const ready = { ...next.item }
       delete ready.queued
-      return this.run(sid, ready, next.prompt)
+      return this.run(key, ready, next.prompt)
     }
     if (next) chat.queue = [next, ...rest]
-    this.setBusy(sid, false)
+    this.setBusy(key, false)
     this.changed()
     // Время изменения от самого агента: «новый ответ» сравнивает отметки с ним, и после перезапуска
     // окна (список заново от агента) отметка не разойдётся со своим временем.
-    void this.refreshSessions()
+    void this.refreshSessions(k.agent)
   }
 
-  private setBusy(sid: string, busy: boolean) {
-    this.ctx.tabs.setBusy(CHAT_PAGE, sid, busy)
+  private setBusy(key: string, busy: boolean) {
+    this.ctx.tabs.setBusy(CHAT_PAGE, key, busy)
   }
 
-  async cancel(sid: string): Promise<void> {
-    await this.request("session/cancel", { sessionId: sid }).catch((e) => this.toastError(e))
+  async cancel(key: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    await this.request(k.agent, "session/cancel", { sessionId: k.sid }).catch((e) => this.toastError(e))
   }
 
   /** Модель, уровень рассуждений и другие настройки сессии агента. */
-  async setConfig(sid: string, configId: string, value: string): Promise<void> {
-    const chat = this.chat(sid)
+  async setConfig(key: string, configId: string, value: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    const chat = this.chat(key)
     const before = chat.state
     chat.state = setConfigValue(chat.state, configId, value)
     this.changed()
     try {
-      const r = await this.request("session/set_config_option", { sessionId: sid, configId, value })
+      const r = await this.request(k.agent, "session/set_config_option", { sessionId: k.sid, configId, value })
       chat.state = applySessionSetup(chat.state, r)
     } catch (e) {
       chat.state = { ...chat.state, configOptions: before.configOptions, model: before.model, reasoning: before.reasoning }
@@ -870,17 +1047,20 @@ export class AgentsStore {
   }
 
   /** Удалить сессию у агента (после подтверждения). */
-  async remove(sid: string): Promise<void> {
+  async remove(key: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
     const t = this.ctx.i18n.t
-    const title = this.titleOf(sid)
+    const title = this.titleOf(key)
     const ok = await this.ctx.ui.confirm({ title: t("delete.title"), description: t("delete.description", { title }), confirmLabel: t("delete.confirm"), danger: true })
     if (!ok) return
     try {
-      await this.request("session/delete", { sessionId: sid })
-      this.sessions = this.sessions.filter((s) => s.sessionId !== sid)
-      if (this.meta[sid]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, sid, { pinned: false, title: "" }))
-      this.chats.delete(sid)
-      this.ctx.tabs.close(CHAT_PAGE, sid)
+      await this.request(k.agent, "session/delete", { sessionId: k.sid })
+      const c = this.conn(k.agent)
+      c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
+      if (this.meta[key]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned: false, title: "" }))
+      this.chats.delete(key)
+      this.ctx.tabs.close(CHAT_PAGE, key)
       this.changed()
     } catch (e) {
       this.toastError(e)
@@ -888,8 +1068,8 @@ export class AgentsStore {
   }
 
   /** Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). */
-  openTab(sid: string, how?: "new") {
-    this.ctx.tabs.open({ page: CHAT_PAGE, resource: sid, title: this.titleOf(sid), tooltip: this.cwdOf(sid) || undefined }, how)
+  openTab(key: string, how?: "new") {
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: key, title: this.titleOf(key), tooltip: this.tooltipOf(key) }, how)
   }
 
   dispose() {

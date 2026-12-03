@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react"
-import { useT, type PluginContext } from "@nakama/plugin-api"
+import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
-import { CopyIcon, HashIcon } from "lucide-react"
+import { BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { SessionTree } from "@nakama/agent-chat/session-tree-view.tsx"
-import { CHAT_PAGE, type AgentsStore } from "./store.ts"
+import { agentGlyph, CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
 
 /**
- * Секция «Сессии»: общее дерево пакета (как у hermes): группы по папкам, поиск, «Вид», закрепление
- * и своё имя (хранит плагин), крутилка хода, точки «ждёт ответа» и «новый ответ».
+ * Секция «Сессии»: общее дерево пакета (как у hermes): сессии всех агентов, группы по папкам,
+ * поиск, «Вид» (фильтр по агентам), закрепление и своё имя (хранит плагин), крутилка хода,
+ * точки «ждёт ответа» и «новый ответ», значок агента в строке (если агентов несколько).
  */
 export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
   return function SessionsSection() {
@@ -19,19 +20,64 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
       (fn) => ctx.tabs.subscribe(fn),
       () => ctx.tabs.active(CHAT_PAGE),
     )
-    const sessions = store.treeSessions()
-    const notice = !store.connected ? (
-      <p className="px-2 py-1 text-xs text-muted-foreground" data-tree-notice="">
-        {store.connecting ? t("connect.starting") : t("connect.closed")}
-      </p>
-    ) : store.sessionsError ? (
-      <p className="px-2 py-1 text-xs break-words text-destructive">{store.sessionsError}</p>
-    ) : store.sessionsLoading && sessions.length === 0 ? (
-      <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground">
-        <Spinner className="size-3.5" />
-        {t("list.loading")}
-      </div>
-    ) : null
+    const sessions = store.treeSessions(active)
+    const many = store.agents.length > 1
+    const hidden = store.hiddenShown()
+    // Ошибки запуска и чтения списка у каждого агента; «Запуск…», пока список пуст.
+    const errors = store.agents.flatMap((a) => {
+      const c = store.conns.get(a.id)
+      const reason = c?.connectError ?? (c?.status?.state === "failed" ? (c.status.reason ?? "") : c?.sessionsError)
+      return reason != null && !hidden.includes(a.id) ? [{ id: a.id, text: many ? `${a.name}: ${reason}` : reason }] : []
+    })
+    const loading = sessions.length === 0 && (store.anyConnecting || store.agents.some((a) => store.conns.get(a.id)?.sessionsLoading))
+    const notice =
+      !store.anyConnected && !store.anyConnecting && !errors.length ? (
+        <p className="px-2 py-1 text-xs text-muted-foreground" data-tree-notice="">
+          {t("connect.closed")}
+        </p>
+      ) : errors.length || loading ? (
+        <>
+          {errors.map((e) => (
+            <p key={e.id} className="px-2 py-1 text-xs break-words text-destructive" data-tree-error={e.id}>
+              {e.text}
+            </p>
+          ))}
+          {loading && (
+            <div className="flex items-center gap-2 px-2 py-1 text-xs text-muted-foreground" data-tree-notice="">
+              <Spinner className="size-3.5" />
+              {store.anyConnecting ? t("connect.starting") : t("list.loading")}
+            </div>
+          )}
+        </>
+      ) : null
+    // «Вид» → «Агенты»: флажок на агента и «Показать все» (как источники у hermes).
+    const viewItems: MenuItem[] = many
+      ? [
+          {
+            label: t("view.agents"),
+            icon: BotIcon,
+            items: [
+              ...store.agents.map((a) => ({ label: a.name, checked: !hidden.includes(a.id), onSelect: () => store.setAgentHidden(a.id) })),
+              { type: "separator" as const },
+              { label: t("view.agentsAll"), icon: EyeIcon, disabled: !hidden.length, onSelect: () => store.showAllAgents() },
+            ],
+          },
+        ]
+      : []
+    const badge = (s: AgentTreeSession) => {
+      if (!many) return null
+      const name = store.info(s.agent)?.name ?? ""
+      return (
+        <span
+          role="img"
+          aria-label={name}
+          data-tree-agent={s.agent}
+          className="grid size-4 shrink-0 place-items-center rounded bg-sidebar-accent text-[calc(var(--spacing)*2.5)] leading-none font-semibold text-muted-foreground"
+        >
+          {agentGlyph(name)}
+        </span>
+      )
+    }
     return (
       <SessionTree
         ctx={ctx}
@@ -44,6 +90,9 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         query={store.query}
         onQuery={(q) => store.setQuery(q)}
         view={store.view}
+        viewItems={viewItems}
+        filtered={hidden.length > 0}
+        rowBadge={badge}
         notice={notice}
         emptyText={t("list.empty")}
         actions={{
@@ -56,7 +105,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
           newIn: (cwd) => store.newIn(cwd),
           extraMenu: (id) => [
             { label: t("menu.copyFolder"), icon: CopyIcon, onSelect: () => void copyText(ctx, store.cwdOf(id) ?? "", "copied") },
-            { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, id, "copied") },
+            { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, splitKey(id)?.sid ?? id, "copied") },
           ],
         }}
       />

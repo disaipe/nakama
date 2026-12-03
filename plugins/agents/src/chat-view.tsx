@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FileIcon, FolderOpenIcon, LogInIcon, PlayIcon, ShieldQuestionIcon, TerminalIcon, TextCursorInputIcon } from "lucide-react"
+import { BotIcon, BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FileIcon, FolderOpenIcon, LogInIcon, PlayIcon, ShieldQuestionIcon, TerminalIcon, TextCursorInputIcon } from "lucide-react"
 
 import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { turnStatus } from "@nakama/agent-chat/acp-input.ts"
@@ -22,17 +22,20 @@ import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
 
 /** Состояние агента над чатом: не запущен, запускается, упал, нужен вход. */
-export function AgentBanner({ ctx, store }: { ctx: PluginContext; store: AgentsStore }) {
+export function AgentBanner({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: string | null }) {
   const t = useT(ctx)
   useStore(store)
-  const s = store.status
-  const configured = !!store.active
+  const c = agent ? store.conn(agent) : null
+  const s = c?.status ?? null
+  const info = store.info(agent)
+  const configured = !!info
   const settings = (
     <Button size="sm" variant="outline" data-testid="agents-open-page" onClick={() => ctx.pages.open(AGENTS_PAGE)}>
       {t("connect.openAgents")}
     </Button>
   )
-  if (store.needsLogin) {
+  if (c && agent && c.needsLogin) {
+    const login = store.loginCommand(agent)
     return (
       <div data-testid="agents-banner" data-kind="login" className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
         <div className="flex items-center gap-2 font-medium">
@@ -41,50 +44,54 @@ export function AgentBanner({ ctx, store }: { ctx: PluginContext; store: AgentsS
         </div>
         <p className="text-xs text-muted-foreground">{t("login.hint")}</p>
         <div className="flex flex-wrap gap-2">
-          {store.loginCommand && (
-            <Button size="sm" data-testid="agents-login" onClick={() => void store.login()}>
+          {login && (
+            <Button size="sm" data-testid="agents-login" onClick={() => void store.login(agent)}>
               <TerminalIcon />
               {t("login.terminal")}
             </Button>
           )}
           {settings}
-          <Button size="sm" variant={store.loginCommand ? "outline" : "default"} data-testid="agents-restart" onClick={() => void store.reconnect()}>
+          <Button size="sm" variant={login ? "outline" : "default"} data-testid="agents-restart" onClick={() => void store.reconnect(agent)}>
             {t("login.restart")}
           </Button>
         </div>
       </div>
     )
   }
-  if (store.connecting || s?.state === "starting") {
+  if (c?.connecting || s?.state === "starting") {
     return (
       <div data-testid="agents-banner" data-kind="starting" className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        {t("connect.starting")}
+        {store.agents.length > 1 && info ? t("connect.startingName", { name: info.name }) : t("connect.starting")}
       </div>
     )
   }
-  if (store.connected) return null
+  if (c?.connected) return null
   if (!store.agentsLoaded) return null
-  const reason = store.connectError
-    ? t("connect.failed", { reason: store.connectError })
+  const error = c?.connectError ?? null
+  const reason = error
+    ? t("connect.failed", { reason: error })
     : s?.state === "failed"
       ? t("connect.stopped", { reason: s.reason ?? "" })
       : configured
         ? t("connect.closed")
-        : t("connect.noAgent")
+        : agent && store.agents.length
+          ? t("connect.gone")
+          : t("connect.noAgent")
   return (
     <div
       data-testid="agents-banner"
-      data-kind={store.connectError || s?.state === "failed" ? "error" : "idle"}
+      data-kind={error || s?.state === "failed" ? "error" : "idle"}
+      data-agent={agent ?? undefined}
       className={cn(
         "flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm",
-        store.connectError || s?.state === "failed" ? "border-destructive/40 text-destructive" : "text-muted-foreground",
+        error || s?.state === "failed" ? "border-destructive/40 text-destructive" : "text-muted-foreground",
       )}
     >
       <p className="break-words whitespace-pre-wrap">{reason}</p>
       <div className="flex flex-wrap gap-2">
-        {configured && (
-          <Button size="sm" onClick={() => void store.connect()} data-testid="agents-connect">
+        {configured && agent && (
+          <Button size="sm" onClick={() => void store.connect(agent)} data-testid="agents-connect">
             <PlayIcon />
             {t("connect.button")}
           </Button>
@@ -107,15 +114,17 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
   const [text, setText] = useChatDraft(ctx, NEW_RESOURCE)
   const attachments = store.attachmentsOf(NEW_RESOURCE)
   const [busy, setBusy] = useState(false)
+  const agent = store.active
+  const conn = agent ? store.conn(agent.id) : null
   const start = async () => {
     const path = cwd.trim()
     if (!path.startsWith("/")) {
       ctx.ui.toast(t("new.noFolder"), { kind: "error" })
       return
     }
-    if (busy || (!text.trim() && !attachments.length)) return
+    if (busy || !agent || (!text.trim() && !attachments.length)) return
     setBusy(true)
-    const sid = await store.newSession(path)
+    const sid = await store.newSession(agent.id, path)
     setBusy(false)
     if (!sid) return
     ctx.settings.set("lastCwd", path)
@@ -130,13 +139,31 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
     store.openTab(sid)
     void store.send(sid, body, attachments)
   }
+  // Агент новой сессии: выбор запоминается (тот же, что «По умолчанию» на странице «Агенты»).
+  const pickAgent = async () => {
+    const r = await ctx.ui.quickPick({
+      placeholder: t("new.chooseAgent"),
+      items: store.agents.map((a) => ({ id: a.id, label: a.name, icon: a.id === agent?.id ? CheckIcon : undefined })),
+    })
+    if (r && r.id !== agent?.id) store.use(r.id)
+  }
   const browse = async () => {
     const picked = await ctx.agents.pickFolder({ title: t("new.pickTitle") })
     if (picked) setCwd(picked)
   }
   return (
     <div className="flex flex-1 flex-col justify-end gap-3 pb-2">
-      <h2 className="text-center text-sm text-muted-foreground">{store.name ? t("new.heading", { name: store.name }) : t("new.title")}</h2>
+      <h2 className="text-center text-sm text-muted-foreground">{agent ? t("new.heading", { name: agent.name }) : t("new.title")}</h2>
+      {store.agents.length > 1 && (
+        <div className="flex items-center gap-2 text-sm">
+          <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span className="shrink-0 text-muted-foreground">{t("new.agent")}</span>
+          <Button size="sm" variant="outline" className="h-8 min-w-0" data-testid="agents-new-agent" data-agent={agent?.id} onClick={() => void pickAgent()}>
+            <span className="truncate">{agent?.name}</span>
+            <ChevronDownIcon />
+          </Button>
+        </div>
+      )}
       <label className="flex items-center gap-2 text-sm">
         <FolderOpenIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="shrink-0 text-muted-foreground">{t("new.folder")}</span>
@@ -154,7 +181,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
         attachments={attachments}
         onAttachments={(list) => store.setAttachments(NEW_RESOURCE, list)}
         onSend={() => void start()}
-        disabled={busy || !store.connected || store.needsLogin}
+        disabled={busy || !conn?.connected || conn.needsLogin}
         autoFocus={focused}
         placeholder={t("composer.newHint")}
         testId="agents-new-input"
@@ -420,7 +447,8 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const [reasoning] = useSetting(ctx, "showReasoning", false)
   const [wide] = useSetting(ctx, "wide", false)
   const feed = useRef<ChatFeedHandle>(null)
-  const connected = store.connected
+  const conn = store.connOf(sid)
+  const connected = !!conn?.connected
 
   useEffect(() => {
     if (connected) void store.open(sid)
@@ -432,7 +460,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   // Черновик и вложения переживают переключение вкладок и перезапуск.
   const [draft, setDraft] = useChatDraft(ctx, sid)
   const attachments = store.attachmentsOf(sid)
-  const blocked = store.needsLogin || !connected || chat.loading
+  const blocked = !!conn?.needsLogin || !connected || chat.loading
   const send = (how?: "queue") => {
     void how // очередь у ACP-агента одна: сообщение во время хода ждёт своего хода у агента
     if (blocked || (!draft.trim() && !attachments.length)) return
@@ -443,7 +471,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="agents-chat" data-session={sid} data-running={s.running || undefined}>
+    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="agents-chat" data-session={sid} data-agent={conn?.id} data-running={s.running || undefined}>
       <div className={cn("mx-auto w-full", !wide && "max-w-3xl")}>
         <ChatHeader ctx={ctx} store={store} sid={sid} state={s} />
       </div>

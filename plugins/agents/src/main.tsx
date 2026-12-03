@@ -45,12 +45,12 @@ export default definePlugin({
       order: 10,
     })
 
-    // При входе в пространство: агент чата запускается (процесс в ядре; первый запуск: одобрение),
-    // каталог проверяет обновления (ядро ходит в сеть не чаще раза в 6 часов).
+    // При входе в пространство: запускаются все агенты страницы «Агенты» (процессы в ядре; первый
+    // запуск: одобрение), каталог проверяет обновления (ядро ходит в сеть не чаще раза в 6 часов).
     const start = () => {
       if (!ctx.spaces.isOpen(SPACE)) return
       void s.loadCatalog()
-      if (!s.connected && !s.connecting && !s.connectError && s.status?.state !== "failed") void s.connect()
+      void s.connectAll()
     }
     ctx.onDispose(ctx.spaces.subscribe(start))
     start()
