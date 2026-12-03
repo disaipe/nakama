@@ -59,6 +59,7 @@ import {
 } from "./model.ts"
 import { PreviewFrame } from "./preview-frame.tsx"
 import { MediaCard, type MediaHost } from "./media-card.tsx"
+import { TERMINAL_INSERT } from "./shell-block.ts"
 import { anchoredOffset, estimateRow, rowIndexOf, rowKey, type Row } from "./chat-rows.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./slash.ts"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
@@ -955,8 +956,9 @@ function AssistantBlock({
       resolvePath: (p) => agent.resolveAgentPath(id, p),
       viewPath: (ref) => void agent.viewAgentPath(id, ref),
       openFile: agent.remote ? undefined : (p) => void agent.openExternal(p),
+      toTerminal: agent.remote || !ctx.commands.has(TERMINAL_INSERT) ? undefined : (command, o) => void agent.toTerminal(id, command, o),
     }),
-    [agent, id],
+    [agent, id, ctx],
   )
   return (
     <div

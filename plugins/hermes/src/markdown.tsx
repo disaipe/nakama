@@ -1,6 +1,6 @@
-import { memo, useMemo, useState, type ReactNode } from "react"
+import { memo, useMemo, useState, type MouseEvent, type ReactNode } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
-import { CheckIcon, CopyIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, PlayIcon, SquareTerminalIcon } from "lucide-react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
@@ -9,6 +9,7 @@ import { highlight } from "./highlight.ts"
 import { mediaFromHref, renderMediaTags } from "./media.ts"
 import { MediaFile, PathLink, type MediaHost } from "./media-card.tsx"
 import { pathFromHref, pathRef } from "./path-links.ts"
+import { isShellBlock, shellCommand } from "./shell-block.ts"
 import { Tip } from "@nakama/plugin-api/ui"
 
 const INLINE_CODE = "rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
@@ -21,28 +22,55 @@ function nodeText(node: unknown): string {
   return (n.children ?? []).map(nodeText).join("")
 }
 
-function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info: string }) {
+const CODE_BUTTON =
+  "flex h-6 items-center gap-1 rounded-md px-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:opacity-100"
+
+function CodeBlock({ ctx, code, info, terminal }: { ctx: PluginContext; code: string; info: string; terminal?: MediaHost["toTerminal"] }) {
   const t = useT(ctx)
   const [copied, setCopied] = useState(false)
   const tokens = useMemo(() => highlight(code, info), [code, info])
+  // Команда из блока оболочки: в строку ввода терминала (правый щелчок: выбрать, в какой).
+  const command = terminal && isShellBlock(info) ? shellCommand(code, info) : ""
+  const send = (e: MouseEvent, run: boolean) => {
+    e.preventDefault()
+    terminal!(command, { run, choose: e.type === "contextmenu" })
+  }
   return (
     <div className="group/code relative my-2 min-w-0">
       {info && <div className="absolute top-1 left-2 text-[10px] text-muted-foreground uppercase select-none">{info}</div>}
-      <Tip content={t("copyCode")}>
-        <button
-          type="button"
-          aria-label={t("copyCode")}
-          className="absolute top-1 right-1 rounded-md p-1 text-muted-foreground opacity-0 group-hover/code:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100"
-          onClick={() => {
-            void navigator.clipboard.writeText(code).then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1500)
-            })
-          }}
-        >
-          {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-        </button>
-      </Tip>
+      <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-hover/code:opacity-100 focus-within:opacity-100" data-hermes-code-tools="">
+        {command && (
+          <>
+            <Tip content={t("code.toTerminalHint")}>
+              <button type="button" className={CODE_BUTTON} data-hermes-code-terminal="" onClick={(e) => send(e, false)} onContextMenu={(e) => send(e, false)}>
+                <SquareTerminalIcon className="size-3.5" />
+                {t("code.toTerminal")}
+              </button>
+            </Tip>
+            <Tip content={t("code.runHint")}>
+              <button type="button" className={CODE_BUTTON} data-hermes-code-run="" onClick={(e) => send(e, true)} onContextMenu={(e) => send(e, true)}>
+                <PlayIcon className="size-3.5" />
+                {t("code.run")}
+              </button>
+            </Tip>
+          </>
+        )}
+        <Tip content={t("copyCode")}>
+          <button
+            type="button"
+            aria-label={t("copyCode")}
+            className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            onClick={() => {
+              void navigator.clipboard.writeText(code).then(() => {
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              })
+            }}
+          >
+            {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          </button>
+        </Tip>
+      </div>
       <pre className="max-w-full overflow-x-auto rounded-md border bg-muted/40 px-3 pt-5 pb-2 font-mono text-xs leading-relaxed">
         <code>{tokens ? tokens.map((tok, i) => (tok.cls ? <span key={i} className={tok.cls}>{tok.text}</span> : tok.text)) : code}</code>
       </pre>
@@ -62,7 +90,7 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
         const info = /language-([\w+#.-]+)/.exec(className ?? "")?.[1] ?? ""
         const code = String(children ?? "")
         // Блок: с языком или многострочный; иначе код внутри строки.
-        if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} />
+        if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} terminal={media?.toTerminal} />
         // Путь к файлу (`docs/a.md`, `src/a.ts:43`) ссылкой на файл.
         const ref = media?.resolvePath && pathRef(code)
         if (ref) {

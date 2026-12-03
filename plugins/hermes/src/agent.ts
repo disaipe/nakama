@@ -38,6 +38,7 @@ import {
   type SlashPlan,
   type SnapshotRow,
 } from "./slash.ts"
+import { TERMINAL_INSERT } from "./shell-block.ts"
 import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
 import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "./work.ts"
@@ -404,6 +405,20 @@ export class Agent {
       const t = this.ctx.i18n.t
       if (e instanceof HermesError && e.code === "not_found") this.ctx.ui.toast(t("files.notFound"), { kind: "error", description: path })
       else this.ctx.ui.toast(t("errors.openFile"), { kind: "error", description: describeError(e) })
+    }
+  }
+
+  /**
+   * Команда из ответа в терминал (плагин «Терминал»): в строку ввода терминала на экране, иначе
+   * нового в папке сессии рядом с чатом; `run`: и Enter; `choose`: спросить, в какой терминал.
+   */
+  async toTerminal(id: string, command: string, options: { run: boolean; choose: boolean }) {
+    // Папка сессии: из списка, а сессии вне загруженного списка: её называет gateway (через ядро).
+    const cwd = this.row(id)?.cwd || (await this.ctx.hermes.resolvePath(".", { ...this.scope, session: id }).catch(() => null)) || undefined
+    try {
+      await this.ctx.commands.execute<boolean>(TERMINAL_INSERT, command, { ...options, cwd })
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("code.terminalOff"), { kind: "error", description: describeError(e) })
     }
   }
 
