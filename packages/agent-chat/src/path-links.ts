@@ -117,3 +117,21 @@ export function tokenLines(text: string, tokens: Token[] | null): Token[][] {
   if (lines.length > 1 && lines[lines.length - 1]!.length === 0 && /\n$/.test(text)) lines.pop()
   return lines
 }
+
+/**
+ * Путь из ответа агента → абсолютный: относительный от папки сессии, `.` и `..` сворачиваются по
+ * тексту (ядро всё равно проверит настоящий путь). `~/…` и без папки сессии: `null` (ACP не
+ * сообщает дом агента).
+ */
+export function resolveSessionPath(path: string, cwd: string | null): string | null {
+  const p = path.trim()
+  if (!p || p.length > 4096 || /[\n\r\0]/.test(p) || p.startsWith("~")) return null
+  if (!p.startsWith("/") && !cwd?.startsWith("/")) return null
+  const parts: string[] = []
+  for (const part of (p.startsWith("/") ? p : `${cwd}/${p}`).split("/")) {
+    if (part === "" || part === ".") continue
+    if (part === "..") parts.pop()
+    else parts.push(part)
+  }
+  return `/${parts.join("/")}`
+}

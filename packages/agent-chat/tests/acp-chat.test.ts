@@ -7,6 +7,7 @@ import {
   applyUpdate,
   authRequired,
   blockImage,
+  blockLink,
   emptyAcpChat,
   finishReplay,
   finishTurn,
@@ -192,7 +193,9 @@ test("картинки ACP: в ответе, в результате инстр�
   const url = "data:image/png;base64,iVBORw0KGgo="
   assert.equal(blockImage(png), url)
   assert.equal(blockImage({ type: "image", mimeType: "text/html", data: "PGI+" }), null)
-  assert.equal(blockImage({ type: "image", uri: "file:///etc/passwd" }), null)
+  // Файл: путь, его читает ядро (только в папках сессий агента).
+  assert.equal(blockImage({ type: "image", uri: "file:///home/u/my%20project/dot.png" }), "/home/u/my project/dot.png")
+  assert.equal(blockImage({ type: "image", uri: "file://host/etc/x.png" }), null)
   assert.equal(blockImage({ type: "image", uri: "https://example.com/a.png" }), "https://example.com/a.png")
 
   let s = startTurn(emptyAcpChat())
@@ -218,4 +221,17 @@ test("картинки ACP: в ответе, в результате инстр�
   r = applyUpdate(r, { sessionUpdate: "user_message_chunk", content: png }, true)
   assert.equal(r.items.length, 1)
   assert.deepEqual(r.items[0], { ...r.items[0], kind: "user", text: "что на картинке?", images: [url] })
+})
+
+test("ссылки на файлы в ответе: resource_link и resource становятся Markdown-ссылками", () => {
+  assert.equal(blockLink({ type: "resource_link", uri: "file:///home/u/my%20project/out.html", name: "out.html" }), "[out.html](/home/u/my%20project/out.html)")
+  assert.equal(blockLink({ type: "resource", resource: { uri: "file:///home/u/a.md", text: "# A" } }), "[a.md](/home/u/a.md)")
+  assert.equal(blockLink({ type: "resource_link", uri: "https://example.com/a.md", name: "a" }), null)
+  assert.equal(blockLink({ type: "text", text: "x" }), null)
+  let s = startTurn(emptyAcpChat())
+  s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Готово:" } })
+  s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: { type: "resource_link", uri: "file:///home/u/w/report.md", name: "report.md" } })
+  const last = s.items.at(-1)
+  assert.equal(last?.kind, "assistant")
+  assert.ok(last?.kind === "assistant" && last.text.includes("[report.md](/home/u/w/report.md)"))
 })

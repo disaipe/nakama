@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { emptyAcpChat, startTurn } from "../src/acp-chat.ts"
-import { fileUri, imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, turnStatus } from "../src/acp-input.ts"
+import { fileUri, imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, turnEnds, turnStatus } from "../src/acp-input.ts"
 import { completionToken, type ToolItem } from "../src/chat-model.ts"
 
 const commands = [
@@ -87,4 +87,14 @@ test("turnStatus: работающий инструмент в конце ход
   assert.equal(turnStatus({ ...s, items: [tool] }), "→ bash")
   assert.equal(turnStatus({ ...s, items: [{ ...tool, state: "done" }] }), null)
   assert.equal(turnStatus({ ...s, running: false, items: [tool] }), null)
+})
+
+test("кнопки у ответов: последний ответ хода и последний ответ сессии", () => {
+  const u = (id: string) => ({ kind: "user", id, text: "q" }) as never
+  const a = (id: string, text = "a") => ({ kind: "assistant", id, text }) as never
+  const tool = (id: string) => ({ kind: "tool", id }) as never
+  const r = turnEnds([u("u1"), a("a1"), tool("t1"), a("a2"), u("u2"), a("a3"), a("a4", "")])
+  assert.deepEqual([...r.answers], ["a2", "a3"])
+  assert.equal(r.last, "a3")
+  assert.deepEqual(turnEnds([u("u1")]), { answers: new Set(), last: null })
 })

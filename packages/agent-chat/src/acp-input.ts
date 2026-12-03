@@ -4,7 +4,7 @@
  * строка идущего хода. Чистые функции без React и `ctx` (тесты: `tests/acp-input.test.ts`).
  */
 import type { AcpChat, AcpCommand } from "./acp-chat.ts"
-import type { CompletionItem, CompletionToken } from "./chat-model.ts"
+import type { CompletionItem, CompletionToken, Item } from "./chat-model.ts"
 
 /** Сколько вариантов дополнения показывать. */
 const LIMIT = 50
@@ -94,4 +94,25 @@ export function turnStatus(s: AcpChat): string | null {
   if (!s.running) return null
   const last = s.items[s.items.length - 1]
   return last?.kind === "tool" && last.state === "running" ? `→ ${last.name}` : null
+}
+
+/**
+ * Ответы с кнопками: последний ответ с текстом в каждом ходе (до следующего сообщения
+ * пользователя) и последний ответ сессии (у него «Ветка»: ACP ветвит сессию целиком).
+ */
+export function turnEnds(items: readonly Item[]): { answers: Set<string>; last: string | null } {
+  const answers = new Set<string>()
+  let current: string | null = null
+  let last: string | null = null
+  for (const it of items) {
+    if (it.kind === "user") {
+      if (current) answers.add(current)
+      current = null
+    } else if (it.kind === "assistant" && it.text) {
+      current = it.id
+      last = it.id
+    }
+  }
+  if (current) answers.add(current)
+  return { answers, last }
 }

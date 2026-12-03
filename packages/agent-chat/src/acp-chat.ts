@@ -71,8 +71,9 @@ function blockText(content: unknown): string | null {
 }
 
 /**
- * Картинка блока содержимого ACP (`{type: "image", mimeType, data}` или `uri` по https) → адрес
- * для `<img>`; не картинка: `null`. Файловые `uri` не читаются (это делает ядро, пока нет).
+ * Картинка блока содержимого ACP (`{type: "image", mimeType, data}`, `uri` по https или `file://`)
+ * → адрес для `<img>` (`file:` → абсолютный путь: его читает ядро, только в папках сессий); не
+ * картинка: `null`.
  */
 export function blockImage(content: unknown): string | null {
   const c = obj(content)
@@ -81,7 +82,32 @@ export function blockImage(content: unknown): string | null {
   const data = str(c.data)
   if (data && /^image\/[\w.+-]+$/.test(mime) && /^[A-Za-z0-9+/=\s]+$/.test(data)) return `data:${mime};base64,${data.replace(/\s+/g, "")}`
   const uri = str(c.uri)
-  return uri && /^https:\/\//.test(uri) ? uri : null
+  if (uri && /^https:\/\//.test(uri)) return uri
+  return fileUriPath(uri)
+}
+
+/** `file:///a/b%20c.png` → `/a/b c.png`; другое: `null`. */
+export function fileUriPath(uri: string | null): string | null {
+  if (!uri || !/^file:\/\/\//i.test(uri)) return null
+  try {
+    return decodeURI(uri.replace(/^file:\/\//i, ""))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Ссылка на файл в ответе (`resource_link`, `resource` с `uri` файла) → Markdown-ссылка
+ * `[имя](/путь)`: в ленте она становится ссылкой на путь (просмотр, меню). Другое: `null`.
+ */
+export function blockLink(content: unknown): string | null {
+  const c = obj(content)
+  const uri = c.type === "resource_link" ? str(c.uri) : c.type === "resource" ? str(obj(c.resource).uri) : null
+  const path = fileUriPath(uri)
+  if (!path) return null
+  const name = (str(c.title) ?? str(c.name) ?? path.slice(path.lastIndexOf("/") + 1)).replace(/[[\]]/g, "")
+  // Адрес без `file:`: Markdown такие ссылки отбрасывает (как `javascript:`).
+  return `[${name}](${encodeURI(path)})`
 }
 
 /** Разобрать `configOptions` агента (неполные записи пропускаются). */
@@ -266,6 +292,8 @@ export function applyUpdate<S extends AcpChat>(s: S, update: unknown, replay = f
       if (text) next = appendChunk(s, text, kind === "agent_message_chunk" ? "text" : "reasoning")
       const image = kind === "agent_message_chunk" ? blockImage(u.content) : null
       if (image) next = appendImage(s, image)
+      const link = kind === "agent_message_chunk" ? blockLink(u.content) : null
+      if (link) next = appendChunk(s, `\n\n${link}\n\n`, "text")
       break
     }
     case "tool_call":

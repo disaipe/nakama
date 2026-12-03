@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { languageOf, pathFromHref, pathRef, tokenLines, viewKind } from "../src/path-links.ts"
+import { languageOf, pathFromHref, pathRef, resolveSessionPath, tokenLines, viewKind } from "../src/path-links.ts"
 
 test("пути в коде строки: относительные, от дома, от корня, со строками", () => {
   assert.deepEqual(pathRef(".scratch/agent-sql-tools/task.md"), { path: ".scratch/agent-sql-tools/task.md" })
@@ -81,4 +81,14 @@ test("токены подсветки по строкам", () => {
   ])
   assert.deepEqual(tokenLines("a\n\nb", null), [[{ text: "a" }], [], [{ text: "b" }]])
   assert.deepEqual(tokenLines("", null), [[]])
+})
+
+test("путь из ответа ACP-агента от папки сессии", () => {
+  assert.equal(resolveSessionPath("docs/a.md", "/home/u/w"), "/home/u/w/docs/a.md")
+  assert.equal(resolveSessionPath("./a/../b.md", "/home/u/w"), "/home/u/w/b.md")
+  assert.equal(resolveSessionPath("../x.md", "/home/u/w"), "/home/u/x.md")
+  assert.equal(resolveSessionPath("/etc/hosts", null), "/etc/hosts")
+  assert.equal(resolveSessionPath("a.md", null), null)
+  assert.equal(resolveSessionPath("~/a.md", "/home/u/w"), null)
+  assert.equal(resolveSessionPath("a\nb", "/home/u/w"), null)
 })
