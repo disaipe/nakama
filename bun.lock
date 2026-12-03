@@ -113,6 +113,7 @@
         "@codemirror/language": "^6.13.1",
         "@codemirror/legacy-modes": "^6.5.5",
         "@lezer/highlight": "^1.2.5",
+        "@tanstack/react-virtual": "3.14.31",
         "class-variance-authority": "^0.7.1",
         "cn": "^0.5.2",
         "lucide-react": "^1.75.0",

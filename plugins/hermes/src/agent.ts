@@ -46,7 +46,7 @@ import {
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
-import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "./work.ts"
+import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "@nakama/agent-chat/work.ts"
 import { parseStats, sameStats, type SessionStats } from "./session-stats.ts"
 import { matchRows, openTreeSessions } from "./tree-sessions.ts"
 import { branchThrough, findUserRow, questionOf, userOrdinal } from "./message-actions.ts"
@@ -97,21 +97,10 @@ export interface SessionRow {
   model: string
 }
 
-/** Вложение в сообщение: файл, выбранный в диалоге ядра (`path`), или картинка из буфера обмена (`base64`). */
-export interface Attachment {
-  id: string
-  kind: "image" | "file"
-  name: string
-  path?: string
-  base64?: string
-}
-
-/** Вариант автодополнения (`complete.slash` / `complete.path`). */
-export interface CompletionItem {
-  text: string
-  display: string
-  meta: string
-}
+/** Вложение и вариант автодополнения: общие с полем ввода пакета (`complete.slash` / `complete.path`). */
+import type { Attachment, CompletionItem } from "@nakama/agent-chat/chat-model.ts"
+import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
+export type { Attachment, CompletionItem }
 
 /** Провайдер и его модели (`model.options`). */
 export interface ModelProvider {
@@ -296,6 +285,12 @@ export class Agent {
       readText: (path, session) => ctx.hermes.readText(path, { ...this.scope, session }),
       openExternal: (path) => this.openExternal(path),
     }
+    this.composerHost = {
+      complete: (sessionId, token) => this.complete(sessionId, token),
+      pickFiles: (title) => ctx.hermes.pickFiles({ title }),
+      clipboardImage: () => ctx.hermes.clipboardImage(),
+      clipboardFiles: () => ctx.hermes.clipboardFiles(),
+    }
   }
 
   /** Соединение ядра этого состояния: подключение и профиль. */
@@ -310,6 +305,9 @@ export class Agent {
 
   /** Файлы агента для общего чата: читает ядро в соединении этого состояния (подключение, профиль). */
   readonly files: AgentFiles
+
+  /** Поле ввода общего чата: дополнение gateway, выбор файлов и буфер обмена ядра. */
+  readonly composerHost: ComposerHost
 
   /** Папка на машине Hermes: на хосте: окно выбора плагина, здесь: системный диалог. */
   pickFolder: (title: string) => Promise<string | null> = (title) => this.ctx.hermes.pickFolder({ title })
@@ -361,6 +359,11 @@ export class Agent {
   /** Субагенты и фоновые процессы сессии для строки у поля ввода (опрашивает открытый чат). */
   workOf(id: string): SessionWork {
     return this.work.get(id) ?? EMPTY_WORK
+  }
+
+  /** `subagent.roster` сообщил о живой фоновой работе сессии (`WorkSource` пакета). */
+  hasLiveWork(id: string): boolean {
+    return this.roster.has(id)
   }
 
   /** Перечитать работу сессии: `subagent.list` и `process.list` (нужна живая сессия: открытый чат). */

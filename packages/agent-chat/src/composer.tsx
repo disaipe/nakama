@@ -3,10 +3,9 @@ import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { FileIcon, ImageIcon, PaperclipIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react"
 
-import { Button } from "@nakama/agent-chat/ui/button.tsx"
-import { Textarea } from "@/components/ui/textarea"
-import type { Agent, Attachment, CompletionItem } from "./agent.ts"
-import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "@nakama/agent-chat/chat-model.ts"
+import { Button } from "./ui/button.tsx"
+import { Textarea } from "./ui/textarea.tsx"
+import { applyCompletion, completionToken, isImageName, pastedImageName, type Attachment, type CompletionItem, type CompletionToken } from "./chat-model.ts"
 import { Tip } from "@nakama/plugin-api/ui"
 
 /** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */
@@ -31,12 +30,28 @@ function readBase64(file: File): Promise<string> {
 }
 
 /**
+ * Что поле ввода просит у драйвера агента: варианты дополнения, выбор файлов и чтение буфера
+ * обмена ядром. Без необязательного метода нет и его возможности (нет `pickFiles`: нет скрепки).
+ */
+export interface ComposerHost {
+  /** Варианты для токена у курсора (`/команда`, путь); `sessionId: null`: новая сессия. */
+  complete(sessionId: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }>
+  /** Системный диалог выбора файлов; пустой список: отмена. */
+  pickFiles?(title: string): Promise<string[]>
+  /** Картинка из буфера обмена, которую WebKitGTK странице не отдал (base64), или `null`. */
+  clipboardImage?(): Promise<string | null>
+  /** Пути файлов, скопированных в файловом менеджере (`text/uri-list`). */
+  clipboardFiles?(): Promise<string[]>
+}
+
+/**
  * Поле сообщения: Enter: отправить, Shift+Enter: перенос, Esc: остановить ход.
- * `/…` и пути (`@file:`, `./`) дополняются вариантами gateway; скрепка и вставка картинки: вложения.
+ * `/…` и пути (`@file:`, `./`) дополняются вариантами драйвера; скрепка и вставка картинки: вложения.
+ * Подсказку в поле (`placeholder`) даёт плагин: она зависит от агента и его режима во время хода.
  */
 export function Composer({
   ctx,
-  agent,
+  host,
   sessionId,
   value,
   onChange,
@@ -47,10 +62,12 @@ export function Composer({
   running,
   onStop,
   autoFocus,
+  placeholder,
   testId,
+  testPrefix,
 }: {
   ctx: PluginContext
-  agent: Agent
+  host: ComposerHost
   /** Сессия для путей и команд; `null`: новая сессия (пути не дополняются). */
   sessionId: string | null
   value: string
@@ -63,7 +80,10 @@ export function Composer({
   running?: boolean
   onStop?: () => void
   autoFocus?: boolean
+  placeholder: string
   testId: string
+  /** Начало `data-testid` частей поля (`<prefix>-send`, `<prefix>-attach` …). */
+  testPrefix: string
 }) {
   const t = useT(ctx)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -94,7 +114,7 @@ export function Composer({
     // Другое слово или другой вид (команда ↔ путь): старые варианты сразу прочь, не дожидаясь новых.
     setCompletion((c) => (c && (c.token.kind !== token.kind || c.token.start !== token.start) ? null : c))
     timer.current = setTimeout(() => {
-      void agent.complete(sessionId, token).then((r) => {
+      void host.complete(sessionId, token).then((r) => {
         if (seq !== request.current) return // пока ждали, текст изменился
         setCompletion(r.items.length ? { token, items: r.items, replaceFrom: r.replaceFrom, index: 0 } : null)
       })
@@ -116,10 +136,6 @@ export function Composer({
     setCompletion(null)
     onSend(how)
   }
-  // Во время хода Enter идёт по настройке Hermes, кнопка всегда в очередь.
-  const busy = sessionId ? agent.busyModeOf(sessionId) : "queue"
-  const hint = !running ? t("composer.hint") : busy === "interrupt" ? t("composer.redirectHint") : busy === "steer" ? t("composer.steerHint") : t("composer.queueHint")
-
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
     const c = completion
@@ -158,7 +174,8 @@ export function Composer({
   }
 
   const pick = async () => {
-    const paths = await ctx.hermes.pickFiles({ title: t("attach.pick") })
+    if (!host.pickFiles) return
+    const paths = await host.pickFiles(t("attach.pick"))
     if (!paths.length) return
     onAttachments([...attachments, ...fromPaths(paths)])
     area.current?.focus()
@@ -177,22 +194,22 @@ export function Composer({
     const data = e.clipboardData
     const images = [...data.files].filter((f) => f.type.startsWith("image/"))
     const copiedFiles = data.types.includes("text/uri-list") || [...data.files].some((f) => !f.type.startsWith("image/"))
-    if (!copiedFiles && images.length === 0 && !data.getData("text/plain") && !data.types.includes("text/html")) {
+    if (host.clipboardImage && !copiedFiles && images.length === 0 && !data.getData("text/plain") && !data.types.includes("text/html")) {
       e.preventDefault()
       ctx.log.info("paste without data, types:", [...data.types])
-      void ctx.hermes.clipboardImage().then((base64) => {
+      void host.clipboardImage().then((base64) => {
         if (!base64) return
         const name = pastedImageName(new Date())
         onAttachments([...attachments, { id: crypto.randomUUID(), kind: "image", name, base64 }])
       })
       return
     }
-    if (copiedFiles) {
+    if (copiedFiles && host.clipboardFiles) {
       e.preventDefault()
       const text = data.getData("text/plain")
       const el = e.currentTarget
       const [from, to] = [el.selectionStart, el.selectionEnd]
-      void ctx.hermes.clipboardFiles().then((paths) => {
+      void host.clipboardFiles().then((paths) => {
         if (paths.length) onAttachments([...attachments, ...fromPaths(paths)])
         else if (text) onChange(value.slice(0, from) + text + value.slice(to)) // не файлы: вставить текст, как обычно
       })
@@ -214,7 +231,7 @@ export function Composer({
   return (
     <div className="flex shrink-0 flex-col gap-1.5">
       {attachments.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" data-testid="hermes-attachments">
+        <div className="flex flex-wrap gap-1.5" data-testid={`${testPrefix}-attachments`}>
           {attachments.map((a) => (
             <span key={a.id} data-attachment={a.kind} className="flex max-w-64 items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-1.5 text-xs">
               {a.kind === "image" ? <ImageIcon className="size-3.5 shrink-0" /> : <FileIcon className="size-3.5 shrink-0" />}
@@ -239,7 +256,7 @@ export function Composer({
         {completion && (
           <ul
             role="listbox"
-            data-testid="hermes-completions"
+            data-testid={`${testPrefix}-completions`}
             className="absolute bottom-full left-0 z-20 mb-1 max-h-64 w-full max-w-xl overflow-y-auto rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
           >
             {completion.items.map((item, i) => (
@@ -269,7 +286,7 @@ export function Composer({
           value={value}
           autoFocus={autoFocus}
           rows={2}
-          placeholder={hint}
+          placeholder={placeholder}
           onChange={(e) => {
             onChange(e.target.value)
             lookup(e.target.value, e.target.selectionStart)
@@ -283,21 +300,23 @@ export function Composer({
           className="max-h-60 min-h-16 resize-none"
         />
         <div className="flex shrink-0 flex-col gap-1.5">
-          <Tip content={t("attach.add")}>
-            <Button size="icon" variant="ghost" aria-label={t("attach.add")} data-testid="hermes-attach" disabled={disabled} onClick={() => void pick()}>
-              <PaperclipIcon />
-            </Button>
-          </Tip>
+          {host.pickFiles && (
+            <Tip content={t("attach.add")}>
+              <Button size="icon" variant="ghost" aria-label={t("attach.add")} data-testid={`${testPrefix}-attach`} disabled={disabled} onClick={() => void pick()}>
+                <PaperclipIcon />
+              </Button>
+            </Tip>
+          )}
           {/* Ход идёт и поле пустое: на месте «Отправить» стоит «Остановить»; набран текст: он встанет в очередь. */}
           {running && onStop && !canSend ? (
             <Tip content={t("composer.stop")}>
-              <Button size="icon" variant="secondary" aria-label={t("composer.stop")} data-testid="hermes-stop" onClick={onStop}>
+              <Button size="icon" variant="secondary" aria-label={t("composer.stop")} data-testid={`${testPrefix}-stop`} onClick={onStop}>
                 <SquareIcon className="fill-current" />
               </Button>
             </Tip>
           ) : (
             <Tip content={running ? t("composer.queue") : t("composer.send")}>
-              <Button size="icon" aria-label={running ? t("composer.queue") : t("composer.send")} data-testid="hermes-send" disabled={!canSend} onClick={() => send(running ? "queue" : undefined)}>
+              <Button size="icon" aria-label={running ? t("composer.queue") : t("composer.send")} data-testid={`${testPrefix}-send`} disabled={!canSend} onClick={() => send(running ? "queue" : undefined)}>
                 <SendHorizontalIcon />
               </Button>
             </Tip>

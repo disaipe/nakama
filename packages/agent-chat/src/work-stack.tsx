@@ -3,12 +3,22 @@ import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
-import type { Agent } from "./agent.ts"
-import { formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
+import { EMPTY_WORK, formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SessionWork, type SubagentWork, type WorkState } from "./work.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 /** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
 const WORK_POLL_MS = 5000
+
+/**
+ * Фоновая работа сессии у драйвера (субагенты, процессы). Объект один на всё время жизни
+ * драйвера: он в зависимостях эффекта опроса.
+ */
+export interface WorkSource {
+  workOf(id: string): SessionWork
+  /** Сервис сообщил о живой фоновой работе сессии: опрос продолжается и после хода. */
+  hasLiveWork(id: string): boolean
+  refreshWork(id: string): Promise<void>
+}
 
 function StateMark({ state }: { state: WorkState }) {
   if (state === "running") return <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
@@ -20,17 +30,18 @@ function StateMark({ state }: { state: WorkState }) {
  * Строка состояния над полем ввода: идущий ход (`status`: «→ инструмент» и т. п.) и фоновая
  * работа сессии (субагенты, процессы) со сводкой и раскрываемым списком (команда процесса,
  * хвост его вывода; цель субагента, последний инструмент). Один индикатор на всё: ход и фон
- * не дублируют друг друга, и строка не уезжает с прокруткой ленты.
+ * не дублируют друг друга, и строка не уезжает с прокруткой ленты. Без `work` (у агента нет
+ * сведений о фоне): только строка идущего хода.
  */
 export function WorkStack({
   ctx,
-  agent,
+  work: source,
   id,
   running,
   status,
 }: {
   ctx: PluginContext
-  agent: Agent
+  work?: WorkSource
   id: string
   running: boolean
   status: string | null
@@ -39,18 +50,19 @@ export function WorkStack({
   const [open, setOpen] = useSetting(ctx, "workOpen", false)
   const [shown, setShown] = useState<string | null>(null)
   useSyncExternalStore(memory.subscribe, () => memory.revision)
-  const work = agent.workOf(id)
-  const busy = agent.roster.has(id)
+  const work = source ? source.workOf(id) : EMPTY_WORK
+  const busy = source ? source.hasLiveWork(id) : false
 
   useEffect(() => {
+    if (!source) return
     const tick = () => {
-      const now = runningCount(agent.workOf(id))
-      if (running || agent.roster.has(id) || now.subagents || now.processes) void agent.refreshWork(id)
+      const now = runningCount(source.workOf(id))
+      if (running || source.hasLiveWork(id) || now.subagents || now.processes) void source.refreshWork(id)
     }
-    void agent.refreshWork(id)
+    void source.refreshWork(id)
     const timer = setInterval(tick, WORK_POLL_MS)
     return () => clearInterval(timer)
-  }, [agent, id, running, busy])
+  }, [source, id, running, busy])
 
   const key = (kind: string, x: { id: string }) => `${kind}:${x.id}`
   const { subagents, processes } = memory.visible(id, work)
@@ -92,7 +104,7 @@ export function WorkStack({
     const expanded = shown === k
     return (
       <li key={k} data-hermes-work-process={p.id} data-state={p.state}>
-        <Tip content={t(expanded ? "work.hideOutput" : "work.showOutput")}>
+        <Tip content={expanded ? t("work.hideOutput") : t("work.showOutput")}>
           <button
             type="button"
             className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"

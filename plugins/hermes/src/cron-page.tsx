@@ -9,7 +9,7 @@ import { AlarmClockIcon, PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesI
 
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
-import { Textarea } from "@/components/ui/textarea"
+import { Textarea } from "@nakama/agent-chat/ui/textarea.tsx"
 import type { Agent } from "./agent.ts"
 import { cronOf, CRON_PAGE, type CronForm } from "./cron.ts"
 import { cronStatus, cronSummary, DELIVER_OPTIONS, formatWhen, jobTitle, parseRepeat, runsOf, SCHEDULE_PRESETS, visibleJobs, type CronJob, type CronStatus } from "./cron-model.ts"

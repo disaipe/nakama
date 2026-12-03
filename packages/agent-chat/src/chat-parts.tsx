@@ -2,7 +2,7 @@ import { memo, useState } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, MessageCircleQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon } from "lucide-react"
+import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, MessageCircleQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
 
 import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type ClarifyStage, type Item, type Question, type ToolItem } from "./chat-model.ts"
 import { contextMeter, kilo } from "./context-meter.ts"
@@ -125,6 +125,23 @@ const clock = (ctx: PluginContext, t: number | undefined, format: TimeFormat) =>
 
 /** Формат часов из настроек: компонент перерисуется при смене (сообщения под `memo`). */
 const useTimeFormat = (ctx: PluginContext) => timeFormatOf(useSetting(ctx, "timeFormat", "24h")[0])
+
+/** Отметка «в очереди» под своим сообщением, пока агент его не принял; крестик: снять из очереди. */
+export function QueuedMark({ ctx, onCancel }: { ctx: PluginContext; /** Агент умеет снять сообщение из очереди. */ onCancel?: () => void }) {
+  const t = useT(ctx)
+  return (
+    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+      <span>{t("queued")}</span>
+      {onCancel && (
+        <Tip content={t("queuedCancel")}>
+          <button type="button" className="rounded p-0.5 hover:bg-muted hover:text-foreground" aria-label={t("queuedCancel")} onClick={onCancel}>
+            <XIcon className="size-3" />
+          </button>
+        </Tip>
+      )}
+    </div>
+  )
+}
 
 /** Время сообщения: видно всегда, полная дата в подсказке. */
 export function MessageTime({ ctx, time }: { ctx: PluginContext; time?: number }) {

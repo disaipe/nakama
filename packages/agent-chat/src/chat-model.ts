@@ -244,6 +244,22 @@ export function addUserInput<S extends ChatState>(s: S, text: string, inputId: s
 
 // ---------- ввод: автодополнение и вложения ----------
 
+/** Вложение сообщения: картинка или файл, путём (выбран пользователем) или байтами (из буфера). */
+export interface Attachment {
+  id: string
+  kind: "image" | "file"
+  name: string
+  path?: string
+  base64?: string
+}
+
+/** Вариант автодополнения: что подставить, что показать, пояснение. */
+export interface CompletionItem {
+  text: string
+  display: string
+  meta: string
+}
+
 /** Что дополнять у курсора: команда (`/…` в начале) или путь (слово у курсора). */
 export interface CompletionToken {
   kind: "slash" | "path"

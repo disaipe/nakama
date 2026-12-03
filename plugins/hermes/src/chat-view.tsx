@@ -1,9 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { useVirtualizer } from "@tanstack/react-virtual"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
-  AlertTriangleIcon,
   BotIcon,
   BrainIcon,
   ChevronDownIcon,
@@ -17,7 +15,6 @@ import {
   PlugZapIcon,
   RefreshCwIcon,
   ShieldQuestionIcon,
-  XIcon,
 } from "lucide-react"
 import { LogInIcon, TriangleAlertIcon } from "lucide-react"
 
@@ -26,21 +23,22 @@ import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import type { Agent, Attachment } from "./agent.ts"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { CHAT_FONT_SIZE_DEFAULT, chatFontVars } from "@nakama/agent-chat/chat-font.ts"
-import { WorkStack } from "./work-stack.tsx"
+import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
 import { ModelPicker, type Route } from "./model-picker.tsx"
-import { Composer } from "./composer.tsx"
+import { Composer } from "@nakama/agent-chat/composer.tsx"
+import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
+import { useChatDraft } from "@nakama/agent-chat/draft.ts"
 import { Markdown, Plain } from "@nakama/agent-chat/markdown.tsx"
 import { turnAnswers } from "./message-actions.ts"
 import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
 import { MessageImage } from "@nakama/agent-chat/message-image.tsx"
-import { KeptOpen } from "@nakama/agent-chat/kept-open.ts"
-import { ClarifyCard, ContextMeter, MachineRunView, MessageTime, Notice, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { ClarifyCard, ContextMeter, MachineRunView, MessageTime, Notice, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import { type Question } from "./model.ts"
 import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
 import { MediaCard, type MediaHost } from "@nakama/agent-chat/media-card.tsx"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
-import { anchoredOffset, estimateRow, rowIndexOf, rowKey, type Row } from "@nakama/agent-chat/chat-rows.ts"
+import { rowIndexOf } from "@nakama/agent-chat/chat-rows.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 /** Плашка подключения: подключаемся, переподключаемся, не вышло, нужен вход, Hermes устарел. */
@@ -190,7 +188,7 @@ export function NewChat({ ctx, agent, draft }: { ctx: PluginContext; agent: Agen
       </div>
       <Composer
         ctx={ctx}
-        agent={agent}
+        host={agent.composerHost}
         sessionId={null}
         value={text}
         onChange={setText}
@@ -199,7 +197,9 @@ export function NewChat({ ctx, agent, draft }: { ctx: PluginContext; agent: Agen
         onSend={() => void send()}
         disabled={busy || !agent.connected}
         autoFocus={focused}
+        placeholder={composerHint(t, agent, null, false)}
         testId="hermes-new-input"
+        testPrefix="hermes"
       />
     </div>
   )
@@ -218,106 +218,12 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
   const s = chat.state
   const answers = turnAnswers(s.items)
   const row = agent.row(id)
-  const scroller = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
+  const feed = useRef<ChatFeedHandle>(null)
   // Лента виртуальная: в DOM только видимые сообщения и запас вокруг (длинная сессия: тысячи строк).
   const rows = useMemo(
     () => groupRuns(visibleItems(s.items, { tools: showTools, reasoning: showReasoning }), (it) => (it.kind === "machine" ? it : null)),
     [s.items, showTools, showReasoning],
   )
-  const keys = useMemo(() => rows.map(rowKey), [rows])
-  // Высота шапки ленты («Показать ранние», ошибка): отступ списка от начала прокрутки.
-  const head = useRef<HTMLDivElement>(null)
-  const [headHeight, setHeadHeight] = useState(12)
-  useEffect(() => {
-    const el = head.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setHeadHeight(el.offsetHeight))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  // Раскрытые карточки (инструменты, уведомления) переживают уход сообщения за край ленты.
-  const [opened] = useState(() => new Set<string>())
-  // Видимое место ленты: верхняя нарисованная строка и её отступ от края области. В WebKit нет
-  // привязки прокрутки: когда меняются высоты строк выше (первое измерение, догрузилась картинка) или
-  // сверху добавились ранние сообщения, после отрисовки и до кадра возвращаем эту строку на место.
-  const list = useRef<HTMLDivElement>(null)
-  const anchor = useRef<{ key: string; delta: number } | null>(null)
-  // eslint-disable-next-line react-hooks/incompatible-library -- значения виртуализатора читаются только при отрисовке ленты
-  const virt = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scroller.current,
-    estimateSize: (i) => estimateRow(rows[i] as Row<{ id: string; kind: string; text?: string }>),
-    getItemKey: (i) => keys[i]!,
-    // Запас строк за краем: входящая в экран строка уже измерена (шаг колеса или PageUp: сотни px).
-    overscan: 24,
-    scrollMargin: headHeight,
-    // Открытый чат начинается снизу.
-    initialOffset: () => Number.MAX_SAFE_INTEGER,
-  })
-  useLayoutEffect(() => {
-    // Свои поправки прокрутки библиотеки выключены: она сверяет «строка выше экрана» по устаревшим
-    // позициям и при прокрутке вверх пропускает часть строк: место держит `keepPlace`.
-    virt.shouldAdjustScrollPositionOnItemSizeChange = () => false
-  }, [virt])
-  // Прокрутка, при которой запомнено место: сдвинул кто-то другой (пользователь, «Показать в чате»),
-  // место запоминается заново, а не возвращается.
-  const placedAt = useRef(0)
-  function capture() {
-    const el = scroller.current
-    const box = list.current
-    if (!el || !box) return
-    if (stick.current) {
-      placedAt.current = el.scrollTop
-      return
-    }
-    const top = el.getBoundingClientRect().top
-    let best: { key: string; delta: number } | null = null
-    for (const row of box.children as HTMLCollectionOf<HTMLElement>) {
-      const r = row.getBoundingClientRect()
-      if (r.bottom > top && (!best || r.top - top < best.delta)) best = { key: row.dataset.key!, delta: r.top - top }
-    }
-    // Строки для этого места ещё не нарисованы (над первой пусто): запомнить после отрисовки,
-    // прокрутка остаётся «сдвинутой», и эффект после отрисовки вызовет `capture` снова.
-    if (!best || (best.delta > 1 && el.scrollTop > headHeight)) return
-    anchor.current = best
-    placedAt.current = el.scrollTop
-  }
-  // После каждой отрисовки, до кадра: внизу: держаться низа; прокрутку двигали: запомнить место;
-  // иначе (поменялись высоты, сверху добавились сообщения): вернуть запомненную строку на место.
-  useLayoutEffect(() => {
-    const el = scroller.current
-    if (!el) return
-    // Прокрутку сдвинули (библиотека перерисовывает ленту прямо из события прокрутки, раньше
-    // `onScroll`): сначала понять, внизу ли теперь, и запомнить место, а не тянуть назад.
-    if (Math.abs(el.scrollTop - placedAt.current) >= 1) {
-      stick.current = atBottom(el)
-      return capture()
-    }
-    if (stick.current) {
-      el.scrollTop = el.scrollHeight
-      placedAt.current = el.scrollTop
-      return
-    }
-    const a = anchor.current
-    if (!a) return
-    const row = list.current?.querySelector<HTMLElement>(`:scope > [data-key="${CSS.escape(a.key)}"]`)
-    if (row) {
-      const d = row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.delta
-      if (Math.abs(d) >= 1) el.scrollTop += d
-    } else {
-      // Строки нет в DOM (сверху добавились сообщения, она вне отрисованного): по расчётным позициям.
-      virt.getVirtualItems()
-      const top = anchoredOffset(keys, virt.measurementsCache.map((m) => m.start), a)
-      if (top !== null) el.scrollTop = top
-    }
-    placedAt.current = el.scrollTop
-  })
-  const loadOlder = () => {
-    stick.current = false
-    capture()
-    void agent.loadOlder(id)
-  }
   // «Показать в чате» из правой панели.
   const reveal = agent.revealRequest?.id === id ? agent.revealRequest : null
   useEffect(() => {
@@ -325,21 +231,10 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
     agent.doneReveal(reveal.rev)
     const i = rowIndexOf(rows, reveal.itemId)
     if (i < 0) return
-    stick.current = false
-    virt.scrollToIndex(i, { align: "center" })
-  }, [agent, reveal, rows, virt])
-  const [draft, setDraft] = useState(() => ctx.settings.get<Record<string, string>>("drafts", {})[id] ?? "")
-
+    feed.current?.scrollToIndex(i)
+  }, [agent, reveal, rows])
   // Черновик сообщения переживает переключение вкладок и перезапуск.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const all = { ...ctx.settings.get<Record<string, string>>("drafts", {}) }
-      if (draft) all[id] = draft
-      else delete all[id]
-      ctx.settings.set("drafts", all)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [ctx, draft, id])
+  const [draft, setDraft] = useChatDraft(ctx, id)
 
   // Команда вернула текст для поля ввода (`prefill`).
   const request = agent.uiRequest
@@ -357,7 +252,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
   const attachments = agent.attachmentsOf(id)
   const send = (how?: "queue") => {
     if (!draft.trim() && !attachments.length) return
-    stick.current = true
+    feed.current?.stickToBottom()
     void agent.submit(id, draft, attachments, how)
     setDraft("")
     agent.setAttachments(id, [])
@@ -376,73 +271,32 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
           <ContextMeter ctx={ctx} used={s.usage.contextTokens} limit={s.usage.contextLength} compressions={agent.statsOf(id)?.compressions ?? 0} onOpen={() => void agent.refreshStats(id)} />
         )}
       </div>
-      <div
-        ref={scroller}
-        data-testid="hermes-messages"
-        className="hm-chat relative min-h-0 flex-1 overflow-y-auto rounded-lg border"
+      <ChatFeed
+        ref={feed}
+        ctx={ctx}
+        rows={rows}
+        itemCount={s.items.length}
+        renderRow={(item) =>
+          isRun(item) ? <MachineRunView ctx={ctx} run={item} /> : <ItemView ctx={ctx} agent={agent} id={id} item={item} answer={answers.has(item.id)} busy={s.running} />
+        }
+        hasOlder={!!chat.olderCursor}
+        loadingOlder={chat.loadingOlder}
+        onLoadOlder={() => void agent.loadOlder(id)}
+        loading={chat.loading}
+        error={chat.error}
+        onRetry={() => void agent.load(id)}
+        footer={s.questions.map((q) => (
+          <QuestionCard key={q.key} ctx={ctx} onAnswer={(v) => void agent.answer(id, q, v)} onClarify={(answers) => void agent.answerClarify(id, q, answers)} q={q} />
+        ))}
+        wide={wide}
         style={fontVars}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          stick.current = atBottom(el)
-          // Отголосок своей же поправки: место уже верное.
-          if (Math.abs(el.scrollTop - placedAt.current) >= 1) capture()
-        }}
-      >
-        <div className={cn("mx-auto w-full px-4", !wide && "max-w-3xl")}>
-          <div ref={head} className="flex flex-col gap-3 pt-3 has-[*]:pb-3">
-            {chat.olderCursor && (
-              <Button variant="ghost" size="sm" className="self-center" disabled={chat.loadingOlder} onClick={loadOlder}>
-                {chat.loadingOlder ? <Spinner /> : null}
-                {t("history.older")}
-              </Button>
-            )}
-            {chat.loading && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.loading")}</p>}
-            {chat.error && (
-              <div className="flex items-center gap-2 rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
-                <AlertTriangleIcon className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1">{t("history.error", { reason: chat.error })}</span>
-                <Button size="sm" variant="outline" onClick={() => void agent.load(id)}>
-                  {t("conn.retry")}
-                </Button>
-              </div>
-            )}
-            {!chat.loading && !chat.error && s.items.length === 0 && <p className="text-sm text-muted-foreground">{t("history.empty")}</p>}
-          </div>
-          <KeptOpen.Provider value={opened}>
-            <div ref={list} className="relative w-full" style={{ height: virt.getTotalSize() }} data-hermes-rows={rows.length}>
-              {virt.getVirtualItems().map((v) => {
-                const item = rows[v.index]!
-                return (
-                  <div
-                    key={v.key}
-                    data-index={v.index}
-                    data-key={v.key}
-                    ref={virt.measureElement}
-                    className="absolute top-0 left-0 flex w-full flex-col pb-3"
-                    style={{ transform: `translateY(${v.start - headHeight}px)` }}
-                  >
-                    {isRun(item) ? (
-                      <MachineRunView ctx={ctx} run={item} />
-                    ) : (
-                      <ItemView ctx={ctx} agent={agent} id={id} item={item} answer={answers.has(item.id)} busy={s.running} />
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </KeptOpen.Provider>
-          <div className="flex flex-col gap-3 has-[*]:pb-3">
-            {s.questions.map((q) => (
-              <QuestionCard key={q.key} ctx={ctx} onAnswer={(v) => void agent.answer(id, q, v)} onClarify={(answers) => void agent.answerClarify(id, q, answers)} q={q} />
-            ))}
-          </div>
-        </div>
-      </div>
+        testPrefix="hermes"
+      />
       <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")} style={fontVars}>
-        <WorkStack ctx={ctx} agent={agent} id={id} running={s.running} status={s.running ? s.status : null} />
+        <WorkStack ctx={ctx} work={agent} id={id} running={s.running} status={s.running ? s.status : null} />
         <Composer
           ctx={ctx}
-          agent={agent}
+          host={agent.composerHost}
           sessionId={id}
           value={draft}
           onChange={setDraft}
@@ -453,11 +307,20 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
           running={s.running}
           onStop={() => void agent.interrupt(id)}
           autoFocus={focused}
+          placeholder={composerHint(t, agent, id, s.running)}
           testId="hermes-input"
+          testPrefix="hermes"
         />
       </div>
     </>
   )
+}
+
+/** Подсказка в поле: во время хода Enter идёт по настройке Hermes (`busy`), кнопка всегда в очередь. */
+function composerHint(t: (key: string) => string, agent: Agent, sessionId: string | null, running: boolean): string {
+  if (!running) return t("composer.hint")
+  const busy = sessionId ? agent.busyModeOf(sessionId) : "queue"
+  return busy === "interrupt" ? t("composer.redirectHint") : busy === "steer" ? t("composer.steerHint") : t("composer.queueHint")
 }
 
 /** Вид всех чатов: ширина текста, вызовы инструментов, рассуждения (те же пункты в настройках). */
@@ -548,8 +411,6 @@ function NewModelButton({ ctx, agent, route, onChange }: { ctx: PluginContext; a
   )
 }
 
-/** Лента у нижнего края: новые сообщения тянут её вниз. */
-const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40
 
 /**
  * Сообщение чата. Под `memo`: перерисовывается, только когда изменилось само сообщение (элементы
@@ -609,23 +470,7 @@ function UserBubble({ ctx, agent, id, item, busy }: { ctx: PluginContext; agent:
           </div>
         )}
       </div>
-      {item.queued && (
-        <div className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span>{t("queued")}</span>
-          {item.admissionId && (
-            <Tip content={t("queuedCancel")}>
-              <button
-                type="button"
-                className="rounded p-0.5 hover:bg-muted hover:text-foreground"
-                aria-label={t("queuedCancel")}
-                onClick={() => void agent.cancelQueued(id, item.admissionId!)}
-              >
-                <XIcon className="size-3" />
-              </button>
-            </Tip>
-          )}
-        </div>
-      )}
+      {item.queued && <QueuedMark ctx={ctx} onCancel={item.admissionId ? () => void agent.cancelQueued(id, item.admissionId!) : undefined} />}
       {item.failed && <div className="text-xs text-destructive">{t("sendFailed", { reason: item.failed })}</div>}
       {!item.queued && !item.failed && (
         <div className="flex items-center">

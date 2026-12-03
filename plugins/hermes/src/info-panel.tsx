@@ -22,7 +22,7 @@ import { mediaFolder, mediaKind, mediaName } from "@nakama/agent-chat/media.ts"
 import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
 import { timeFormatOf, timeStamp } from "@nakama/agent-chat/time-stamp.ts"
-import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
+import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "@nakama/agent-chat/work.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 /** Пока идёт ход, контекст и токены растут: перечитывать (событий о них по ходу нет). */
