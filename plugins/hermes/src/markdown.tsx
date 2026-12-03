@@ -52,7 +52,7 @@ function CodeBlock({ ctx, code, info }: { ctx: PluginContext; code: string; info
 
 /**
  * Ответ агента в Markdown (GFM: таблицы, списки задач). Ссылки не открываются в окне
- * приложения (у плагинов нет `openUrl`), щелчок копирует адрес; картинки показываются ссылкой.
+ * приложения: щелчок копирует адрес, Ctrl+щелчок открывает в браузере; картинки показываются ссылкой.
  */
 export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: PluginContext; text: string; /** Ответ агента: `MEDIA:` в тексте ссылкой на файл. */ media?: MediaHost }) {
   const components = useMemo<Components>(
@@ -96,7 +96,12 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
               className="text-primary underline underline-offset-2"
               onClick={(e) => {
                 e.preventDefault()
-                if (href) void copyText(ctx, href, "linkCopied")
+                if (!href) return
+                if (e.ctrlKey || e.metaKey) {
+                  ctx.ui.openUrl(href).catch((err: unknown) =>
+                    ctx.ui.toast(ctx.i18n.t("errors.openLink"), { kind: "error", description: err instanceof Error ? err.message : String(err) }),
+                  )
+                } else void copyText(ctx, href, "linkCopied")
               }}
             >
               {code ? <code className={INLINE_CODE}>{label}</code> : children}

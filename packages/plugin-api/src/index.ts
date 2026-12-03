@@ -1665,6 +1665,11 @@ export interface PluginUI {
   contextMenu(event: { clientX: number; clientY: number; currentTarget?: EventTarget | null }, items: MenuItem[]): void
   /** Диалог подтверждения; `true`: пользователь подтвердил. */
   confirm(options: ConfirmOptions): Promise<boolean>
+  /**
+   * Внешняя ссылка в браузере (программе по умолчанию). Только `http:`, `https:` и `mailto:`;
+   * другой адрес: отказ (`Error`). Ошибку показывает плагин.
+   */
+  openUrl(url: string): Promise<void>
 }
 
 export interface PluginContext {

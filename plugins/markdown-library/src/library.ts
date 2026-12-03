@@ -13,7 +13,6 @@ import { markdownEditing } from "./editing"
 import { headingLine, headingsInText, splitAnchor, type LinkInfo } from "./link-edit"
 import { headingsOf } from "./outline"
 import { resolveWiki } from "./wiki"
-import { openUrl } from "@tauri-apps/plugin-opener"
 import { findInText, linksTo, type Match } from "./search"
 import { isFavorite, movedFavorites, removedFavorites, toggleFavorite, type Favorite } from "./favorites"
 import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl, SUPPORTED_EXTENSIONS } from "./paths"
@@ -251,7 +250,7 @@ export class Library extends Observable {
       path = target ? resolveWiki(target, from.path, await this.assets.ready(from.root)) : from.path
     } else {
       if (isExternal(link.url)) {
-        if (/^(https?|mailto):/i.test(link.url)) await openUrl(link.url)
+        if (/^(https?|mailto):/i.test(link.url)) await this.ctx.ui.openUrl(link.url)
         return
       }
       const split = splitAnchor(link.url)

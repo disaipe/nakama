@@ -10,7 +10,6 @@ import {
 } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { WrapTextIcon } from "lucide-react"
-import { openUrl } from "@tauri-apps/plugin-opener"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkFrontmatter from "remark-frontmatter"
 import remarkGfm from "remark-gfm"
@@ -119,7 +118,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
       e.preventDefault()
       if (!href || href.startsWith("#")) return
       if (isExternal(href)) {
-        if (/^(https?|mailto):/i.test(href)) void openUrl(href)
+        if (/^(https?|mailto):/i.test(href)) void ctx.ui.openUrl(href).catch((e) => ctx.log.warn("openUrl", href, e))
         return
       }
       const path = resolveRelative(file.path, stripUrl(href))

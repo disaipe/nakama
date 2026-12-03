@@ -5,6 +5,7 @@
 import { Channel, invoke, isTauri, type InvokeOptions } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
+import { openUrl } from "@tauri-apps/plugin-opener"
 import {
   API_VERSION,
   FileError,
@@ -1031,6 +1032,10 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
           confirmDialog.get()?.resolve(false)
           confirmDialog.set({ pluginId: id, options, resolve })
         }),
+      openUrl: async (url) => {
+        if (!/^(https?:\/\/|mailto:)/i.test(url.trim())) throw new Error(`unsupported link: ${url}`)
+        await openUrl(url.trim())
+      },
     },
     terminal: {
       profiles: async () => {

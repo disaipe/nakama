@@ -69,6 +69,7 @@ export default definePlugin({
 - **Состояние плагина** вне React: класс с подпиской и хук `useSyncExternalStore` (образец: `plugins/markdown-library/src/observable.ts`: `Observable` + `useObservable`). Не создавайте контексты React ради этого.
 - **Асинхронный `activate`** допустим, но окно ждёт его: долгую загрузку (`void lib.load()`) запускайте без `await`.
 - Ошибки, которые пользователь должен увидеть: `ctx.ui.toast(..., { kind: "error" })`; остальное: `ctx.log`.
+- Внешняя ссылка в браузере: `ctx.ui.openUrl(url)` (только `http(s)`/`mailto`, иначе отказ); ссылки, открывающие окно приложения, не делать.
 
 ## 3. Страницы и панели
 
