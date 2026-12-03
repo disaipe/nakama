@@ -25,7 +25,6 @@ import {
   GitBranchIcon,
   HomeIcon,
   ListFilterIcon,
-  LoaderCircleIcon,
   PencilIcon,
   PinIcon,
   PinOffIcon,
@@ -60,6 +59,7 @@ import {
 import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "./project-look.tsx"
 import { HERMES_SOURCE, knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "./sources.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
@@ -316,7 +316,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || s.preview || t("untitled")}</span>
           {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). */}
           {status === "working" ? (
-            <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-spinner="" />
+            <Spinner role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 text-muted-foreground" data-hermes-spinner="" />
           ) : (
             <StatusDot status={status} work={agent.roster.get(s.id)} tip={false} />
           )}
@@ -509,7 +509,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
           <span className="min-w-0 flex-1 truncate">{lane.label}</span>
           {/* Свёрнута, а в ней идёт ход: крутилка, как у строки сессии. */}
           {hiddenStatus === "working" ? (
-            <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-hermes-lane-status="working" />
+            <Spinner role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 text-muted-foreground" data-hermes-lane-status="working" />
           ) : (
             <StatusDot status={hiddenStatus} attr={{ "data-hermes-lane-status": hiddenStatus }} tip={false} />
           )}
@@ -632,7 +632,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
               </span>
               {/* Свёрнуто, а в нём идёт ход: крутилка, как у строки сессии. */}
               {connHidden === "working" ? (
-                <LoaderCircleIcon role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 animate-spin" data-hermes-conn-status="working" />
+                <Spinner role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0" data-hermes-conn-status="working" />
               ) : (
                 <StatusDot status={connHidden} attr={{ "data-hermes-conn-status": connHidden }} />
               )}

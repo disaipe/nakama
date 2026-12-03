@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { ArrowLeftToLineIcon, ArrowRightToLineIcon, LoaderCircleIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
+import { ArrowLeftToLineIcon, ArrowRightToLineIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
 import { cn } from "cn"
 import type { MenuItem } from "@nakama/plugin-api"
 
@@ -48,6 +48,7 @@ import { BadgePill } from "./space-badge"
 import { useSpaces, type SpaceView } from "./use-spaces"
 import { splitEdge } from "@/lib/split"
 import { useGroups, type GroupView } from "./use-tabs"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Текст вкладки: свой (имя файла) или заголовок страницы. */
 function useTitle(): (tab: Tab) => string {
@@ -331,7 +332,7 @@ function GroupStrip({ group, view, focused, split }: { group: Group; view: Group
             }}
           >
             {isTabBusy(busy, tab) && (
-              <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" data-tab-busy aria-label={t("tabs.busy")} />
+              <Spinner className="size-3.5 shrink-0 text-muted-foreground" data-tab-busy aria-label={t("tabs.busy")} />
             )}
             {SpaceIcon && <SpaceIcon className="size-3.5 shrink-0" aria-hidden data-tab-space-icon />}
             <span className={cn("truncate", tab.preview && "italic")}>{text}</span>
@@ -416,7 +417,7 @@ function SpaceLauncher({ space }: { space: SpaceView }) {
       }}
     >
       {badge?.busy ? (
-        <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" data-launcher-busy aria-label={t("tabs.busy")} />
+        <Spinner className="size-3.5 shrink-0" data-launcher-busy aria-label={t("tabs.busy")} />
       ) : (
         <Icon className="size-3.5 shrink-0" aria-hidden />
       )}

@@ -4,3 +4,4 @@
  */
 export { FindBar } from "./find-bar.tsx"
 export { ResizeHandle } from "./resize-handle.tsx"
+export { Spinner } from "./spinner.tsx"

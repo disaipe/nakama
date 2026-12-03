@@ -1,8 +1,9 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
-import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon } from "lucide-react"
 
 import { themeMode } from "@/lib/theme"
 import { useStore } from "@/lib/use-store"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   // Тема приложения (src/lib/theme.ts) вместо next-themes из шаблона shadcn.
@@ -26,7 +27,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <OctagonXIcon className="size-4" />
         ),
         loading: (
-          <Loader2Icon className="size-4 animate-spin" />
+          <Spinner className="size-4" />
         ),
       }}
       style={

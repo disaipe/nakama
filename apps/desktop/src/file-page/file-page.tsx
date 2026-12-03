@@ -12,7 +12,7 @@ import { openUrl } from "@tauri-apps/plugin-opener"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { toast } from "sonner"
-import { CodeIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FileWarningIcon, FolderOpenIcon, LoaderCircleIcon } from "lucide-react"
+import { CodeIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, EyeIcon, FileWarningIcon, FolderOpenIcon } from "lucide-react"
 import type { EditorView } from "@codemirror/view"
 import { cn } from "cn"
 
@@ -22,6 +22,7 @@ import { createEditor, replaceText } from "./editor"
 import { fileKind, fileName, folderOf, joinText, localLink, splitText, type TextFormat } from "./format"
 import { openFile, peekReveal, revealRevision } from "./open"
 import { RenderedFind } from "./rendered-find"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 type Mode = "view" | "source"
 type Status = "saved" | "dirty" | "saving" | "conflict" | "error"
@@ -294,7 +295,7 @@ export function FilePage({ path, focused }: { path: string; focused: boolean }) 
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border">
         {!loaded ? (
           <div className="flex h-full items-center justify-center text-muted-foreground">
-            <LoaderCircleIcon className="size-4 animate-spin" />
+            <Spinner className="size-4" />
           </div>
         ) : "error" in loaded ? (
           <Problem path={path} error={loaded.error} />

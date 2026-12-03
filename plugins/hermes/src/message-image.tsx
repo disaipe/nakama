@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
-import { ImageOffIcon, LoaderCircleIcon } from "lucide-react"
+import { ImageOffIcon } from "lucide-react"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path
 
@@ -68,7 +69,7 @@ export function MessageImage({ ctx, src, scope, onError }: { ctx: PluginContext;
           data-state={error ? "missing" : "loading"}
           className="flex h-16 w-24 flex-col items-center justify-center gap-1 rounded-md border bg-background/40 px-1 text-[10px] text-muted-foreground"
         >
-          {error ? <ImageOffIcon className="size-4" /> : <LoaderCircleIcon className="size-4 animate-spin" />}
+          {error ? <ImageOffIcon className="size-4" /> : <Spinner className="size-4" />}
           <span className="max-w-full truncate">{name}</span>
         </span>
       </Tip>

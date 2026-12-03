@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
 import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { AlarmClockIcon, LoaderCircleIcon, PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon, WandSparklesIcon } from "lucide-react"
+import { AlarmClockIcon, PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon, WandSparklesIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,6 +15,7 @@ import { cronOf, CRON_PAGE, type CronForm } from "./cron.ts"
 import { cronStatus, cronSummary, DELIVER_OPTIONS, formatWhen, jobTitle, parseRepeat, runsOf, SCHEDULE_PRESETS, visibleJobs, type CronJob, type CronStatus } from "./cron-model.ts"
 import type { Profiles } from "./profiles.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const fullHeight = "h-[calc(100svh-var(--app-header)-2rem)]"
 
@@ -209,7 +210,7 @@ export function createCronPage(ctx: PluginContext, profiles: Profiles) {
               {t("cron.cancel")}
             </Button>
             <Button size="sm" disabled={!ready} data-testid="hermes-cron-create" onClick={() => void submit()}>
-              {busy && <LoaderCircleIcon className="animate-spin" />}
+              {busy && <Spinner />}
               {t("cron.create")}
             </Button>
           </div>

@@ -4,7 +4,6 @@ import { cn } from "cn"
 import {
   ArchiveIcon,
   CheckIcon,
-  LoaderCircleIcon,
   LayersIcon,
   PencilIcon,
   PlusIcon,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react"
 
 import { TERM_PAGE, type Terminals } from "./terminals.ts"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
@@ -136,7 +136,7 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
                         onContextMenu={(e) => bgMenu(e, b.name)}
                       >
                         {terms.busy.has(key) ? (
-                          <LoaderCircleIcon className="size-4 shrink-0 animate-spin text-muted-foreground" data-term-busy />
+                          <Spinner className="size-4 shrink-0 text-muted-foreground" data-term-busy />
                         ) : (
                           <LayersIcon className="size-4 shrink-0 opacity-60" />
                         )}
@@ -177,7 +177,7 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
               onContextMenu={(e) => menu(e, s.id, s.state)}
             >
               {terms.busy.has(s.id) ? (
-                <LoaderCircleIcon className="size-4 shrink-0 animate-spin text-muted-foreground" data-term-busy />
+                <Spinner className="size-4 shrink-0 text-muted-foreground" data-term-busy />
               ) : (
                 <SquareTerminalIcon className={cn("size-4 shrink-0", s.state !== "running" && "opacity-50")} />
               )}

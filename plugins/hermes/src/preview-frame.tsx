@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
-import { FileCodeIcon, LoaderCircleIcon } from "lucide-react"
+import { FileCodeIcon } from "lucide-react"
 
 import { ackMessage, clampHeight, PREVIEW_DEFAULT_HEIGHT, previewDocument, readFrameMessage, type PreviewTheme } from "./preview.ts"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Наибольшая ширина рамки: дальше она не растёт вместе с колонкой. */
 const MAX_WIDTH = 960
@@ -117,7 +118,7 @@ export function PreviewFrame({
         />
       ) : (
         <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground">
-          {error ? <FileCodeIcon className="size-4 shrink-0" /> : <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />}
+          {error ? <FileCodeIcon className="size-4 shrink-0" /> : <Spinner className="size-4 shrink-0" />}
           <span className="min-w-0 truncate font-mono" title={file}>
             {name}
           </span>

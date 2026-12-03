@@ -6,8 +6,8 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
 import { findInText, HermesError, useT, type FindState, type PluginContext } from "@nakama/plugin-api"
-import { FindBar } from "@nakama/plugin-api/ui"
-import { FileWarningIcon, LoaderCircleIcon } from "lucide-react"
+import { FindBar, Spinner } from "@nakama/plugin-api/ui"
+import { FileWarningIcon } from "lucide-react"
 import { cn } from "cn"
 
 import type { Agent } from "./agent.ts"
@@ -158,7 +158,7 @@ export function TextFileView({
     return (
       <div className="flex flex-col items-center gap-3 p-6 text-sm text-muted-foreground" data-hermes-viewer-state={loaded ? "error" : "loading"}>
         <div className="flex items-center gap-2">
-          {loaded ? <FileWarningIcon className="size-4 shrink-0" /> : <LoaderCircleIcon className="size-4 animate-spin" />}
+          {loaded ? <FileWarningIcon className="size-4 shrink-0" /> : <Spinner className="size-4" />}
           {loaded && <span data-hermes-viewer-error>{loaded.error}</span>}
         </div>
         {loaded?.external && !agent.remote && (

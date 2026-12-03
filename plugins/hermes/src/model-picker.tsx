@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { CheckIcon, LoaderCircleIcon, SearchIcon } from "lucide-react"
+import { CheckIcon, SearchIcon } from "lucide-react"
 
 import { REASONING_LEVELS, type Agent, type ModelProvider } from "./agent.ts"
 import { filterModels, highlight } from "./model.ts"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Ширина окна и сколько места нужно снизу, чтобы открыть его вниз. */
 const WIDTH = 380
@@ -166,7 +167,7 @@ export function ModelPicker({
         )}
         {!providers && !error && (
           <div className="flex items-center gap-2 px-2 py-2 text-muted-foreground">
-            <LoaderCircleIcon className="size-4 animate-spin" />
+            <Spinner className="size-4" />
             {t("model.loading")}
           </div>
         )}

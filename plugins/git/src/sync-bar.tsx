@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudDownloadIcon, CloudIcon, LoaderIcon, RefreshCwIcon, XIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronDownIcon, CloudDownloadIcon, CloudIcon, RefreshCwIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { useObservable } from "./observable.ts"
 import { PUSH_FLAG, PUSH_VARIANTS, pushFlagList, type Choosing, type Ops, type ProblemAction } from "./ops.ts"
 import type { TreeState } from "./repos.ts"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Fetch / Pull / Push / Sync рабочего каталога, ход операции с отменой и плашка ошибки. */
 export function createSyncBar(ctx: PluginContext, ops: Ops) {
@@ -254,7 +255,7 @@ export function createSyncBar(ctx: PluginContext, ops: Ops) {
           </div>
           {run && (
             <div className="flex min-w-0 flex-1 items-center gap-2 pl-2 text-xs text-muted-foreground" aria-live="polite" data-testid="git-progress">
-              <LoaderIcon className="size-3.5 shrink-0 animate-spin" />
+              <Spinner className="size-3.5 shrink-0" />
               <span className="shrink-0">{opText}</span>
               <span className="min-w-0 truncate font-mono" title={run.progress}>
                 {run.progress}

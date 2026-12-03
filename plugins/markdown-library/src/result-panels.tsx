@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { ChevronRightIcon, FileTextIcon, LoaderCircleIcon } from "lucide-react"
+import { ChevronRightIcon, FileTextIcon } from "lucide-react"
 
 import type { Library, ResultGroup } from "./library"
 import { useObservable } from "./observable"
 import { snippet } from "./search"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 const row =
   "flex w-full min-w-0 items-start gap-1.5 rounded-md px-2 py-1 text-left text-sm text-sidebar-foreground outline-none " +
@@ -111,7 +112,7 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
             }}
             className="h-8 w-full rounded-md border border-sidebar-border bg-background px-2 pr-7 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
           />
-          {running && <LoaderCircleIcon className="absolute top-2 right-2 size-4 animate-spin opacity-60" />}
+          {running && <Spinner className="absolute top-2 right-2 size-4 opacity-60" />}
         </div>
         {query.trim() && !running && (
           <p className="text-xs text-sidebar-foreground/60" data-ml-search-summary>

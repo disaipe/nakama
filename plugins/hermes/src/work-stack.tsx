@@ -1,17 +1,18 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, LoaderCircleIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
 import type { Agent } from "./agent.ts"
 import { formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
 const WORK_POLL_MS = 5000
 
 function StateMark({ state }: { state: WorkState }) {
-  if (state === "running") return <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+  if (state === "running") return <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
   if (state === "failed") return <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" />
   return <CheckIcon className="size-3.5 shrink-0 text-muted-foreground" />
 }
@@ -114,7 +115,7 @@ export function WorkStack({ ctx, agent, id, running }: { ctx: PluginContext; age
           data-hermes-work-toggle
           onClick={() => setOpen(!open)}
         >
-          {active ? <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" /> : <CheckIcon className="size-3.5 shrink-0 opacity-60" />}
+          {active ? <Spinner className="size-3.5 shrink-0" /> : <CheckIcon className="size-3.5 shrink-0 opacity-60" />}
           <span className="shrink-0 font-medium">{active ? t("work.active") : t("work.finished")}</span>
           <span className="min-w-0 truncate text-muted-foreground" data-hermes-work-summary>
             {parts.join(" · ")}

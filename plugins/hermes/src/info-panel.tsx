@@ -11,7 +11,6 @@ import {
   FileTextIcon,
   FolderOpenIcon,
   ImageIcon,
-  LoaderCircleIcon,
   MessageSquareIcon,
   SquareTerminalIcon,
   TriangleAlertIcon,
@@ -24,6 +23,7 @@ import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Пока идёт ход, контекст и токены растут: перечитывать (событий о них по ходу нет). */
 const STATS_POLL_MS = 5000
@@ -160,7 +160,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
   }
 
   function StateIcon({ state, title }: { state: WorkState; title: string }) {
-    if (state === "running") return <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label={title} />
+    if (state === "running") return <Spinner className="size-3.5 shrink-0 text-muted-foreground" aria-label={title} />
     if (state === "failed") return <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" aria-label={title} />
     return <CheckIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={title} />
   }

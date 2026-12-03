@@ -20,7 +20,6 @@ import {
   PencilLineIcon,
   RotateCcwIcon,
   UnfoldHorizontalIcon,
-  LoaderCircleIcon,
   MessageCircleQuestionIcon,
   PlugZapIcon,
   RefreshCwIcon,
@@ -64,6 +63,7 @@ import { MediaCard, type MediaHost } from "./media-card.tsx"
 import { anchoredOffset, estimateRow, rowIndexOf, rowKey, type Row } from "./chat-rows.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./slash.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Плашка подключения: подключаемся, переподключаемся, не вышло, нужен вход, Hermes устарел. */
 export function ConnectionBanner({ ctx, agent, title }: { ctx: PluginContext; agent: Agent; title?: string }) {
@@ -126,7 +126,7 @@ export function ConnectionBanner({ ctx, agent, title }: { ctx: PluginContext; ag
   }
   return (
     <div data-testid="hermes-conn" data-state={s?.state} className={cn(box, "border-warning/50 bg-warning/10")}>
-      <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
+      <Spinner className="size-4 shrink-0" />
       <span className="min-w-0 flex-1">
         {s?.state === "reconnecting" ? t("conn.reconnecting", { reason: s.reason ?? "" }) : t("conn.connecting")}
       </span>
@@ -389,7 +389,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
     <>
       <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-chat-info">
         <ViewToggles ctx={ctx} />
-        {s.running && <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" data-testid="hermes-running" />}
+        {s.running && <Spinner className="size-3.5 shrink-0" data-testid="hermes-running" />}
         <span className="min-w-0 truncate font-mono" title={row?.cwd}>
           {row?.cwd}
         </span>
@@ -413,7 +413,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
           <div ref={head} className="flex flex-col gap-3 pt-3 has-[*]:pb-3">
             {chat.olderCursor && (
               <Button variant="ghost" size="sm" className="self-center" disabled={chat.loadingOlder} onClick={loadOlder}>
-                {chat.loadingOlder ? <LoaderCircleIcon className="animate-spin" /> : null}
+                {chat.loadingOlder ? <Spinner /> : null}
                 {t("history.older")}
               </Button>
             )}
@@ -455,7 +455,7 @@ export function ChatView({ ctx, agent, id }: { ctx: PluginContext; agent: Agent;
           <div className="flex flex-col gap-3 has-[*]:pb-3">
             {s.running && (
               <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="hermes-status">
-                <LoaderCircleIcon className="size-3.5 animate-spin" />
+                <Spinner className="size-3.5" />
                 <span className="truncate">{s.status || t("status.working")}</span>
               </div>
             )}
@@ -1036,7 +1036,7 @@ function ToolCard({ ctx, item }: { ctx: PluginContext; item: ToolItem }) {
       <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
         <ChevronRightIcon className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         {item.state === "running" ? (
-          <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+          <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
         ) : (
           <WrenchIcon className={cn("size-3.5 shrink-0", item.state === "error" ? "text-destructive" : "text-muted-foreground")} />
         )}

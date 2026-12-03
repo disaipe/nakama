@@ -5,13 +5,14 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
-import { ArrowUpIcon, FolderIcon, LoaderCircleIcon } from "lucide-react"
+import { ArrowUpIcon, FolderIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { describeError } from "./agent.ts"
 import { parentDir, type Ask, type FolderAsk } from "./folder-ask.ts"
 import { Tip } from "./tip.tsx"
+import { Spinner } from "@nakama/plugin-api/ui"
 
 export function RemoteFolderDialog({ ctx, asks }: { ctx: PluginContext; asks: FolderAsk }) {
   const ask = useSyncExternalStore(asks.subscribe, () => asks.current)
@@ -108,7 +109,7 @@ function FolderWindow({ ctx, ask, onDone }: { ctx: PluginContext; ask: Ask; onDo
         <div className="min-h-40 overflow-y-auto rounded-md border p-1" data-testid="hermes-remote-folder-list">
           {loading ? (
             <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
-              <LoaderCircleIcon className="size-3.5 animate-spin" />
+              <Spinner className="size-3.5" />
               {t("folder.loading")}
             </p>
           ) : error ? (

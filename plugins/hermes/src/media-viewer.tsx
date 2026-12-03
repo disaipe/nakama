@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { HermesError, useFind, usePagePlace, useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
-import { ResizeHandle } from "@nakama/plugin-api/ui"
-import { BookOpenIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon, ImageOffIcon, LoaderCircleIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
+import { ResizeHandle, Spinner } from "@nakama/plugin-api/ui"
+import { BookOpenIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon, ImageOffIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
 import { cn } from "cn"
 
 import type { Agent } from "./agent.ts"
@@ -38,7 +38,7 @@ function ViewerImage({ ctx, agent, path }: { ctx: PluginContext; agent: Agent; p
   return (
     <div className="flex flex-col items-center gap-3 p-6 text-sm text-muted-foreground" data-hermes-viewer-state={error ? "error" : "loading"}>
       <div className="flex items-center gap-2">
-        {error ? <ImageOffIcon className="size-4 shrink-0" /> : <LoaderCircleIcon className="size-4 animate-spin" />}
+        {error ? <ImageOffIcon className="size-4 shrink-0" /> : <Spinner className="size-4" />}
         {error && <span>{denied ? t("viewer.denied") : error}</span>}
       </div>
       {denied && !agent.remote && (
@@ -211,7 +211,7 @@ export function FilePane({ ctx, agent, id, file, area }: { ctx: PluginContext; a
       </div>
       {pending ? (
         <div className="flex flex-1 items-start justify-center p-6 text-muted-foreground" data-hermes-viewer-state="resolving">
-          <LoaderCircleIcon className="size-4 animate-spin" />
+          <Spinner className="size-4" />
         </div>
       ) : text ? (
         <TextFileView ctx={ctx} agent={agent} id={id} path={path} markdown={kind === "markdown"} mode={mode} line={line} endLine={endLine} find={find} />
