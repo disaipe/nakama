@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react"
+import { useContext, useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { ImageOffIcon } from "lucide-react"
-import { Spinner, Tip } from "@nakama/plugin-api/ui"
+import { PluginScopeContext, Spinner, Tip } from "@nakama/plugin-api/ui"
 
 import { errorCode, type AgentFiles } from "./files.ts"
 
@@ -28,6 +29,7 @@ export function MessageImage({ ctx, src, files, onError }: { ctx: PluginContext;
   const [url, setUrl] = useState<string | null>(() => (inline ? src : (imageCache.get(cacheKey(files, src)) ?? null)))
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const scope = useContext(PluginScopeContext)
 
   useEffect(() => {
     if (inline || imageCache.has(cacheKey(files, src))) return
@@ -81,17 +83,24 @@ export function MessageImage({ ctx, src, files, onError }: { ctx: PluginContext;
       <button type="button" data-testid="hermes-image" data-state="ready" title={src.startsWith("data:") ? name : src} className="block cursor-zoom-in overflow-hidden rounded-md border" onClick={() => setOpen(true)}>
         <img src={url} alt={name} className="max-h-48 max-w-full object-contain" />
       </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label={name}
-          data-testid="hermes-image-view"
-          className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-overlay/70 p-6"
-          onClick={() => setOpen(false)}
-        >
-          <img src={url} alt={name} className="max-h-full max-w-full rounded-md object-contain shadow-lg" />
-        </div>
-      )}
+      {/* Во весь экран порталом в `body`: строки виртуальной ленты сдвинуты `transform`, и
+          `position: fixed` внутри них считался бы от строки (картинка оставалась маленькой).
+          Обёртка с областью плагина: иначе его стили к порталу не применяются. */}
+      {open &&
+        createPortal(
+          <div className="contents" data-plugin-scope={scope ?? undefined}>
+            <div
+              role="dialog"
+              aria-label={name}
+              data-testid="hermes-image-view"
+              className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-overlay/70 p-6"
+              onClick={() => setOpen(false)}
+            >
+              <img src={url} alt={name} className="max-h-full max-w-full rounded-md object-contain shadow-lg" />
+            </div>
+          </div>,
+          document.body,
+        )}
     </>
   )
 }
