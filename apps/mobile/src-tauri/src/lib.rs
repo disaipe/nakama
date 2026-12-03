@@ -79,21 +79,27 @@ fn setup(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Вернулись в приложение: сеть могла пропасть, пока оно было в фоне, а события
-/// сервера не приходили. Синхронизировать сразу, не дожидаясь повтора.
+/// сервера не приходили. Переподключить каналы событий и синхронизировать сразу,
+/// не дожидаясь повтора.
 fn resumed(app: &AppHandle) {
     let Some(sync) = app.try_state::<SyncState>() else {
         return;
     };
-    match sync.manager.statuses(PLUGIN) {
-        Ok(list) => list.iter().for_each(|s| sync.manager.trigger(&s.binding)),
-        Err(e) => log::warn!("sync on resume: {}", e.message),
+    if let Err(e) = sync.manager.resume() {
+        log::warn!("sync on resume: {}", e.message);
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_log::Builder::new().build())
+        // Info и выше: подробности JNI, наблюдателя файлов и HTTP-клиента забивают
+        // буфер журнала Android (256 КБ) за минуты, и ошибки из него пропадают.
+        .plugin(
+            tauri_plugin_log::Builder::new()
+                .level(log::LevelFilter::Info)
+                .build(),
+        )
         .plugin(secrets::init())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![

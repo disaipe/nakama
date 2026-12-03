@@ -494,6 +494,19 @@ impl Manager {
         (self.emit)(&status);
     }
 
+    /// Приложение вернулось на экран (телефон): сеть могла пропасть, пока оно было
+    /// в фоне. Каналы событий переподключить сразу, не дожидаясь паузы между
+    /// попытками (до минуты), и синхронизировать все привязки.
+    pub fn resume(self: &Arc<Self>) -> Result<()> {
+        for a in self.store.accounts()? {
+            self.start_stream(&a);
+        }
+        for b in self.store.bindings()? {
+            self.trigger(&b.id);
+        }
+        Ok(())
+    }
+
     /// Синхронизировать сейчас (после паузы `DEBOUNCE`).
     pub fn trigger(&self, binding: &str) {
         if let Some(tx) = self.workers.lock().unwrap().get(binding) {
@@ -602,9 +615,21 @@ impl Manager {
                     ErrorCode::WrongPassword => State::Locked,
                     _ => State::Error,
                 };
+                // Нет связи: обычное дело (сон телефона, смена сети), поток сам повторит.
+                // Интерфейс показывает состояние, а текст ошибки HTTP-клиента только в журнале.
+                let error = if state == State::Offline {
+                    log::info!(
+                        "sync {}: {}",
+                        binding.get(..8).unwrap_or(binding),
+                        e.message
+                    );
+                    None
+                } else {
+                    Some(e.message.clone())
+                };
                 self.update_status(binding, |s| {
                     s.state = state;
-                    s.error = Some(e.message.clone());
+                    s.error = error;
                 });
             }
         }

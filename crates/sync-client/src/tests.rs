@@ -450,3 +450,16 @@ fn background_threads_propagate_changes() {
     a.m.shutdown();
     b.m.shutdown();
 }
+
+#[test]
+fn offline_shows_state_without_client_error_text() {
+    let srv = server(1000);
+    let a = Device::new(&srv, "A", new_vault(false), None, false);
+    a.sync();
+    drop(srv);
+    let err = a.m.sync_now(&a.binding).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Offline);
+    let status = &a.m.statuses("markdown-library").unwrap()[0];
+    assert_eq!(status.state, State::Offline);
+    assert_eq!(status.error, None);
+}
