@@ -23,3 +23,7 @@
 .hm-chat :is(.prose, .text-sm, textarea) {
   font-size: var(--hm-chat-size, var(--content-font-size));
 }
+
+/* Точки состояния сессий в дереве: ждёт ответа: предупреждение, новый ответ: успех (как в Hermes desktop). */
+.hm-dot-waiting { background-color: var(--warning); }
+.hm-dot-unread { background-color: var(--success); }

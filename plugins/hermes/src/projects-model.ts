@@ -231,34 +231,5 @@ export function shiftProject(saved: string[], shown: string[], id: string, delta
   return moveProject(saved, shown, id, target, delta > 0)
 }
 
-/** Сколько последних сессий видно в свёрнутом проекте (как в Hermes desktop). */
-export const PREVIEW_COUNT = 3
-
-/**
- * Какие сессии видны в проекте: `recent`: последние `PREVIEW_COUNT` и важные (по умолчанию),
- * `active`: только важные (закреплённые, работающие, открытые, с вопросом или новым ответом), `all`: все.
- */
-export type SessionsShown = "recent" | "active" | "all"
-export const SESSIONS_SHOWN: readonly SessionsShown[] = ["recent", "active", "all"]
-
-/** Режим из настроек; прежняя настройка «Показывать все сессии» переезжает без миграции. */
-export function sessionsShown(value: unknown, legacyShowAll: boolean): SessionsShown {
-  return SESSIONS_SHOWN.includes(value as SessionsShown) ? (value as SessionsShown) : legacyShowAll ? "all" : "recent"
-}
-
-/** Сколько неважных сессий показывать в свёрнутом проекте. */
-export function previewLimit(mode: SessionsShown): number {
-  return mode === "active" ? 0 : PREVIEW_COUNT
-}
-
-/**
- * Свёрнутый список группы: закреплённые и «живые» (работают, открыты во вкладке) видны всегда,
- * из остальных первые `limit`; порядок списка не меняется. `hidden`: сколько скрыто. Одну
- * сессию не прячем: строка «Показать ещё 1» заняла бы столько же места.
- */
-export function previewSessions<S extends { id: string; pinned: boolean }>(sessions: S[], sticky: (s: S) => boolean, limit = PREVIEW_COUNT): { shown: S[]; hidden: number } {
-  let rest = 0
-  const shown = sessions.filter((s) => s.pinned || sticky(s) || rest++ < limit)
-  const hidden = sessions.length - shown.length
-  return hidden > 1 ? { shown, hidden } : { shown: sessions, hidden: 0 }
-}
+/** Свёрнутый список группы и режим показа: общие с другими агентами (пакет `@nakama/agent-chat`). */
+export { PREVIEW_COUNT, previewLimit, previewSessions, SESSIONS_SHOWN, sessionsShown, type SessionsShown } from "@nakama/agent-chat/session-tree.ts"
