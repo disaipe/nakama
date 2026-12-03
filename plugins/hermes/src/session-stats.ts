@@ -3,8 +3,8 @@
  * (`MEDIA:` из загруженной истории). Только разбор и подсчёт без запросов и DOM.
  */
 
-import { mediaPaths } from "./media.ts"
-import type { Item } from "./model.ts"
+import { mediaPaths } from "@nakama/agent-chat/media.ts"
+import type { Item } from "@nakama/agent-chat/chat-model.ts"
 
 /** Счётчики `session.stats` (`gateway/session_usage.py::usage_stats`); чего нет в ответе: `null`. */
 export interface SessionStats {
@@ -80,19 +80,6 @@ export interface Facts {
 export const compact = (n: number, lang: string) => new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(n)
 
 const percent = (part: number, whole: number) => `${Math.round((part / whole) * 100)}%`
-
-/** Цвет индикатора контекста: обычный, `warning` с 75%, `destructive` с 90% (пороги постоянные). */
-export type ContextLevel = "normal" | "warning" | "critical"
-
-/**
- * Индикатор контекста над чатом: процент 0…100 (`null`: предел неизвестен) и уровень цвета.
- * Уровень по тому же округлённому проценту, что виден рядом: «75%» всегда уже жёлтый.
- */
-export function contextMeter(used: number, limit: number | null): { percent: number | null; level: ContextLevel } {
-  if (!limit) return { percent: null, level: "normal" }
-  const p = Math.min(100, Math.max(0, Math.round((used / limit) * 100)))
-  return { percent: p, level: p >= 90 ? "critical" : p >= 75 ? "warning" : "normal" }
-}
 
 /**
  * Строки блока «Сессия» по порядку; пустые не показываются. Модель, уровень и контекст из живого

@@ -5,12 +5,12 @@ import { BookOpenIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon,
 import { cn } from "cn"
 
 import type { Agent } from "./agent.ts"
-import { copyText } from "./clipboard.ts"
-import { mediaFolder, mediaName } from "./media.ts"
-import { PANE_DEFAULT, paneLimits, paneRatio, paneWidth } from "./file-pane.ts"
-import type { OpenFile } from "./path-links.ts"
-import { PreviewFrame } from "./preview-frame.tsx"
-import { TextFileView, type TextMode } from "./text-viewer.tsx"
+import { copyText } from "@nakama/agent-chat/clipboard.ts"
+import { mediaFolder, mediaName } from "@nakama/agent-chat/media.ts"
+import { PANE_DEFAULT, paneLimits, paneRatio, paneWidth } from "@nakama/agent-chat/file-pane.ts"
+import type { OpenFile } from "@nakama/agent-chat/path-links.ts"
+import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
+import { TextFileView, type TextMode } from "@nakama/agent-chat/text-viewer.tsx"
 
 /** Картинка файла агента целиком (как увеличение картинки в сообщении). */
 function ViewerImage({ ctx, agent, path }: { ctx: PluginContext; agent: Agent; path: string }) {
@@ -213,10 +213,10 @@ export function FilePane({ ctx, agent, id, file, area }: { ctx: PluginContext; a
           <Spinner className="size-4" />
         </div>
       ) : text ? (
-        <TextFileView ctx={ctx} agent={agent} id={id} path={path} markdown={kind === "markdown"} mode={mode} line={line} endLine={endLine} find={find} />
+        <TextFileView ctx={ctx} files={agent.files} id={id} path={path} markdown={kind === "markdown"} mode={mode} line={line} endLine={endLine} find={find} />
       ) : kind === "html" ? (
         // Страница целиком на всё место панели, со своей прокруткой (макет шире панели прокручивается).
-        <PreviewFrame ctx={ctx} scope={agent.scope} file={path} height={null} fill onSend={(prompt) => void agent.submit(id, prompt)} />
+        <PreviewFrame ctx={ctx} files={agent.files} file={path} height={null} fill onSend={(prompt) => void agent.submit(id, prompt)} />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
           <ViewerImage ctx={ctx} agent={agent} path={path} />

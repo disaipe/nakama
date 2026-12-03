@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 
 import { branchThrough, turnAnswers, findUserRow, nextQuestion, questionOf, rowIdOf, userOrdinal } from "../src/message-actions.ts"
-import type { Item } from "../src/model.ts"
+import type { Item } from "@nakama/agent-chat/chat-model.ts"
 
 const u = (id: string, text: string, extra: Partial<Extract<Item, { kind: "user" }>> = {}): Item => ({ kind: "user", id, text, ...extra })
 const a = (id: string, text = "ok"): Item => ({ kind: "assistant", id, text, streaming: false })

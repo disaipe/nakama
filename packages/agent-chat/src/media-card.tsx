@@ -1,8 +1,9 @@
 import { useState, type MouseEvent, type ReactNode } from "react"
-import { HermesError, useT, type HermesConnectionOptions, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { CopyIcon, ExternalLinkIcon, EyeIcon, FileCodeIcon, FileIcon, FileTextIcon, FolderOpenIcon } from "lucide-react"
 
 import { copyText } from "./clipboard.ts"
+import { errorCode, type AgentFiles } from "./files.ts"
 import { mediaActions, mediaFolder, mediaKind, mediaName, type MediaAction } from "./media.ts"
 import { MessageImage } from "./message-image.tsx"
 import { viewKind, type PathRef } from "./path-links.ts"
@@ -10,7 +11,8 @@ import { Tip } from "@nakama/plugin-api/ui"
 
 /** Файл агента (`MEDIA:`): где он доступен и как открыть его папку. */
 export interface MediaHost {
-  scope: HermesConnectionOptions
+  /** Чтение файлов агента ядром. */
+  files: AgentFiles
   /** Папка в файловом менеджере; у удалённого подключения нет. */
   openFolder?: (path: string) => void
   /** Файл агента по абсолютному пути: рядом с чатом, двоичный программой (как «Файлы агента» панели). */
@@ -164,7 +166,7 @@ export function MediaCard({ ctx, host, path }: { ctx: PluginContext; host: Media
   if (mediaKind(path) === "image" && !failed) {
     return (
       <div className="my-1.5" data-hermes-media-image={path}>
-        <MessageImage ctx={ctx} src={path} scope={host.scope} onError={(e) => !(e instanceof HermesError && e.code === "not_found") && setFailed(true)} />
+        <MessageImage ctx={ctx} src={path} files={host.files} onError={(e) => errorCode(e) !== "not_found" && setFailed(true)} />
       </div>
     )
   }

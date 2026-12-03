@@ -5,13 +5,14 @@ import "./style.css"
 import { CHAT_PAGE, SPACE } from "./agent.ts"
 import { cronOf, CRON_PAGE } from "./cron.ts"
 import { createCronPage, createCronRow } from "./cron-page.tsx"
-import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "./chat-font.ts"
-import { TIME_FORMATS } from "./time-stamp.ts"
+import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "@nakama/agent-chat/chat-font.ts"
+import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createChatPage } from "./chat-page.tsx"
 import { createConnectionsPanel } from "./connections-panel.tsx"
 import { FolderAsk } from "./folder-ask.ts"
 import { activeSession, createInfoSections, panelContent } from "./info-panel.tsx"
 import { workMemory } from "./work.ts"
+import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { translations } from "./i18n.ts"
 import { Profiles } from "./profiles.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
@@ -20,6 +21,8 @@ let profiles: Profiles | null = null
 
 export default definePlugin({
   activate(ctx) {
+    // Сначала строки общего чата, затем свои: плагин уточняет их под Hermes.
+    ctx.i18n.addTranslations(agentChatTranslations)
     ctx.i18n.addTranslations(translations)
     // Прежний список «запомненных» сессий: теперь их даёт `projects.tree` (`tree-sessions.ts`).
     if (ctx.settings.get<unknown>("keptSessions", undefined) !== undefined) ctx.settings.set("keptSessions", undefined)

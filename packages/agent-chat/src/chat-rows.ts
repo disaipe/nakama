@@ -3,7 +3,7 @@
  * (`groupRuns`). Ключ строки: id сообщения (у группы первого уведомления): по нему список
  * помнит измеренную высоту, когда сверху догружаются ранние сообщения.
  */
-import type { MachineRun } from "./notices.ts"
+import type { MachineRun } from "./machine.ts"
 
 export type Row<T> = T | MachineRun<T>
 

@@ -13,7 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
 
 const ROOT = path.resolve(import.meta.dirname, "..")
-const DIRS = ["apps/desktop/src", "packages/plugin-api/src", "templates/plugin/src"]
+const DIRS = ["apps/desktop/src", "packages/plugin-api/src", "packages/agent-chat", "templates/plugin/src"]
 for (const name of readdirSync(path.join(ROOT, "plugins"))) DIRS.push(`plugins/${name}/src`)
 
 const SKIP_DIRS = new Set(["node_modules", "dist", "tests", "themes"])

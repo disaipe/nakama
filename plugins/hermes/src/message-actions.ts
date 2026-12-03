@@ -5,7 +5,7 @@
  * У сообщения из истории id: `r<row_id>`, это и есть номер строки Hermes. У только что пришедшего
  * номера нет: его ход ищется по порядку с конца среди ходов человека, с проверкой текста.
  */
-import type { Item } from "./model.ts"
+import type { Item } from "@nakama/agent-chat/chat-model.ts"
 import { isUserTurn, retryText, userDisplayText, type SnapshotRow } from "./slash.ts"
 
 /** Номер строки Hermes из id сообщения окна (`r123` → 123). */

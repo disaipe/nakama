@@ -2,22 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { HermesEvent } from "@nakama/plugin-api"
-import {
-  addRequest,
-  approvalFields,
-  addUserInput,
-  applyEvent,
-  applySnapshot,
-  emptyChat,
-  fromTranscript,
-  prependHistory,
-  reconcileFinal,
-  settleInput,
-  type AssistantItem,
-  type ChatState,
-  type ToolItem,
-  type UserItem,
-} from "../src/model.ts"
+import { addUserInput, prependHistory, type AssistantItem, type ToolItem, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { addRequest, approvalFields, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState } from "../src/model.ts"
 
 let seq = 0
 const ev = (type: string, payload: Record<string, unknown> = {}, extra: Partial<HermesEvent> = {}): HermesEvent => ({
@@ -91,13 +77,6 @@ test("итог это только последний кусок: текст д�
     ev("message.complete", { content: "Всё сделано." }),
   ])
   assert.deepEqual(assistants(t).map((a) => a.text), ["Всё сделано."])
-})
-
-test("итог длиннее потока дописывает хвост; поток без итога остаётся", () => {
-  assert.equal(reconcileFinal("При", "Привет"), "Привет")
-  assert.equal(reconcileFinal("Привет", ""), "Привет")
-  assert.equal(reconcileFinal("", "Привет"), "Привет")
-  assert.equal(reconcileFinal("Длинный текст. Итог", "Итог"), "Длинный текст. Итог")
 })
 
 test("повтор событий после переподключения пропускается по seq", () => {

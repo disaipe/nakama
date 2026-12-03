@@ -5,12 +5,12 @@
  */
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom"
-import { findInText, HermesError, useT, type FindState, type PluginContext } from "@nakama/plugin-api"
+import { findInText, useT, type FindState, type PluginContext } from "@nakama/plugin-api"
 import { FindBar, Spinner } from "@nakama/plugin-api/ui"
 import { FileWarningIcon } from "lucide-react"
 import { cn } from "cn"
 
-import type { Agent } from "./agent.ts"
+import { errorCode, type AgentFiles } from "./files.ts"
 import { highlight } from "./highlight.ts"
 import { Markdown } from "./markdown.tsx"
 import { languageOf, tokenLines } from "./path-links.ts"
@@ -21,12 +21,12 @@ type Loaded = { text: string } | { error: string; external: boolean } | null
 
 /** Отказ ядра → понятная строка; `external`: предложить «Открыть программой». */
 function describe(t: (k: string) => string, e: unknown): { error: string; external: boolean } {
-  if (e instanceof HermesError) {
-    if (e.code === "not_found") return { error: t("files.notFound"), external: false }
-    if (e.code === "denied") return { error: t("viewer.textDenied"), external: true }
-    if (e.code === "invalid" && /binary/.test(e.message)) return { error: t("viewer.binary"), external: true }
-    if (e.code === "invalid" && /large/.test(e.message)) return { error: t("viewer.tooLarge"), external: true }
-  }
+  const code = errorCode(e)
+  const message = e instanceof Error ? e.message : ""
+  if (code === "not_found") return { error: t("files.notFound"), external: false }
+  if (code === "denied") return { error: t("viewer.textDenied"), external: true }
+  if (code === "invalid" && /binary/.test(message)) return { error: t("viewer.binary"), external: true }
+  if (code === "invalid" && /large/.test(message)) return { error: t("viewer.tooLarge"), external: true }
   return { error: e instanceof Error ? e.message : String(e), external: true }
 }
 
@@ -121,7 +121,7 @@ function FindMarks({ ctx, root, find, content }: { ctx: PluginContext; root: Ref
 /** Тело окна просмотра для текстового файла; `mode` у Markdown (вид/исходник), у кода всегда исходник. */
 export function TextFileView({
   ctx,
-  agent,
+  files,
   id,
   path,
   markdown,
@@ -131,7 +131,8 @@ export function TextFileView({
   find,
 }: {
   ctx: PluginContext
-  agent: Agent
+  files: AgentFiles
+  /** Сессия: от её папки отсчитывается относительный путь. */
   id: string
   path: string
   markdown: boolean
@@ -145,14 +146,14 @@ export function TextFileView({
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let alive = true
-    ctx.hermes.readText(path, { ...agent.scope, session: id }).then(
+    files.readText(path, id).then(
       (f) => alive && setLoaded({ text: f.text }),
       (e) => alive && setLoaded(describe(t, e)),
     )
     return () => {
       alive = false
     }
-  }, [ctx, agent, id, path, t])
+  }, [files, id, path, t])
 
   if (!loaded || "error" in loaded) {
     return (
@@ -161,8 +162,8 @@ export function TextFileView({
           {loaded ? <FileWarningIcon className="size-4 shrink-0" /> : <Spinner className="size-4" />}
           {loaded && <span data-hermes-viewer-error>{loaded.error}</span>}
         </div>
-        {loaded?.external && !agent.remote && (
-          <button type="button" className="rounded-md border px-3 py-1 text-foreground hover:bg-muted" data-hermes-viewer-external onClick={() => void agent.openExternal(path)}>
+        {loaded?.external && !files.remote && (
+          <button type="button" className="rounded-md border px-3 py-1 text-foreground hover:bg-muted" data-hermes-viewer-external onClick={() => void files.openExternal(path)}>
             {t("viewer.external")}
           </button>
         )}

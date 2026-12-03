@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { CheckIcon, SearchIcon } from "lucide-react"
 
 import { REASONING_LEVELS, type Agent, type ModelProvider } from "./agent.ts"
-import { filterModels, highlight } from "./model.ts"
+import { filterModels, highlight } from "@nakama/agent-chat/chat-model.ts"
 import { Spinner } from "@nakama/plugin-api/ui"
 
 /** Ширина окна и сколько места нужно снизу, чтобы открыть его вниз. */

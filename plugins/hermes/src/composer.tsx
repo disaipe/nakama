@@ -3,10 +3,10 @@ import { useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { FileIcon, ImageIcon, PaperclipIcon, SendHorizontalIcon, SquareIcon, XIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
+import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Textarea } from "@/components/ui/textarea"
 import type { Agent, Attachment, CompletionItem } from "./agent.ts"
-import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "./model.ts"
+import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "@nakama/agent-chat/chat-model.ts"
 import { Tip } from "@nakama/plugin-api/ui"
 
 /** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */

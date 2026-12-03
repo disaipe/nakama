@@ -8,8 +8,8 @@ import { useT, type HermesConnection, type HermesSshHost, type HermesTarget, typ
 import { cn } from "cn"
 import { ChevronDownIcon, EllipsisIcon, GlobeIcon, LogInIcon, LogOutIcon, MonitorIcon, PencilIcon, PlugIcon, PlusIcon, ServerIcon, Trash2Icon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import { Button } from "@nakama/agent-chat/ui/button.tsx"
+import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { describeError, LOCAL } from "./agent.ts"
 import type { Profiles } from "./profiles.ts"
 import { Tip } from "@nakama/plugin-api/ui"

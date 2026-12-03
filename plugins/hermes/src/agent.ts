@@ -5,22 +5,24 @@
 import { HermesError, type HermesEvent, type HermesRequest, type HermesStatus, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
 import {
-  addRequest,
   addUserInput,
-  applyEvent,
-  applySnapshot,
-  dropQuestion,
-  emptyChat,
-  fromTranscript,
   libraryCompletion,
   libraryQuery,
   prependHistory,
   promptText,
+  type CompletionToken,
+} from "@nakama/agent-chat/chat-model.ts"
+import {
+  addRequest,
+  applyEvent,
+  applySnapshot,
+  approvalFields,
+  dropQuestion,
+  emptyChat,
+  fromTranscript,
   settleInput,
   type ChatState,
-  type CompletionToken,
   type Question,
-  approvalFields,
 } from "./model.ts"
 import {
   busyMode,
@@ -41,7 +43,7 @@ import {
   type SlashPlan,
   type SnapshotRow,
 } from "./slash.ts"
-import { TERMINAL_INSERT } from "./shell-block.ts"
+import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
 import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "./work.ts"
@@ -50,7 +52,8 @@ import { matchRows, openTreeSessions } from "./tree-sessions.ts"
 import { branchThrough, findUserRow, questionOf, userOrdinal } from "./message-actions.ts"
 import { moveProject, PROJECT_SORTS, projectForCwd, projectLanes, toggleHidden, sessionProjects, sessionsShown, type SessionsShown, toProject, type Lane, type Project, type ProjectSort, type ProjectView } from "./projects-model.ts"
 import { branchParents } from "./branches.ts"
-import { viewKind, type OpenFile, type PathRef } from "./path-links.ts"
+import { viewKind, type OpenFile, type PathRef } from "@nakama/agent-chat/path-links.ts"
+import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 
 export const CHAT_PAGE = "chat"
 /** Ресурс вкладки ещё не созданной сессии (форма новой сессии). */
@@ -284,6 +287,15 @@ export class Agent {
     this.ctx = ctx
     this.profile = profile
     this.connection = connection
+    // Один объект на всё время жизни состояния: компоненты чата держат его в зависимостях эффектов.
+    this.files = {
+      key: `${connection}\0${profile ?? ""}`,
+      remote: connection !== LOCAL,
+      readImage: (path) => ctx.hermes.readImage(path, this.scope),
+      readPreview: (path) => ctx.hermes.readPreview(path, this.scope),
+      readText: (path, session) => ctx.hermes.readText(path, { ...this.scope, session }),
+      openExternal: (path) => this.openExternal(path),
+    }
   }
 
   /** Соединение ядра этого состояния: подключение и профиль. */
@@ -295,6 +307,9 @@ export class Agent {
   get remote(): boolean {
     return this.connection !== LOCAL
   }
+
+  /** Файлы агента для общего чата: читает ядро в соединении этого состояния (подключение, профиль). */
+  readonly files: AgentFiles
 
   /** Папка на машине Hermes: на хосте: окно выбора плагина, здесь: системный диалог. */
   pickFolder: (title: string) => Promise<string | null> = (title) => this.ctx.hermes.pickFolder({ title })

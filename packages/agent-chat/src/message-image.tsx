@@ -1,49 +1,51 @@
 import { useEffect, useState } from "react"
-import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
+import { useT, type PluginContext } from "@nakama/plugin-api"
 import { ImageOffIcon } from "lucide-react"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
+
+import { errorCode, type AgentFiles } from "./files.ts"
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path
 
 /**
- * Прочитанные картинки (`data:`-адреса) по подключению, профилю и пути. Лента чата виртуальная:
+ * Прочитанные картинки (`data:`-адреса) по агенту (подключение, профиль) и пути. Лента чата виртуальная:
  * сообщение, ушедшее за край, размонтируется, и без кэша картинка при возврате читалась бы заново
  * (и прыгала по высоте, пока грузится).
  */
 const IMAGE_CACHE_MAX = 64
 const imageCache = new Map<string, string>()
-const cacheKey = (scope: HermesConnectionOptions, src: string) => `${scope.connection ?? ""}\0${scope.profile ?? ""}\0${src}`
+const cacheKey = (files: AgentFiles, src: string) => `${files.key}\0${src}`
 function remember(key: string, url: string) {
   imageCache.delete(key)
   imageCache.set(key, url)
   if (imageCache.size > IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value!)
 }
 
-/** Картинка вложения: путь читает ядро (`ctx.hermes.readImage`), `data:` как есть. Щелчок: во весь экран. */
-export function MessageImage({ ctx, src, scope, onError }: { ctx: PluginContext; src: string; scope: HermesConnectionOptions; onError?: (e: unknown) => void }) {
+/** Картинка вложения: путь читает ядро (`files.readImage`), `data:` как есть. Щелчок: во весь экран. */
+export function MessageImage({ ctx, src, files, onError }: { ctx: PluginContext; src: string; files: AgentFiles; onError?: (e: unknown) => void }) {
   const t = useT(ctx)
   const inline = src.startsWith("data:") || /^https?:\/\//.test(src)
-  const [url, setUrl] = useState<string | null>(() => (inline ? src : (imageCache.get(cacheKey(scope, src)) ?? null)))
+  const [url, setUrl] = useState<string | null>(() => (inline ? src : (imageCache.get(cacheKey(files, src)) ?? null)))
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
-    if (inline || imageCache.has(cacheKey(scope, src))) return
+    if (inline || imageCache.has(cacheKey(files, src))) return
     let alive = true
-    ctx.hermes.readImage(src, scope).then(
+    files.readImage(src).then(
       (u) => {
-        remember(cacheKey(scope, src), u)
+        remember(cacheKey(files, src), u)
         if (alive) setUrl(u)
       },
       (e) => {
         if (alive) onError?.(e)
-        if (alive) setError(e instanceof HermesError && e.code === "not_found" ? t("image.missing") : e instanceof Error ? e.message : String(e))
+        if (alive) setError(errorCode(e) === "not_found" ? t("image.missing") : e instanceof Error ? e.message : String(e))
       },
     )
     return () => {
       alive = false
     }
-    // Подключение и профиль чата не меняются за время жизни сообщения.
+    // Агент чата (подключение, профиль) не меняется за время жизни сообщения.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx, src, inline, t])
 

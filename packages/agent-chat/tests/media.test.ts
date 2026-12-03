@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { splitPreviews } from "../src/model.ts"
+import { splitPreviews } from "../src/chat-model.ts"
 import { lineMedia, mediaActions, mediaFolder, mediaFromHref, mediaKind, mediaName, mediaPaths, renderMediaTags } from "../src/media.ts"
 
 // Формы из настоящих ответов агента (state.db пользователя).

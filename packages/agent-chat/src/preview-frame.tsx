@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
+import { useT, type PluginContext } from "@nakama/plugin-api"
 import { FileCodeIcon } from "lucide-react"
 
+import { errorCode, type AgentFiles } from "./files.ts"
 import { ackMessage, clampHeight, PREVIEW_DEFAULT_HEIGHT, previewDocument, readFrameMessage, type PreviewTheme } from "./preview.ts"
 import { Spinner } from "@nakama/plugin-api/ui"
 
@@ -36,19 +37,19 @@ const frameHeights = new Map<string, number>()
 
 /**
  * `::preview{file="…"}` из ответа агента: HTML-файл живым виджетом в песочнице. Файл читает ядро
- * (`ctx.hermes.readPreview`), высота по содержимому, `hermes.send` из виджета становится сообщением агенту.
+ * (`files.readPreview`), высота по содержимому, `hermes.send` из виджета становится сообщением агенту.
  * `fill`: страница целиком на всё место родителя (панель файла), со своей прокруткой, без предела ширины.
  */
 export function PreviewFrame({
   ctx,
-  scope,
+  files,
   file,
   height,
   onSend,
   fill = false,
 }: {
   ctx: PluginContext
-  scope: HermesConnectionOptions
+  files: AgentFiles
   file: string
   height: number | null
   onSend?: (prompt: string) => void
@@ -65,20 +66,20 @@ export function PreviewFrame({
 
   useEffect(() => {
     let alive = true
-    ctx.hermes.readPreview(file, scope).then(
+    files.readPreview(file).then(
       (text) => {
         if (!alive) return
         setHtml(text)
         setError(null)
       },
       (e) => {
-        if (alive) setError(e instanceof HermesError && e.code === "not_found" ? t("preview.missing") : e instanceof Error ? e.message : String(e))
+        if (alive) setError(errorCode(e) === "not_found" ? t("preview.missing") : e instanceof Error ? e.message : String(e))
       },
     )
     return () => {
       alive = false
     }
-    // Подключение и профиль чата не меняются за время жизни сообщения.
+    // Агент чата (подключение, профиль) не меняется за время жизни сообщения.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx, file, t])
 

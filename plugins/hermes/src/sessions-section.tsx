@@ -37,10 +37,10 @@ import {
   UserIcon,
 } from "lucide-react"
 
-import { Input } from "@/components/ui/input"
+import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import type { Agent, SessionRow } from "./agent.ts"
 import { branchStems, nestBranches, type BranchStem } from "./branches.ts"
-import { copyText } from "./clipboard.ts"
+import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import type { LiveWork, SessionStatus } from "./status.ts"
 import type { Profiles } from "./profiles.ts"
 import {

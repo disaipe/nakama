@@ -17,11 +17,11 @@ import {
 } from "lucide-react"
 
 import { CHAT_PAGE, isDraft, type Agent } from "./agent.ts"
-import { copyText } from "./clipboard.ts"
-import { mediaFolder, mediaKind, mediaName } from "./media.ts"
+import { copyText } from "@nakama/agent-chat/clipboard.ts"
+import { mediaFolder, mediaKind, mediaName } from "@nakama/agent-chat/media.ts"
 import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
-import { timeFormatOf, timeStamp } from "./time-stamp.ts"
+import { timeFormatOf, timeStamp } from "@nakama/agent-chat/time-stamp.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 

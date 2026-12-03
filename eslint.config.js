@@ -25,7 +25,7 @@ export default defineConfig([
   },
   {
     // Компоненты shadcn экспортируют рядом с компонентами варианты (buttonVariants) и хуки.
-    files: ["apps/desktop/src/components/ui/**", "templates/*/src/components/ui/**", "plugins/*/src/components/ui/**"],
+    files: ["apps/desktop/src/components/ui/**", "templates/*/src/components/ui/**", "plugins/*/src/components/ui/**", "packages/*/src/ui/**"],
     rules: { "react-refresh/only-export-components": "off" },
   },
   {
