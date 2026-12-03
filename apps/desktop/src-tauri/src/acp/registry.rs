@@ -31,6 +31,9 @@ pub struct AgentRecord {
     /// Файл окружения (абсолютный путь или `~/…`); пусто: без него.
     #[serde(default)]
     pub env_file: String,
+    /// Агент каталога, поставивший запись (`catalog.rs`); ставит только ядро.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Запись для плагина и диалога одобрения.
@@ -96,8 +99,9 @@ pub fn expand_home(path: &str, home: Option<&Path>) -> Option<PathBuf> {
     p.is_absolute().then_some(p)
 }
 
-/// Программа: путь (`/…`, `~/…`) или имя из `PATH`, затем `~/.local/bin` (приложение из меню
-/// рабочего стола может не видеть его в `PATH`).
+/// Программа: путь (`/…`, `~/…`) или имя из `PATH`, затем папки, которых в `PATH` приложения из
+/// меню рабочего стола обычно нет (их добавляет `.bashrc`): `~/.local/bin` и менеджеры версий
+/// Node (`node`, `npm` и программы, поставленные через них): volta, fnm, nvm (самая новая версия).
 pub fn resolve(command: &str, path_var: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
     let name = command.trim();
     if name.is_empty() {
@@ -110,9 +114,42 @@ pub fn resolve(command: &str, path_var: Option<&str>, home: Option<&Path>) -> Op
         .into_iter()
         .flat_map(|v| v.split(':'))
         .filter(|d| d.starts_with('/'))
-        .map(|d| Path::new(d).join(name))
-        .chain(home.map(|h| h.join(".local/bin").join(name)))
+        .map(PathBuf::from)
+        .chain(home.into_iter().flat_map(user_bin_dirs))
+        .map(|d| d.join(name))
         .find(|p| executable(p))
+}
+
+/// Пользовательские папки программ вне `PATH` приложения, по порядку поиска.
+fn user_bin_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![
+        home.join(".local/bin"),
+        home.join(".volta/bin"),
+        home.join(".local/share/fnm/aliases/default/bin"),
+        home.join(".fnm/aliases/default/bin"),
+    ];
+    dirs.extend(nvm_bins(&home.join(".nvm/versions/node")));
+    dirs
+}
+
+/// Папки `bin` версий Node из nvm: новые первыми (`v24.16.0` новее `v9.0.0`).
+fn nvm_bins(root: &Path) -> Vec<PathBuf> {
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let parts = name
+                .strip_prefix('v')?
+                .split('.')
+                .map(|p| p.parse::<u64>().ok())
+                .collect::<Option<Vec<_>>>()?;
+            Some((parts, e.path().join("bin")))
+        })
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.into_iter().map(|(_, p)| p).collect()
 }
 
 /// Отпечаток запуска: найденная программа, аргументы, файл окружения.
@@ -160,6 +197,11 @@ impl Registry {
         }
     }
 
+    /// Папка файла реестра (данные приложения).
+    pub fn dir(&self) -> &Path {
+        self.file.parent().unwrap_or(Path::new("/"))
+    }
+
     fn save(&self, store: &Store) -> Result<()> {
         let text = serde_json::to_string_pretty(store).expect("acp store serialize");
         write_atomic(&self.file, text.as_bytes())
@@ -199,8 +241,24 @@ impl Registry {
         Ok(Self::info(&store, record))
     }
 
-    /// Создать (пустой `id`) или изменить запись плагина.
-    pub fn put(&self, plugin: &str, mut record: AgentRecord) -> Result<AgentInfo> {
+    /// Создать (пустой `id`) или изменить запись плагина. Источник (`source`) плагин не
+    /// задаёт: у новой записи его нет, у изменённой остаётся прежний.
+    pub fn put(&self, plugin: &str, record: AgentRecord) -> Result<AgentInfo> {
+        self.put_with(plugin, record, false)
+    }
+
+    /// Запись установки из каталога: с источником и сразу одобренная (одобрение входит в
+    /// диалог установки ядра).
+    pub fn put_installed(&self, plugin: &str, record: AgentRecord) -> Result<AgentInfo> {
+        self.put_with(plugin, record, true)
+    }
+
+    fn put_with(
+        &self,
+        plugin: &str,
+        mut record: AgentRecord,
+        installed: bool,
+    ) -> Result<AgentInfo> {
         record.validate()?;
         let mut store = self.store.lock().unwrap();
         let list = store.plugins.entry(plugin.to_string()).or_default();
@@ -209,17 +267,40 @@ impl Registry {
                 return Err(invalid("too many agents"));
             }
             record.id = new_id();
+            if !installed {
+                record.source = None;
+            }
             list.push(record.clone());
         } else {
             let slot = list
                 .iter_mut()
                 .find(|r| r.id == record.id)
                 .ok_or_else(|| AgentError::new(ErrorCode::NotFound, "no such agent"))?;
+            if !installed {
+                record.source = slot.source.clone();
+            }
             *slot = record.clone();
+        }
+        if installed {
+            let info = Self::info(&store, &record);
+            if let Some(fp) = info.fingerprint {
+                store.approved.insert(fp);
+            }
         }
         self.prune(&mut store);
         self.save(&store)?;
         Ok(Self::info(&store, &record))
+    }
+
+    /// Запись плагина, поставленная из каталога агентом `source`.
+    pub fn by_source(&self, plugin: &str, source: &str) -> Option<AgentRecord> {
+        let store = self.store.lock().unwrap();
+        store
+            .plugins
+            .get(plugin)?
+            .iter()
+            .find(|r| r.source.as_deref() == Some(source))
+            .cloned()
     }
 
     pub fn remove(&self, plugin: &str, id: &str) -> Result<()> {
@@ -276,6 +357,7 @@ mod tests {
             command: command.into(),
             args: vec!["/opt/pi-acp/dist/index.js".into()],
             env_file: "~/.config/agent/env".into(),
+            source: None,
         }
     }
 
@@ -354,5 +436,36 @@ mod tests {
         );
         assert_eq!(resolve("relative/agent", None, Some(dir.path())), None);
         assert_eq!(resolve("", None, Some(dir.path())), None);
+    }
+
+    #[test]
+    fn node_from_version_managers() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let put = |rel: &str| {
+            let p = home.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(&p, "#!/bin/sh\n").unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        // nvm: самая новая версия (числами, не строками), каталог без номера пропускается.
+        put(".nvm/versions/node/v9.11.2/bin/node");
+        let newest = put(".nvm/versions/node/v24.16.0/bin/node");
+        put(".nvm/versions/node/v22.19.0/bin/node");
+        put(".nvm/versions/node/system/bin/node");
+        assert_eq!(
+            resolve("node", Some("/nonexistent"), Some(home)),
+            Some(newest)
+        );
+        // fnm и volta раньше nvm, `PATH` раньше всего.
+        let fnm = put(".local/share/fnm/aliases/default/bin/node");
+        assert_eq!(resolve("node", Some("/nonexistent"), Some(home)), Some(fnm));
+        let volta = put(".volta/bin/node");
+        assert_eq!(resolve("node", None, Some(home)), Some(volta));
+        let in_path = put("path/node");
+        let path = home.join("path").display().to_string();
+        assert_eq!(resolve("node", Some(&path), Some(home)), Some(in_path));
     }
 }

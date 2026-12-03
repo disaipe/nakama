@@ -262,6 +262,7 @@ pub fn run() {
             acp::agents_pick_folder,
             acp::agents_catalog,
             acp::agents_install,
+            acp::agents_uninstall,
             hermes::hermes_program,
             hermes::hermes_set_program,
             hermes::hermes_approve,

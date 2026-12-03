@@ -1746,6 +1746,7 @@ export type AgentErrorCode =
   | "agent"
   | "timeout"
   | "disconnected"
+  | "busy"
   | "unsupported"
   | "io"
 
@@ -1765,7 +1766,7 @@ export class AgentError extends Error {
 export interface AgentRecord {
   id?: string
   name: string
-  /** Программа: абсолютный путь, `~/…` или имя из `PATH` (запасной: `~/.local/bin`). */
+  /** Программа: абсолютный путь, `~/…` или имя из `PATH` (запасные: `~/.local/bin`, volta, fnm, nvm). */
   command: string
   args?: string[]
   /** Файл окружения `KEY=VALUE` (абсолютный путь или `~/…`); пусто: без него. */
@@ -1782,6 +1783,52 @@ export interface AgentInfo {
   program: string | null
   /** Запуск одобрен пользователем (изменение программы, аргументов или файла окружения снимает одобрение). */
   approved: boolean
+  /** Агент каталога, поставивший запись (`install`); `null`: своя запись плагина. */
+  source: string | null
+}
+
+/** Релиз агента каталога (GitHub, описание версии рядом с архивом). */
+export interface AgentRelease {
+  tag: string
+  version: string
+  publishedAt: string | null
+  archiveName: string
+  archiveUrl: string
+  size: number
+  sha256: string
+  /** Точка входа внутри архива. */
+  entry: string
+  /** Требование к Node (`>=22.19.0`). */
+  node: string | null
+  /** Версия агента (pi), с которой релиз проверен. */
+  testedWith: string | null
+  upstreamCommit: string | null
+}
+
+/** Агент каталога ядра: последний релиз, установленная версия, нужные программы. */
+export interface AgentCatalogEntry {
+  id: string
+  name: string
+  description: string
+  /** `owner/repo` на GitHub. */
+  repository: string
+  latest: AgentRelease | null
+  /** Когда релизы проверены последний раз (мс от эпохи). */
+  checkedAt: number | null
+  /** Последняя проверка не удалась (показан последний известный релиз). */
+  error: string | null
+  installed: { tag: string; version: string; sha256: string; entry: string; installedAt: number } | null
+  /** Папка установки и программа запуска (`node`). */
+  dir: string
+  program: string | null
+  /** Нужные программы (`node` с версией, `pi`): `ok: false`, если нет или старая. */
+  requirements: { name: string; found: string | null; version: string | null; need: string | null; ok: boolean }[]
+  /** Все нужные программы есть. */
+  ready: boolean
+  /** Есть версия новее установленной. */
+  update: boolean
+  /** Запись агента плагина, созданная установкой. */
+  agentId: string | null
 }
 
 export interface AgentStatus {
@@ -1854,10 +1901,20 @@ export interface PluginAgents {
   disconnect(agentId: string): Promise<void>
   /** Папка (новой сессии) в системном диалоге; `null`: отмена. */
   pickFolder(options?: { title?: string }): Promise<string | null>
-  /** Каталог ACP Registry. Пока не сделано: `AgentError("unsupported")`. */
-  catalog(): Promise<unknown>
-  /** Установка агента из каталога. Пока не сделано: `AgentError("unsupported")`. */
-  install(catalogId: string): Promise<AgentInfo>
+  /**
+   * Агенты каталога ядра. Релизы проверяются в сети не чаще раза в 6 часов, `refresh`: сразу;
+   * без сети: последнее известное (`error`).
+   */
+  catalog(options?: { refresh?: boolean }): Promise<AgentCatalogEntry[]>
+  /**
+   * Поставить или обновить агента каталога до последнего релиза: диалог ядра (источник, версия,
+   * `sha256`, команда запуска), затем скачивание с проверкой суммы. Запись агента одобрена
+   * вместе с установкой; работающий процесс прежней версии закрывается. Отказ:
+   * `AgentError("declined")`, агент посреди хода: `AgentError("busy")`.
+   */
+  install(catalogId: string, options?: { envFile?: string }): Promise<AgentInfo>
+  /** Удалить агента каталога (диалог ядра): запись, процесс и папку установки. Разговоры остаются у агента. */
+  uninstall(catalogId: string): Promise<void>
 }
 
 export interface PluginContext {

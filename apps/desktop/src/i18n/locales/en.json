@@ -173,7 +173,19 @@
     "approveRun": "Start",
     "closeBusyTitle": "Close nakama while an agent is working?",
     "closeBusyDescription": "The agent is in the middle of a turn: {{names}}. Closing nakama stops it; the conversation stays with the agent, but the current answer will be lost.",
-    "closeBusyConfirm": "Close anyway"
+    "closeBusyConfirm": "Close anyway",
+    "installTitle": "Install the agent “{{name}}”?",
+    "updateTitle": "Update the agent “{{name}}” to {{version}}?",
+    "installDescription": "The plugin “{{plugin}}” asks to {{action}} an agent. nakama will download this program and run it with your rights: it can run commands and change files in the session folders.\n\nSource: github.com/{{repository}}, release {{tag}}\nVersion: {{version}}\nArchive: {{archive}}\nsha256: {{sha256}}\nInto: {{dir}}\nRun: {{command}}\nEnvironment file: {{envFile}}\n\nThe archive is checked against sha256 before unpacking. Running this program will be allowed without a separate question.",
+    "noEnvFile": "none",
+    "install": "Install",
+    "update": "Update",
+    "missing": "Missing programs: {{names}}",
+    "uninstallTitle": "Remove the agent “{{name}}”?",
+    "uninstallDescription": "The agent stops and the folder {{dir}} is removed. Its conversations stay with the agent and come back after a new installation.",
+    "uninstall": "Remove",
+    "actionInstall": "install",
+    "actionUpdate": "update"
   },
   "notify": {
     "open": "Open"

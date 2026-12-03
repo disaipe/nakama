@@ -5,6 +5,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core"
 import {
   AgentError,
+  type AgentCatalogEntry,
   type AgentErrorCode,
   type AgentEvent,
   type AgentInfo,
@@ -17,7 +18,7 @@ import {
 
 import i18n from "@/i18n"
 
-const CODES: readonly AgentErrorCode[] = ["not_found", "not_approved", "declined", "denied", "invalid", "agent", "timeout", "disconnected", "unsupported", "io"]
+const CODES: readonly AgentErrorCode[] = ["not_found", "not_approved", "declined", "denied", "invalid", "agent", "timeout", "disconnected", "busy", "unsupported", "io"]
 
 /** Ошибка Rust-команды `agents_*` (`{ code, message, agent? }`) → AgentError. */
 function toAgentError(e: unknown): Error {
@@ -42,10 +43,12 @@ type Message =
   | { kind: "event"; method: string; params: Record<string, unknown> | null }
   | { kind: "request"; id: string; method: string; params: Record<string, unknown> | null }
 
-/** Запись с отпечатком: отпечаток нужен только ядру для одобрения. */
-type RawInfo = AgentInfo & { fingerprint: string | null }
+/** Запись с отпечатком: отпечаток нужен только ядру для одобрения. `source` Rust не пишет, если его нет. */
+type RawInfo = Omit<AgentInfo, "source"> & { fingerprint: string | null; source?: string | null }
 
-const strip = ({ fingerprint: _f, ...info }: RawInfo): AgentInfo => info
+const strip = ({ fingerprint: _f, source, ...info }: RawInfo): AgentInfo => ({ ...info, source: source ?? null })
+
+const kilobytes = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`
 
 /** Как показать запуск в диалоге одобрения: аргументы с пробелами в кавычках. */
 export function commandLine(program: string, args: readonly string[]): string {
@@ -113,6 +116,18 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     return ok
   }
 
+  const catalog = (refresh = false) => call<AgentCatalogEntry[]>("agents_catalog", { plugin: id, refresh })
+
+  /** Агент каталога с последним релизом и всем нужным; иначе понятная ошибка. */
+  const installable = async (catalogId: string) => {
+    const entry = (await catalog()).find((e) => e.id === catalogId)
+    if (!entry) throw new AgentError("not_found", `no agent ${catalogId} in the catalog`)
+    if (!entry.latest) throw new AgentError("not_found", entry.error ?? "no release of the agent")
+    const missing = entry.requirements.filter((r) => !r.ok).map((r) => (r.need ? `${r.name} ${r.need}` : r.name))
+    if (!entry.program || missing.length) throw new AgentError("not_found", i18n.t("agents.missing", { names: missing.join(", ") }))
+    return { entry, latest: entry.latest, program: entry.program }
+  }
+
   const connectOnce = (agent: string) => {
     const events = new Channel<Message>()
     events.onmessage = receive(agent)
@@ -154,8 +169,46 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
       statuses.delete(agentId)
     },
     pickFolder: (options) => call<string | null>("agents_pick_folder", { title: options?.title ?? null }),
-    catalog: () => call("agents_catalog", {}),
-    install: async (catalogId) => strip(await call<RawInfo>("agents_install", { plugin: id, id: catalogId })),
+    catalog: (options) => catalog(options?.refresh ?? false),
+    install: async (catalogId, options) => {
+      const { entry, latest, program } = await installable(catalogId)
+      const current = entry.agentId ? (await call<RawInfo[]>("agents_list", { plugin: id })).find((a) => a.id === entry.agentId) : undefined
+      const envFile = options?.envFile ?? current?.envFile ?? ""
+      const update = !!entry.installed
+      const ok = await confirm(id, {
+        title: i18n.t(update ? "agents.updateTitle" : "agents.installTitle", { name: entry.name, version: latest.version }),
+        description: i18n.t("agents.installDescription", {
+          plugin: name,
+          action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
+          repository: entry.repository,
+          tag: latest.tag,
+          version: latest.upstreamCommit ? `${latest.version} (upstream ${latest.upstreamCommit.slice(0, 7)})` : latest.version,
+          archive: `${latest.archiveName}, ${kilobytes(latest.size)}`,
+          sha256: latest.sha256,
+          dir: entry.dir,
+          command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
+          envFile: envFile || i18n.t("agents.noEnvFile"),
+        }),
+        confirmLabel: i18n.t(update ? "agents.update" : "agents.install"),
+      })
+      if (!ok) throw new AgentError("declined", "the user declined the installation")
+      return strip(
+        await call<RawInfo>("agents_install", { plugin: id, id: catalogId, tag: latest.tag, envFile: options?.envFile ?? null }),
+      )
+    },
+    uninstall: async (catalogId) => {
+      const entry = (await catalog()).find((e) => e.id === catalogId)
+      if (!entry) throw new AgentError("not_found", `no agent ${catalogId} in the catalog`)
+      const ok = await confirm(id, {
+        title: i18n.t("agents.uninstallTitle", { name: entry.name }),
+        description: i18n.t("agents.uninstallDescription", { name: entry.name, dir: entry.dir }),
+        confirmLabel: i18n.t("agents.uninstall"),
+        danger: true,
+      })
+      if (!ok) throw new AgentError("declined", "the user declined to remove the agent")
+      if (entry.agentId) statuses.delete(entry.agentId)
+      await call("agents_uninstall", { plugin: id, id: catalogId })
+    },
   }
 }
 

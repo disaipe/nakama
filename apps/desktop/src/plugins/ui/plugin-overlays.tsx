@@ -177,9 +177,10 @@ function PluginConfirm() {
       <AlertDialogContent data-testid="plugin-confirm">
         <AlertDialogHeader>
           <AlertDialogTitle>{o?.title}</AlertDialogTitle>
-          {/* Переводы строк в описании сохраняются (список файлов и т. п.); длинное прокручивается. */}
+          {/* Переводы строк в описании сохраняются (список файлов и т. п.); длинное прокручивается.
+              wrap-anywhere: длинные строки без пробелов (sha256, пути) переносятся, а не раздвигают диалог. */}
           {o?.description && (
-            <AlertDialogDescription className="max-h-60 overflow-y-auto break-words whitespace-pre-line">{o.description}</AlertDialogDescription>
+            <AlertDialogDescription className="max-h-60 overflow-y-auto pr-2 whitespace-pre-line wrap-anywhere">{o.description}</AlertDialogDescription>
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -1,5 +1,6 @@
 //! Тесты ACP с поддельным агентом: скрипт Python со stdio (`FAKE_AGENT`).
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -81,6 +82,7 @@ fn fixture() -> Fixture {
                 command: "python3".into(),
                 args: vec!["-u".into(), dir.join("agent.py").display().to_string()],
                 env_file: dir.join("agent.env").display().to_string(),
+                source: None,
             },
         )
         .unwrap();
@@ -439,13 +441,197 @@ fn changed_launch_closes_the_running_agent() {
     );
 }
 
-#[test]
-fn catalog_and_install_are_stubs() {
-    assert_eq!(agents_catalog().unwrap_err().code, ErrorCode::Unsupported);
-    assert_eq!(
-        agents_install("p".into(), "pi".into()).unwrap_err().code,
-        ErrorCode::Unsupported
+/// Каталог с подменённой сетью: релизы и архивы из `files` (адрес → тело), счётчик запросов API.
+fn fake_catalog(
+    dir: &Path,
+    files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    api_calls: Arc<Mutex<usize>>,
+    with_pi: bool,
+) -> catalog::Catalog {
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    catalog::Catalog::new(
+        dir.join("agents"),
+        Box::new(move |url, _max| {
+            if url.contains("api.github.com") {
+                *api_calls.lock().unwrap() += 1;
+            }
+            files
+                .lock()
+                .unwrap()
+                .get(url)
+                .cloned()
+                .ok_or_else(|| AgentError::new(ErrorCode::Io, format!("{url}: HTTP 404")))
+        }),
+        Box::new(|_| Some("22.20.0".into())),
+        Box::new(move |name| match name {
+            "node" => Some(PathBuf::from("/bin/sh")),
+            "pi" if with_pi => Some(bin.join("pi")),
+            _ => None,
+        }),
+    )
+}
+
+fn publish(files: &Mutex<HashMap<String, Vec<u8>>>, tag: &str, archive: &[u8]) {
+    let (release, manifest) = catalog::tests::release_json(tag, archive);
+    let mut f = files.lock().unwrap();
+    f.insert(
+        "https://api.github.com/repos/disaipe/pi-acp/releases/latest".into(),
+        release.to_string().into_bytes(),
     );
+    f.insert(
+        format!("https://example.com/{tag}/pi-acp.json"),
+        manifest.to_string().into_bytes(),
+    );
+    f.insert(
+        format!("https://example.com/pi-acp-{tag}.tar.gz"),
+        archive.to_vec(),
+    );
+}
+
+#[test]
+fn catalog_install_update_and_uninstall() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let files = Arc::new(Mutex::new(HashMap::new()));
+    let calls = Arc::new(Mutex::new(0));
+    let v1 = catalog::tests::targz(
+        &[("pi-acp/index.js", "v1"), ("pi-acp/package.json", "{}")],
+        None,
+    );
+    publish(&files, "nakama-a-1", &v1);
+    let state = AgentsState::with_catalog(
+        Registry::load(dir.join("acp.json")),
+        fake_catalog(dir, files.clone(), calls.clone(), true),
+    );
+
+    // Первая проверка идёт в сеть, повторная берёт кэш (не чаще CHECK_EVERY).
+    let list = state.catalog("agents", false);
+    let pi = &list[0];
+    assert_eq!(pi.latest.as_ref().unwrap().tag, "nakama-a-1");
+    assert!(pi.ready && pi.installed.is_none() && pi.agent_id.is_none() && !pi.update);
+    state.catalog("agents", false);
+    assert_eq!(*calls.lock().unwrap(), 1);
+
+    // Установка только того релиза, что видел пользователь.
+    assert_eq!(
+        state
+            .install("agents", "pi", "nakama-old", None)
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    let info = state
+        .install(
+            "agents",
+            "pi",
+            "nakama-a-1",
+            Some("~/.config/agent/env".into()),
+        )
+        .unwrap();
+    assert!(info.approved, "установка одобряет запуск");
+    assert_eq!(info.record.source.as_deref(), Some("pi"));
+    assert_eq!(info.record.command, "/bin/sh");
+    let entry = dir.join("agents/pi/pi-acp/index.js");
+    assert_eq!(info.record.args, vec![entry.display().to_string()]);
+    assert_eq!(fs::read_to_string(&entry).unwrap(), "v1");
+    let pi = &state.catalog("agents", false)[0];
+    assert_eq!(pi.installed.as_ref().unwrap().tag, "nakama-a-1");
+    assert_eq!(pi.agent_id.as_deref(), Some(info.record.id.as_str()));
+
+    // Плагин меняет файл окружения: источник остаётся, одобрение снимается.
+    let mut edited = info.record.clone();
+    edited.env_file = String::new();
+    edited.source = None;
+    let saved = state.save("agents", edited).unwrap();
+    assert_eq!(saved.record.source.as_deref(), Some("pi"));
+    assert!(!saved.approved);
+
+    // Новый релиз: обновление на месте, та же запись, прежний файл окружения, одобрена.
+    let v2 = catalog::tests::targz(&[("pi-acp/index.js", "v2")], None);
+    publish(&files, "nakama-a-2", &v2);
+    let pi = &state.catalog("agents", true)[0];
+    assert!(pi.update);
+    let updated = state.install("agents", "pi", "nakama-a-2", None).unwrap();
+    assert_eq!(updated.record.id, info.record.id);
+    assert_eq!(updated.record.env_file, "");
+    assert!(updated.approved);
+    assert_eq!(fs::read_to_string(&entry).unwrap(), "v2");
+    assert!(
+        !dir.join("agents/pi/pi-acp/package.json").exists(),
+        "хранится только текущая версия"
+    );
+    assert!(!state.catalog("agents", false)[0].update);
+
+    // Архив с другой суммой не ставится, прежняя версия на месте.
+    let (release, mut manifest) = catalog::tests::release_json("nakama-a-3", b"x");
+    manifest["sha256"] = json!("0".repeat(64));
+    {
+        let mut f = files.lock().unwrap();
+        f.insert(
+            "https://api.github.com/repos/disaipe/pi-acp/releases/latest".into(),
+            release.to_string().into_bytes(),
+        );
+        f.insert(
+            "https://example.com/nakama-a-3/pi-acp.json".into(),
+            manifest.to_string().into_bytes(),
+        );
+        f.insert(
+            "https://example.com/pi-acp-nakama-a-3.tar.gz".into(),
+            b"x".to_vec(),
+        );
+    }
+    state.catalog("agents", true);
+    assert_eq!(
+        state
+            .install("agents", "pi", "nakama-a-3", None)
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    assert_eq!(fs::read_to_string(&entry).unwrap(), "v2");
+    assert!(!dir.join("agents/pi.new").exists());
+
+    // Удаление: запись и папка.
+    state.uninstall("agents", "pi").unwrap();
+    assert!(state.agents("agents").is_empty());
+    assert!(!dir.join("agents/pi").exists());
+    assert!(state.catalog("agents", false)[0].installed.is_none());
+}
+
+#[test]
+fn catalog_without_pi_or_network() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let files = Arc::new(Mutex::new(HashMap::new()));
+    let state = AgentsState::with_catalog(
+        Registry::load(dir.join("acp.json")),
+        fake_catalog(dir, files.clone(), Arc::new(Mutex::new(0)), false),
+    );
+    // Нет сети (404): ошибка проверки, релиза нет.
+    let pi = &state.catalog("agents", true)[0];
+    assert!(pi.latest.is_none() && pi.error.is_some());
+    // Релиз есть, но pi не установлен: ставить нельзя.
+    publish(
+        &files,
+        "nakama-a-1",
+        &catalog::tests::targz(&[("pi-acp/index.js", "v1")], None),
+    );
+    let pi = &state.catalog("agents", true)[0];
+    assert!(!pi.ready);
+    assert!(pi.requirements.iter().any(|r| r.name == "pi" && !r.ok));
+    assert_eq!(
+        state
+            .install("agents", "pi", "nakama-a-1", None)
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    // Сеть пропала: последний известный релиз остаётся.
+    files.lock().unwrap().clear();
+    let pi = &state.catalog("agents", true)[0];
+    assert_eq!(pi.latest.as_ref().unwrap().tag, "nakama-a-1");
+    assert!(pi.error.is_some());
 }
 
 /// Настоящий агент (например, локальная сборка `pi-acp`): `initialize`, новая сессия во
@@ -474,6 +660,7 @@ fn live_agent_turn() {
                 command: std::env::var("ACP_LIVE_COMMAND").unwrap_or_else(|_| "node".into()),
                 args,
                 env_file: std::env::var("ACP_LIVE_ENV").unwrap_or_default(),
+                source: None,
             },
         )
         .unwrap();

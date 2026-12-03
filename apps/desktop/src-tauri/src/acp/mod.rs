@@ -10,11 +10,13 @@
 //! выполняет ядро; плагину доступны только методы из `ALLOWED`, `mcpServers` всегда пустой,
 //! `cwd` проверяется. Файл окружения (`env_file.rs`) перечитывается при каждом запуске.
 //!
-//! **Заглушки** до решения об установке адаптеров (открытый вопрос 1 плана): каталог ACP
-//! Registry и установка (`agents_catalog`, `agents_install`) отвечают `unsupported`; агент
-//! задаётся своей записью (например, локальная сборка `pi-acp`: `node …/dist/index.js`).
-//! Доверие к проекту pi (решение 7) и вход через терминал (`authMethods`) пока не сделаны.
+//! **Каталог** (`catalog.rs`): свои агенты с релизами на GitHub (pi: форк `disaipe/pi-acp`);
+//! установка в `<app_data>/agents/<id>/` по кнопке, после диалога ядра (`agents-host.ts`),
+//! с проверкой `sha256`; запись реестра с `source` одобрена вместе с установкой. ACP Registry
+//! пока не подключён. Доверие к проекту pi (решение 7) и вход через терминал (`authMethods`)
+//! пока не сделаны.
 
+pub mod catalog;
 pub mod conn;
 pub mod env_file;
 pub mod registry;
@@ -30,6 +32,7 @@ use serde_json::{Value, json};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 
+use catalog::{Catalog, Entry};
 use conn::{Conn, Launch, Sink, Status};
 use registry::{AgentInfo, AgentRecord, Registry, expand_home, home};
 
@@ -84,8 +87,8 @@ pub enum ErrorCode {
     Timeout,
     /// Процесс агента не запущен или завершился.
     Disconnected,
-    /// Пока не сделано (каталог и установка).
-    Unsupported,
+    /// Агент посреди хода (обновление и удаление ждут его конца).
+    Busy,
     Io,
 }
 
@@ -221,13 +224,21 @@ pub struct Busy {
 
 pub struct AgentsState {
     registry: Registry,
+    catalog: Catalog,
     conns: Mutex<HashMap<(String, String), Arc<Conn>>>,
 }
 
 impl AgentsState {
+    /// Каталог: папка `agents/` рядом с файлом реестра, релизы из сети.
     pub fn new(registry: Registry) -> Self {
+        let dir = registry.dir().join("agents");
+        Self::with_catalog(registry, Catalog::real(dir))
+    }
+
+    pub fn with_catalog(registry: Registry, catalog: Catalog) -> Self {
         Self {
             registry,
+            catalog,
             conns: Mutex::new(HashMap::new()),
         }
     }
@@ -262,6 +273,66 @@ impl AgentsState {
 
     pub fn approve(&self, plugin: &str, id: &str, fingerprint: &str) -> Result<()> {
         self.registry.approve(plugin, id, fingerprint)
+    }
+
+    /// Агенты каталога (`refresh`: проверить релизы сразу, иначе не чаще `CHECK_EVERY`).
+    pub fn catalog(&self, plugin: &str, refresh: bool) -> Vec<Entry> {
+        self.catalog.refresh(refresh);
+        self.catalog
+            .entries(|src| self.registry.by_source(plugin, src).map(|r| r.id))
+    }
+
+    fn check_idle(&self, plugin: &str, agent: &str) -> Result<()> {
+        if self.live(plugin, agent).is_some_and(|c| c.busy()) {
+            return Err(AgentError::new(
+                ErrorCode::Busy,
+                "the agent is answering; try after the turn",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Поставить или обновить агента каталога до релиза `tag` (его видел пользователь в
+    /// диалоге ядра): запись плагина с программой из установки, одобренная; работающий
+    /// процесс прежней версии закрывается.
+    pub fn install(
+        &self,
+        plugin: &str,
+        id: &str,
+        tag: &str,
+        env_file: Option<String>,
+    ) -> Result<AgentInfo> {
+        let src = catalog::source(id)?;
+        let existing = self.registry.by_source(plugin, id);
+        if let Some(r) = &existing {
+            self.check_idle(plugin, &r.id)?;
+        }
+        let (node, entry) = self.catalog.install(id, tag)?;
+        if let Some(r) = &existing {
+            self.disconnect(plugin, Some(&r.id));
+        }
+        let (agent_id, old_env) = existing.map(|r| (r.id, r.env_file)).unwrap_or_default();
+        self.registry.put_installed(
+            plugin,
+            AgentRecord {
+                id: agent_id,
+                name: src.name.into(),
+                command: node.display().to_string(),
+                args: vec![entry.display().to_string()],
+                env_file: env_file.unwrap_or(old_env),
+                source: Some(id.into()),
+            },
+        )
+    }
+
+    /// Удалить агента каталога: запись плагина, процесс и папку установки.
+    pub fn uninstall(&self, plugin: &str, id: &str) -> Result<()> {
+        catalog::source(id)?;
+        if let Some(r) = self.registry.by_source(plugin, id) {
+            self.check_idle(plugin, &r.id)?;
+            self.remove(plugin, &r.id)?;
+        }
+        self.catalog.uninstall(id)
     }
 
     /// Сколько переменных в файле окружения записи (проверка из настроек).
@@ -531,23 +602,44 @@ pub async fn agents_pick_folder(app: AppHandle, title: Option<String>) -> Result
         .map(|p| p.display().to_string()))
 }
 
-/// Заглушка: каталог ACP Registry (решение 10) появится после решения об установке адаптеров.
+/// Агенты каталога (сеть: не чаще `CHECK_EVERY`, `refresh`: сразу).
 #[tauri::command]
-pub fn agents_catalog() -> Result<Value> {
-    Err(AgentError::new(
-        ErrorCode::Unsupported,
-        "the agent catalog is not available yet",
-    ))
+pub async fn agents_catalog(
+    app: AppHandle,
+    plugin: String,
+    refresh: Option<bool>,
+) -> Result<Vec<Entry>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(app
+            .state::<AgentsState>()
+            .catalog(&plugin, refresh.unwrap_or(false)))
+    })
+    .await
+    .map_err(join_err)?
 }
 
-/// Заглушка: установка адаптера из каталога (решения 10, 12).
+/// Установка или обновление агента каталога (диалог показало ядро, `agents-host.ts`).
 #[tauri::command]
-pub fn agents_install(plugin: String, id: String) -> Result<AgentInfo> {
-    log::info!("acp {plugin}: install {id} is not available yet");
-    Err(AgentError::new(
-        ErrorCode::Unsupported,
-        "installing agents is not available yet",
-    ))
+pub async fn agents_install(
+    app: AppHandle,
+    plugin: String,
+    id: String,
+    tag: String,
+    env_file: Option<String>,
+) -> Result<AgentInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AgentsState>()
+            .install(&plugin, &id, &tag, env_file)
+    })
+    .await
+    .map_err(join_err)?
+}
+
+#[tauri::command]
+pub async fn agents_uninstall(app: AppHandle, plugin: String, id: String) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AgentsState>().uninstall(&plugin, &id))
+        .await
+        .map_err(join_err)?
 }
 
 #[cfg(test)]

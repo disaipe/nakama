@@ -45,6 +45,10 @@ portable-pty = "0.9"
 # Чат с Hermes: WebSocket к gateway (локальный, туннель SSH или адрес dashboard, wss через rustls).
 tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 notify-rust = "~4.12"
+# Установка агентов ACP (acp/catalog.rs): архив релиза .tar.gz, проверка версии Node.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+semver = "1"
 
 [dev-dependencies]
 tempfile = "3"
