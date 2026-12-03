@@ -70,6 +70,20 @@ function blockText(content: unknown): string | null {
   return c.type === "text" ? (str(c.text) ?? "") : null
 }
 
+/**
+ * Картинка блока содержимого ACP (`{type: "image", mimeType, data}` или `uri` по https) → адрес
+ * для `<img>`; не картинка: `null`. Файловые `uri` не читаются (это делает ядро, пока нет).
+ */
+export function blockImage(content: unknown): string | null {
+  const c = obj(content)
+  if (c.type !== "image") return null
+  const mime = str(c.mimeType) ?? ""
+  const data = str(c.data)
+  if (data && /^image\/[\w.+-]+$/.test(mime) && /^[A-Za-z0-9+/=\s]+$/.test(data)) return `data:${mime};base64,${data.replace(/\s+/g, "")}`
+  const uri = str(c.uri)
+  return uri && /^https:\/\//.test(uri) ? uri : null
+}
+
 /** Разобрать `configOptions` агента (неполные записи пропускаются). */
 export function parseConfigOptions(raw: unknown): AcpConfigOption[] {
   if (!Array.isArray(raw)) return []
@@ -133,6 +147,16 @@ function appendChunk<S extends AcpChat>(s: S, text: string, field: "text" | "rea
   return { ...s, items: [...s.items, item] }
 }
 
+/** Картинка ответа: в идущий ответ или новый после инструмента. */
+function appendImage<S extends AcpChat>(s: S, url: string): S {
+  const last = s.items[s.items.length - 1]
+  if (last?.kind === "assistant" && last.streaming) {
+    return { ...s, items: replaceItem(s.items, s.items.length - 1, { ...last, images: [...(last.images ?? []), url] }) }
+  }
+  const item: AssistantItem = { kind: "assistant", id: localId("a"), text: "", streaming: true, images: [url] }
+  return { ...s, items: [...s.items, item] }
+}
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text)
@@ -144,15 +168,18 @@ function parseJson(text: string): unknown {
 /** Вывод команды `pi` оборачивает в блок кода (```` ```console ````): в карточке он лишний. */
 const unfence = (text: string) => /^```[\w-]*\n([\s\S]*?)\n?```\s*$/.exec(text)?.[1] ?? text
 
-/** Текст результата инструмента: текстовые блоки и правки файлов (`diff`). */
-function toolContent(content: unknown): { result: string | null; diff: string | null } {
-  if (!Array.isArray(content)) return { result: null, diff: null }
+/** Результат инструмента: текстовые блоки, картинки и правки файлов (`diff`). */
+function toolContent(content: unknown): { result: string | null; diff: string | null; images: string[] | null } {
+  if (!Array.isArray(content)) return { result: null, diff: null, images: null }
   const texts: string[] = []
   const diffs: string[] = []
+  const images: string[] = []
   for (const c of content.map(obj)) {
     if (c.type === "content") {
       const t = blockText(c.content)
       if (t !== null) texts.push(unfence(t))
+      const image = blockImage(c.content)
+      if (image) images.push(image)
     } else if (c.type === "diff") {
       const path = str(c.path) ?? ""
       const old = str(c.oldText)
@@ -160,7 +187,7 @@ function toolContent(content: unknown): { result: string | null; diff: string | 
       diffs.push(old === null ? `+++ ${path}\n${next}` : `--- ${path}\n${old}\n+++ ${path}\n${next}`)
     }
   }
-  return { result: texts.length ? texts.join("\n") : null, diff: diffs.length ? diffs.join("\n\n") : null }
+  return { result: texts.length ? texts.join("\n") : null, diff: diffs.length ? diffs.join("\n\n") : null, images: images.length ? images : null }
 }
 
 /** Короткое описание вызова: заголовок агента, иначе команда или путь из аргументов. */
@@ -184,7 +211,7 @@ function applyTool<S extends AcpChat>(s: S, u: Obj, start: boolean): S {
   const args = partial !== undefined ? partial : u.rawInput !== undefined && raw.partialArgs === undefined ? u.rawInput : prev?.args
   const name = str(u.name) ?? prev?.name ?? str(u.title) ?? "tool"
   const title = str(u.title)
-  const { result, diff } = toolContent(u.content)
+  const { result, diff, images } = toolContent(u.content)
   const output = obj(u.rawOutput)
   const ms = num(output.durationMs)
   const state = str(u.status) ? (TOOL_STATE[u.status as string] ?? prev?.state ?? "running") : (prev?.state ?? "running")
@@ -200,6 +227,8 @@ function applyTool<S extends AcpChat>(s: S, u: Obj, start: boolean): S {
   if (res !== undefined && res !== null) item.result = res
   const d = diff ?? prev?.diff
   if (d) item.diff = d
+  const pics = images ?? prev?.images
+  if (pics) item.images = pics
   const dur = ms !== null ? ms / 1000 : prev?.durationS
   if (dur !== undefined) item.durationS = dur
   if (prev) return { ...s, items: replaceItem(s.items, index, item) }
@@ -218,12 +247,15 @@ export function applyUpdate<S extends AcpChat>(s: S, update: unknown, replay = f
   switch (kind) {
     case "user_message_chunk": {
       if (!replay) break
+      // Повтор истории: текст и вставленные картинки сообщения пользователя.
       const text = blockText(u.content) ?? ""
+      const image = blockImage(u.content)
       const last = s.items[s.items.length - 1]
       if (s.last === kind && last?.kind === "user") {
-        next = { ...s, items: replaceItem(s.items, s.items.length - 1, { ...last, text: last.text + text }) }
+        const images = image ? [...(last.images ?? []), image] : last.images
+        next = { ...s, items: replaceItem(s.items, s.items.length - 1, { ...last, text: last.text + text, ...(images ? { images } : {}) }) }
       } else {
-        const item: UserItem = { kind: "user", id: localId("u"), text }
+        const item: UserItem = { kind: "user", id: localId("u"), text, ...(image ? { images: [image] } : {}) }
         next = { ...s, items: [...closeAssistant(s.items), item] }
       }
       break
@@ -232,6 +264,8 @@ export function applyUpdate<S extends AcpChat>(s: S, update: unknown, replay = f
     case "agent_thought_chunk": {
       const text = blockText(u.content)
       if (text) next = appendChunk(s, text, kind === "agent_message_chunk" ? "text" : "reasoning")
+      const image = kind === "agent_message_chunk" ? blockImage(u.content) : null
+      if (image) next = appendImage(s, image)
       break
     }
     case "tool_call":
@@ -331,4 +365,113 @@ export function parseSessions(result: unknown): { sessions: AcpSession[]; nextCu
 /** Агент просит войти: ошибка `-32000` с `data.authMethods` (`pi-acp` без ключа или с плохим ключом). */
 export function authRequired(agentError: { code: number; data?: unknown } | null | undefined): boolean {
   return !!agentError && Array.isArray(obj(agentError.data).authMethods)
+}
+
+// ---------- формы агента и вход ----------
+
+/** Поле формы агента (`elicitation/create`, режим `form`): только простые типы схемы. */
+export interface AcpFormField {
+  name: string
+  title: string
+  description: string | null
+  kind: "string" | "number" | "integer" | "boolean" | "enum"
+  /** Варианты `enum` (значение и подпись). */
+  options: { value: string; label: string }[]
+  default: string | number | boolean | null
+  required: boolean
+}
+
+export interface AcpForm {
+  message: string
+  fields: AcpFormField[]
+}
+
+/**
+ * Форма агента из `elicitation/create`. `null`: не форма или в схеме есть то, что показать
+ * нельзя (вложенные объекты, массивы): такой запрос отклоняется (`cancel`), агент не ждёт.
+ */
+export function parseForm(params: unknown): AcpForm | null {
+  const p = obj(params)
+  if (p.mode !== undefined && p.mode !== "form") return null
+  const schema = obj(p.requestedSchema)
+  if (schema.type !== undefined && schema.type !== "object") return null
+  const required = new Set(Array.isArray(schema.required) ? schema.required.filter((x): x is string => typeof x === "string") : [])
+  const fields: AcpFormField[] = []
+  for (const [name, raw] of Object.entries(obj(schema.properties))) {
+    const f = obj(raw)
+    const title = typeof f.title === "string" && f.title ? f.title : name
+    const description = typeof f.description === "string" && f.description ? f.description : null
+    const choices = Array.isArray(f.enum) ? f.enum.filter((x): x is string => typeof x === "string") : null
+    const oneOf = Array.isArray(f.oneOf) ? f.oneOf.map(obj).filter((o) => typeof o.const === "string") : []
+    let kind: AcpFormField["kind"]
+    let options: AcpFormField["options"] = []
+    if (f.type === "string" && (choices?.length || oneOf.length)) {
+      kind = "enum"
+      const names = Array.isArray(f.enumNames) ? f.enumNames : []
+      options = choices?.length
+        ? choices.map((v, i) => ({ value: v, label: typeof names[i] === "string" ? (names[i] as string) : v }))
+        : oneOf.map((o) => ({ value: o.const as string, label: typeof o.title === "string" ? o.title : (o.const as string) }))
+    } else if (f.type === "string" || f.type === "number" || f.type === "integer" || f.type === "boolean") {
+      kind = f.type
+    } else {
+      return null
+    }
+    const d = f.default
+    fields.push({
+      name,
+      title,
+      description,
+      kind,
+      options,
+      default: typeof d === "string" || typeof d === "number" || typeof d === "boolean" ? d : null,
+      required: required.has(name),
+    })
+  }
+  return { message: typeof p.message === "string" ? p.message : "", fields }
+}
+
+/**
+ * Ответ формы: значения из строк полей по типам. Ошибка: имя первого обязательного пустого
+ * или неверного числового поля.
+ */
+export function formContent(form: AcpForm, values: Record<string, string | boolean>): { content: Record<string, unknown> } | { error: string } {
+  const content: Record<string, unknown> = {}
+  for (const f of form.fields) {
+    const v = values[f.name]
+    if (f.kind === "boolean") {
+      content[f.name] = v === true
+      continue
+    }
+    const text = typeof v === "string" ? v.trim() : ""
+    if (!text) {
+      if (f.required) return { error: f.name }
+      continue
+    }
+    if (f.kind === "number" || f.kind === "integer") {
+      const n = Number(text)
+      if (!Number.isFinite(n) || (f.kind === "integer" && !Number.isInteger(n))) return { error: f.name }
+      content[f.name] = n
+    } else {
+      content[f.name] = typeof v === "string" ? v : text
+    }
+  }
+  return { content }
+}
+
+/** Строка команды для оболочки: аргументы с пробелами и спецсимволами в одинарных кавычках. */
+export function shellLine(argv: readonly string[]): string {
+  return argv.map((a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`)).join(" ")
+}
+
+/**
+ * Вход через терминал (ACP v1, способ `terminal`): та же программа агента с аргументами способа
+ * и его переменными. `null`: агент такого способа не предлагает.
+ */
+export function terminalLogin(authMethods: unknown, program: string, args: readonly string[]): string | null {
+  const method = (Array.isArray(authMethods) ? authMethods : []).map(obj).find((m) => m.type === "terminal")
+  if (!method) return null
+  const extra = Array.isArray(method.args) ? method.args.filter((a): a is string => typeof a === "string") : []
+  const env = Object.entries(obj(method.env)).filter((e): e is [string, string] => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e[0]) && typeof e[1] === "string")
+  const prefix = env.map(([k, v]) => `${k}=${shellLine([v])}`)
+  return [...prefix, shellLine([program, ...args, ...extra])].join(" ")
 }

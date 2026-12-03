@@ -37,6 +37,8 @@ export interface AssistantItem {
   /** Ход закончился не `completed` (`interrupted`, `failed`…). */
   outcome?: string
   error?: string
+  /** Картинки ответа (`data:` или `https:`): у ACP-агентов приходят блоками `image`. */
+  images?: string[]
 }
 
 export interface ToolItem {
@@ -50,6 +52,8 @@ export interface ToolItem {
   summary?: string
   durationS?: number
   diff?: string
+  /** Картинки результата (снимок экрана, прочитанная картинка): `data:` или `https:`. */
+  images?: string[]
   state: "running" | "done" | "error"
 }
 

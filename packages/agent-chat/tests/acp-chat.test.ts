@@ -6,12 +6,17 @@ import {
   applySessionSetup,
   applyUpdate,
   authRequired,
+  blockImage,
   emptyAcpChat,
   finishReplay,
   finishTurn,
+  formContent,
+  parseForm,
   parseSessions,
   setConfigValue,
+  shellLine,
   startTurn,
+  terminalLogin,
   type AcpChat,
 } from "../src/acp-chat.ts"
 import { addUserInput, type ToolItem } from "../src/chat-model.ts"
@@ -125,4 +130,92 @@ test("незнакомое событие не меняет состояние",
   const s = emptyAcpChat()
   assert.equal(applyUpdate(s, { sessionUpdate: "plan", entries: [] }), s)
   assert.equal(applyUpdate(s, null), s)
+})
+
+test("форма агента: поле ввода pi (input) и простые типы схемы", () => {
+  // Так pi-acp переводит ctx.ui.input расширения pi.
+  const pi = parseForm({
+    sessionId: "s",
+    mode: "form",
+    message: "Ваше имя",
+    requestedSchema: { type: "object", properties: { value: { type: "string", title: "Имя", description: "как к вам обращаться", default: "Аня" } }, required: ["value"] },
+  })
+  assert.deepEqual(pi, {
+    message: "Ваше имя",
+    fields: [{ name: "value", title: "Имя", description: "как к вам обращаться", kind: "string", options: [], default: "Аня", required: true }],
+  })
+  assert.deepEqual(formContent(pi!, { value: "  Алиса " }), { content: { value: "  Алиса " } })
+  assert.deepEqual(formContent(pi!, { value: " " }), { error: "value" })
+
+  const form = parseForm({
+    message: "m",
+    requestedSchema: {
+      properties: {
+        n: { type: "integer" },
+        f: { type: "number" },
+        ok: { type: "boolean", default: true },
+        color: { type: "string", enum: ["r", "g"], enumNames: ["Красный", "Зелёный"] },
+        size: { type: "string", oneOf: [{ const: "s", title: "Маленький" }] },
+      },
+    },
+  })!
+  assert.deepEqual(
+    form.fields.map((f) => [f.name, f.kind, f.options.map((o) => o.label).join("|")]),
+    [
+      ["n", "integer", ""],
+      ["f", "number", ""],
+      ["ok", "boolean", ""],
+      ["color", "enum", "Красный|Зелёный"],
+      ["size", "enum", "Маленький"],
+    ],
+  )
+  assert.deepEqual(formContent(form, { n: "3", f: "2.5", ok: true, color: "g" }), { content: { n: 3, f: 2.5, ok: true, color: "g" } })
+  assert.deepEqual(formContent(form, { n: "3.5" }), { error: "n" })
+  // Показать нельзя: отказ.
+  assert.equal(parseForm({ mode: "url", url: "https://example.com" }), null)
+  assert.equal(parseForm({ requestedSchema: { properties: { list: { type: "array" } } } }), null)
+})
+
+test("вход через терминал: программа агента с аргументами способа terminal", () => {
+  const methods = [{ id: "pi_terminal_login", name: "Launch pi", type: "terminal", args: ["--terminal-login"], env: { PI_X: "a b" } }]
+  assert.equal(
+    terminalLogin(methods, "/usr/bin/node", ["/home/u/.local/share/ru.disaipe.nakama/agents/pi/pi-acp/index.js"]),
+    "PI_X='a b' /usr/bin/node /home/u/.local/share/ru.disaipe.nakama/agents/pi/pi-acp/index.js --terminal-login",
+  )
+  assert.equal(terminalLogin([{ id: "x", name: "agent" }], "/usr/bin/node", []), null)
+  assert.equal(terminalLogin(null, "/usr/bin/node", []), null)
+  assert.equal(shellLine(["a'b", "c d", "plain-1.js"]), "'a'\\''b' 'c d' plain-1.js")
+})
+
+test("картинки ACP: в ответе, в результате инструмента и в повторе сообщения пользователя", () => {
+  const png = { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }
+  const url = "data:image/png;base64,iVBORw0KGgo="
+  assert.equal(blockImage(png), url)
+  assert.equal(blockImage({ type: "image", mimeType: "text/html", data: "PGI+" }), null)
+  assert.equal(blockImage({ type: "image", uri: "file:///etc/passwd" }), null)
+  assert.equal(blockImage({ type: "image", uri: "https://example.com/a.png" }), "https://example.com/a.png")
+
+  let s = startTurn(emptyAcpChat())
+  s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Вот снимок:" } })
+  s = applyUpdate(s, { sessionUpdate: "agent_message_chunk", content: png })
+  const answer = s.items.at(-1) as { kind: string; text: string; images?: string[] }
+  assert.equal(answer.kind, "assistant")
+  assert.equal(answer.text, "Вот снимок:")
+  assert.deepEqual(answer.images, [url])
+
+  s = applyUpdate(s, { sessionUpdate: "tool_call", toolCallId: "t", title: "read shot.png", status: "pending" })
+  s = applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed", content: [{ type: "content", content: { type: "text", text: "Read image" } }, { type: "content", content: png }] })
+  const tool = s.items.at(-1) as { kind: string; result?: string; images?: string[] }
+  assert.equal(tool.result, "Read image")
+  assert.deepEqual(tool.images, [url])
+  // Последующее обновление без содержимого картинки не теряет.
+  s = applyUpdate(s, { sessionUpdate: "tool_call_update", toolCallId: "t", status: "completed" })
+  assert.deepEqual((s.items.at(-1) as { images?: string[] }).images, [url])
+
+  // Повтор истории: текст и картинка одного сообщения пользователя.
+  let r = emptyAcpChat()
+  r = applyUpdate(r, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "что на картинке?" } }, true)
+  r = applyUpdate(r, { sessionUpdate: "user_message_chunk", content: png }, true)
+  assert.equal(r.items.length, 1)
+  assert.deepEqual(r.items[0], { ...r.items[0], kind: "user", text: "что на картинке?", images: [url] })
 })
