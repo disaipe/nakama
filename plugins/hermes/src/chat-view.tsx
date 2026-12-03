@@ -40,6 +40,7 @@ import { ModelPicker, type Route } from "./model-picker.tsx"
 import { Composer } from "./composer.tsx"
 import { Markdown, Plain } from "./markdown.tsx"
 import { turnAnswers } from "./message-actions.ts"
+import { fullTimeStamp, timeFormatOf, timeStamp, type TimeFormat } from "./time-stamp.ts"
 import { groupRuns, isRun, runSummary, type MachineEntry, type MachineRun, type NoticeKind } from "./notices.ts"
 import { MessageImage } from "./message-image.tsx"
 import {
@@ -715,8 +716,24 @@ const ItemView = memo(function ItemView({ ctx, agent, id, item, answer, busy }: 
 
 const NOTE_ICON: Record<NoticeKind, typeof TerminalIcon> = { process: TerminalIcon, watch: TerminalIcon, agents: BotIcon, cron: ClockIcon, other: InfoIcon }
 
-const clock = (ctx: PluginContext, t?: number) =>
-  t ? new Date(t * 1000).toLocaleTimeString(ctx.i18n.language, { hour: "2-digit", minute: "2-digit" }) : ""
+const clock = (ctx: PluginContext, t: number | undefined, format: TimeFormat) => timeStamp(t, Date.now() / 1000, ctx.i18n.language, format)
+
+/** Формат часов из настроек: компонент перерисуется при смене (сообщения под `memo`). */
+const useTimeFormat = (ctx: PluginContext) => timeFormatOf(useSetting(ctx, "timeFormat", "24h")[0])
+
+/** Время сообщения: видно всегда, полная дата в подсказке. */
+function MessageTime({ ctx, time }: { ctx: PluginContext; time?: number }) {
+  const format = useTimeFormat(ctx)
+  const at = clock(ctx, time, format)
+  if (!at) return null
+  return (
+    <Tip content={fullTimeStamp(time, ctx.i18n.language, format)}>
+      <span data-hermes-time={time} className="px-1 text-[10px] leading-none text-muted-foreground tabular-nums">
+        {at}
+      </span>
+    </Tip>
+  )
+}
 
 /** Уведомления Hermes подряд: одно строкой, несколько свёрнутой группой «N уведомлений». */
 /** Группа собирается заново при каждой отрисовке чата: сравниваем по записям, а не по объекту. */
@@ -729,6 +746,7 @@ const sameRun = (a: { ctx: PluginContext; run: MachineRun<Item> }, b: { ctx: Plu
 const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item> }) {
   const t = useT(ctx)
   const [open, toggle] = useKeptOpen(`run:${run.first.id}`)
+  const format = useTimeFormat(ctx)
   const { entries } = run
   if (entries.length === 1) {
     return (
@@ -740,8 +758,8 @@ const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: PluginC
   const { counts, failed } = runSummary(entries)
   const kinds = (["process", "watch", "agents", "cron", "other"] as const).filter((k) => counts[k])
   const summary = kinds.map((k) => t(`note.sum.${k}`, { count: counts[k] })).join(", ")
-  const from = clock(ctx, entries[0].time)
-  const to = clock(ctx, entries[entries.length - 1].time)
+  const from = clock(ctx, entries[0].time, format)
+  const to = clock(ctx, entries[entries.length - 1].time, format)
   return (
     <div data-hermes-item="machine-group" data-count={entries.length} className="min-w-0 rounded-md border text-xs">
       <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
@@ -769,7 +787,7 @@ function MachineRow({ ctx, entry, time, openKey, nested }: { ctx: PluginContext;
   const Icon = NOTE_ICON[entry.kind]
   const label = entry.kind === "watch" ? t("note.watch", { pattern: entry.pattern ?? "" }) : t(`note.${entry.kind}`)
   const mono = entry.kind === "process" || entry.kind === "watch"
-  const at = clock(ctx, time)
+  const at = clock(ctx, time, useTimeFormat(ctx))
   return (
     <div data-hermes-note={entry.kind} data-failed={entry.failed ? "" : undefined}>
       <button
@@ -887,14 +905,17 @@ function UserBubble({ ctx, agent, id, item, busy }: { ctx: PluginContext; agent:
       )}
       {item.failed && <div className="text-xs text-destructive">{t("sendFailed", { reason: item.failed })}</div>}
       {!item.queued && !item.failed && (
-        <MessageActions>
-          <ActionButton label={t("msg.rewind")} action="rewind" disabled={!canRewind} onClick={() => void agent.rewindTo(id, item.id, "rerun")}>
-            <RotateCcwIcon className="size-3.5" />
-          </ActionButton>
-          <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
-            <CopyIcon className="size-3.5" />
-          </ActionButton>
-        </MessageActions>
+        <div className="flex items-center">
+          <MessageActions>
+            <ActionButton label={t("msg.rewind")} action="rewind" disabled={!canRewind} onClick={() => void agent.rewindTo(id, item.id, "rerun")}>
+              <RotateCcwIcon className="size-3.5" />
+            </ActionButton>
+            <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
+              <CopyIcon className="size-3.5" />
+            </ActionButton>
+          </MessageActions>
+          <MessageTime ctx={ctx} time={item.time} />
+        </div>
       )}
     </div>
   )
@@ -1011,17 +1032,20 @@ function AssistantBlock({
         </div>
       )}
       {answer && (
-        <MessageActions>
-          <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
-            <CopyIcon className="size-3.5" />
-          </ActionButton>
-          <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void agent.branchFrom(id, item.id)}>
-            <GitForkIcon className="size-3.5" />
-          </ActionButton>
-          <ActionButton label={t("msg.retry")} action="retry" disabled={busy} onClick={() => void agent.rewindTo(id, item.id, "rerun")}>
-            <RefreshCwIcon className="size-3.5" />
-          </ActionButton>
-        </MessageActions>
+        <div className="flex items-center">
+          <MessageTime ctx={ctx} time={item.streaming ? undefined : item.time} />
+          <MessageActions>
+            <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
+              <CopyIcon className="size-3.5" />
+            </ActionButton>
+            <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void agent.branchFrom(id, item.id)}>
+              <GitForkIcon className="size-3.5" />
+            </ActionButton>
+            <ActionButton label={t("msg.retry")} action="retry" disabled={busy} onClick={() => void agent.rewindTo(id, item.id, "rerun")}>
+              <RefreshCwIcon className="size-3.5" />
+            </ActionButton>
+          </MessageActions>
+        </div>
       )}
     </div>
   )

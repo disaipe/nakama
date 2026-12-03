@@ -55,6 +55,21 @@ test("ход как в живом gateway: поток, инструмент, и�
   assert.equal(tool.result, '{"output": "nakama"}')
   assert.equal(tool.durationS, 0.28)
   assert.deepEqual(assistants(s).map((a) => [a.text, a.streaming]), [["nakama", false]])
+  // Время: у своего сообщения с отправки, у ответа с конца хода.
+  const now = Date.now() / 1000
+  assert.ok(user.time && Math.abs(user.time - now) < 5)
+  assert.ok(assistants(s)[0]!.time && Math.abs(assistants(s)[0]!.time! - now) < 5)
+})
+
+test("время сообщений из истории: у вопроса и у ответа", () => {
+  const items = fromTranscript([
+    { row_kind: "message", row_id: 1, role: "user", text: "Привет", timestamp: 1795774772.6 },
+    { row_kind: "message", row_id: 2, role: "assistant", text: "Здравствуйте", timestamp: 1795774813.6 },
+  ])
+  assert.deepEqual(
+    items.map((i) => (i.kind === "user" || i.kind === "assistant" ? i.time : null)),
+    [1795774772.6, 1795774813.6],
+  )
 })
 
 test("итог это только последний кусок: текст до инструмента не теряется и не повторяется", () => {

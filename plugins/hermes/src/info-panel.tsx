@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type MouseEvent } from "react"
-import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   BotIcon,
@@ -21,6 +21,7 @@ import { copyText } from "./clipboard.ts"
 import { mediaFolder, mediaKind, mediaName } from "./media.ts"
 import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
+import { timeFormatOf, timeStamp } from "./time-stamp.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
@@ -100,6 +101,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
       const timer = setInterval(() => void agent.refreshStats(id), STATS_POLL_MS)
       return () => clearInterval(timer)
     }, [agent, id, running, connected])
+    const timeFormat = timeFormatOf(useSetting(ctx, "timeFormat", "24h")[0])
 
     if (!agent || !id) return null
     const lang = ctx.i18n.language
@@ -112,7 +114,7 @@ export function createInfoSections(ctx: PluginContext, profiles: Profiles) {
     )
     const row = agent.row(id)
     const stats = agent.statsOf(id)
-    const when = (sec: number) => new Date(sec * 1000).toLocaleString(lang, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+    const when = (sec: number) => timeStamp(sec, Date.now() / 1000, lang, timeFormat)
     const menu = (items: MenuItem[]) => (e: MouseEvent<HTMLElement>) => {
       e.preventDefault()
       const r = e.currentTarget.getBoundingClientRect()

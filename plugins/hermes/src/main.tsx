@@ -6,6 +6,7 @@ import { CHAT_PAGE, SPACE } from "./agent.ts"
 import { cronOf, CRON_PAGE } from "./cron.ts"
 import { createCronPage, createCronRow } from "./cron-page.tsx"
 import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "./chat-font.ts"
+import { TIME_FORMATS } from "./time-stamp.ts"
 import { createChatPage } from "./chat-page.tsx"
 import { createConnectionsPanel } from "./connections-panel.tsx"
 import { FolderAsk } from "./folder-ask.ts"
@@ -147,6 +148,15 @@ export default definePlugin({
         description: t("settings.chatFontHint"),
         default: "app",
         options: CHAT_FONTS.map((value) => ({ value, label: t(`settings.chatFont.${value}`) })),
+      },
+      {
+        key: "timeFormat",
+        group: t("settings.group.interface"),
+        type: "select",
+        label: t("settings.timeFormat"),
+        description: t("settings.timeFormatHint"),
+        default: "24h",
+        options: TIME_FORMATS.map((value) => ({ value, label: t(`settings.timeFormat.${value}`) })),
       },
       {
         key: "showTools",

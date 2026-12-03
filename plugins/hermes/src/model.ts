@@ -34,6 +34,8 @@ export interface AssistantItem {
   reasoning?: string
   streaming: boolean
   admissionId?: string
+  /** Время ответа (секунды Unix): из истории или конец хода в этом окне. */
+  time?: number
   /** Ход закончился не `completed` (`interrupted`, `failed`…). */
   outcome?: string
   error?: string
@@ -186,7 +188,7 @@ export function fromTranscript(rows: unknown[]): Item[] {
     } else if (row.role === "assistant") {
       const text = str(row.text)
       const reasoning = str(row.reasoning) || undefined
-      if (text || reasoning) out.push({ kind: "assistant", id, text, reasoning, streaming: false })
+      if (text || reasoning) out.push({ kind: "assistant", id, text, reasoning, streaming: false, time })
     } else if (row.role === "tool") {
       out.push({
         kind: "tool",
@@ -272,7 +274,7 @@ function startTurn(s: ChatState, admissionId: string | undefined): ChatState {
     items = [...items, { kind: "machine", id: localId("m"), time: Date.now() / 1000, entries: parseMachine(pending.text) }]
   } else if (pending?.text) {
     const { text, images } = splitImageMarkers(pending.text)
-    const item: UserItem = { kind: "user", id: localId("u"), text: userDisplayText(text), inputId: pending.inputId, admissionId }
+    const item: UserItem = { kind: "user", id: localId("u"), text: userDisplayText(text), time: Date.now() / 1000, inputId: pending.inputId, admissionId }
     if (images.length) item.images = images
     items = [...items, item]
   }
@@ -318,6 +320,7 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
         text: reconcileFinal(a.text, final),
         reasoning: a.reasoning || str(p.reasoning) || undefined,
         streaming: false,
+        time: a.time ?? Date.now() / 1000,
         outcome: unusual ? outcome : undefined,
         error,
       })
