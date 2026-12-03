@@ -171,7 +171,8 @@ export function createSessionsSection(ctx: PluginContext, terms: Terminals) {
               data-term-row={s.id}
               data-state={s.state}
               title={busyTip(s.id) ?? s.title}
-              onClick={() => ctx.tabs.open({ page: TERM_PAGE, resource: s.id }, "keep")}
+              // Сеанс, переехавший в другое пространство, возвращается сюда.
+              onClick={() => ctx.tabs.open({ page: TERM_PAGE, resource: s.id }, "keep", { space: "page" })}
               onDoubleClick={() => terms.startRename(s.id)}
               onKeyDown={(e) => onF2(e, s.id)}
               onContextMenu={(e) => menu(e, s.id, s.state)}

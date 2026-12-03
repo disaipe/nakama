@@ -9,7 +9,8 @@ import { createProfilesPage, EDIT_KEY } from "./profiles-page.tsx"
 import { createSshSection } from "./ssh-section.tsx"
 import { createProfilesSection, createSessionsSection } from "./sidebar.tsx"
 import { createTerminalPage } from "./terminal-page.tsx"
-import { HOSTS_PAGE, PROFILES_PAGE, TERM_PAGE, Terminals } from "./terminals.ts"
+import { bindKeys, launcherMenu, pickTarget } from "./switcher.ts"
+import { HOSTS_PAGE, PROFILES_PAGE, SPACE_ID, TERM_PAGE, Terminals } from "./terminals.ts"
 
 let terms: Terminals | null = null
 
@@ -28,7 +29,7 @@ export default definePlugin({
       ctx.pages.open(HOSTS_PAGE)
     }
 
-    ctx.spaces.register({ id: "terminal", title: t("space"), icon: SquareTerminalIcon, page: TERM_PAGE })
+    ctx.spaces.register({ id: SPACE_ID, title: t("space"), icon: SquareTerminalIcon, page: TERM_PAGE, menu: () => launcherMenu(ctx, store) })
     ctx.pages.register({ id: TERM_PAGE, title: t("pageTitle"), component: createTerminalPage(ctx, store), space: "terminal" })
     ctx.pages.register({ id: PROFILES_PAGE, title: t("profilesTitle"), component: createProfilesPage(ctx, store), space: "terminal" })
     ctx.pages.register({ id: HOSTS_PAGE, title: t("hostsTitle"), component: createHostsPage(ctx, store), space: "terminal" })
@@ -65,6 +66,22 @@ export default definePlugin({
         profile: typeof o.profile === "string" ? o.profile : undefined,
       })
     })
+    // Другие плагины: ctx.commands.execute("terminal.insert", "make test", { run?, cwd?, choose? }) → boolean.
+    // Текст в строку ввода терминала на экране (не занятого командой), иначе нового в `cwd` рядом;
+    // `run`: и Enter, `choose`: сначала спросить, в какой сеанс.
+    ctx.commands.register("insert", async (text, options) => {
+      if (typeof text !== "string" || !text) return false
+      const o = (options ?? {}) as { run?: unknown; cwd?: unknown; choose?: unknown }
+      const cwd = typeof o.cwd === "string" && o.cwd ? o.cwd : undefined
+      let target: { id?: string; cwd?: string } = { cwd }
+      if (o.choose === true) {
+        const picked = await pickTarget(ctx, store, cwd)
+        if (!picked) return false
+        target = picked
+      }
+      return store.insert(text, { ...target, run: o.run === true })
+    })
+    bindKeys(ctx, store)
 
     ctx.settings.define([
       { key: "fontSize", group: t("settings.group.look"), type: "number", label: t("settings.fontSize"), default: 13, min: 8, max: 32, unit: "px" },
