@@ -1,4 +1,4 @@
-import { definePlugin } from "@nakama/plugin-api"
+import { definePlugin, type GitChange, type GitChangeKind } from "@nakama/plugin-api"
 import { GitBranchIcon, PlusIcon } from "lucide-react"
 
 import "./style.css"
@@ -106,21 +106,51 @@ export default definePlugin({
         ctx.settings.get<Tab>("tab", TAB_DEFAULT) === "history" &&
         history.selected !== null,
     })
-    ctx.git.onChange((change) => {
-      repos.onChange(change)
+    const apply = (change: GitChange, withRepos = true) => {
+      if (withRepos) repos.onChange(change)
       history.onRepoChange(change.repo, change.what)
       diff.onRepoChange(change)
       edits.onRepoChange(change)
+    }
+    // Пространство скрыто: git не запускаем, изменения копим по репозиториям и применяем
+    // при входе. Сборка или кэш в рабочем каталоге иначе гоняли бы git, пока смотрят другое.
+    const shown = () => ctx.spaces.isOpen(SPACE)
+    const pending = new Map<string, { what: Set<GitChangeKind>; worktrees: Set<string> }>()
+    let loaded = false
+    let stale = false
+    ctx.git.onChange((change) => {
+      if (loaded && shown()) return apply(change)
+      let p = pending.get(change.repo)
+      if (!p) pending.set(change.repo, (p = { what: new Set(), worktrees: new Set() }))
+      for (const w of change.what) p.what.add(w)
+      for (const w of change.worktrees) p.worktrees.add(w)
     })
+    const catchUp = () => {
+      if (!shown()) return
+      // Список и состояние перечитываются целиком: изменения репозиториев уже учтены.
+      const full = !loaded || stale
+      if (!loaded) void repos.load()
+      else if (stale) void repos.refreshAll()
+      loaded = true
+      stale = false
+      const changes = [...pending].map(([repo, p]) => ({ repo, what: [...p.what], worktrees: [...p.worktrees] }))
+      pending.clear()
+      for (const change of changes) apply(change, !full)
+    }
+    ctx.onDispose(ctx.spaces.subscribe(catchUp))
     // Ветка или HEAD worktree изменились, метки в истории тоже.
     ctx.onDispose(repos.subscribe(() => history.onReposUpdate()))
 
     // Удалённый или возвращённый каталог репозитория наблюдатель не видит,
-    // замечаем, когда окно снова получает фокус.
-    const onFocus = () => void repos.refreshAll()
+    // замечаем, когда окно снова получает фокус (скрытое пространство: при входе).
+    const onFocus = () => {
+      if (!loaded) return
+      if (shown()) void repos.refreshAll()
+      else stale = true
+    }
     window.addEventListener("focus", onFocus)
     ctx.onDispose(() => window.removeEventListener("focus", onFocus))
 
-    void repos.load()
+    catchUp()
   },
 })

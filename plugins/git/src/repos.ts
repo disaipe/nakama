@@ -242,7 +242,7 @@ export class Repos extends Observable {
   private async readTree(wt: GitWorktree): Promise<TreeState> {
     if (!wt.exists) return { wt, info: null, status: null }
     try {
-      const [info, status] = await Promise.all([this.ctx.git.info(wt.path), this.ctx.git.status(wt.path)])
+      const { info, status } = await this.ctx.git.treeState(wt.path)
       return { wt, info, status }
     } catch (e) {
       return { wt, info: null, status: null, error: this.describe(e) }

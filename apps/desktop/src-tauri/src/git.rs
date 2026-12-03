@@ -951,7 +951,12 @@ fn info(repo: PathBuf, path: &Path) -> Result<Info> {
             "--ignore-submodules=all",
         ],
     )?;
-    let (head, upstream) = parse_branch(&out);
+    info_from(repo, path, &out)
+}
+
+/// `Info` по выводу `status --porcelain=v2 --branch` (заголовки) и каталогу git.
+fn info_from(repo: PathBuf, path: &Path, status_out: &[u8]) -> Result<Info> {
+    let (head, upstream) = parse_branch(status_out);
     let git_dir = lines(&run(path, &["rev-parse", "--absolute-git-dir"])?);
     let operation = git_dir.first().and_then(|dir| operation_in(Path::new(dir)));
     Ok(Info {
@@ -1083,6 +1088,41 @@ pub async fn git_status(app: AppHandle, plugin: String, path: String) -> Result<
     blocking(move || {
         app.state::<GitState>().authorize(&plugin, &path)?;
         status(Path::new(&path))
+    })
+    .await
+}
+
+#[derive(Serialize, Debug)]
+pub struct TreeState {
+    info: Info,
+    status: Status,
+}
+
+/// `info` и `status` одним `git status`: заголовки ветки и записи файлов в одном выводе.
+fn tree_state(repo: PathBuf, path: &Path) -> Result<TreeState> {
+    let out = run(
+        path,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+        ],
+    )?;
+    let (files, truncated) = parse_status(&out, MAX_STATUS_ENTRIES);
+    Ok(TreeState {
+        info: info_from(repo, path, &out)?,
+        status: Status { files, truncated },
+    })
+}
+
+/// Ветка, upstream, операция и изменённые файлы рабочего каталога (`git_info` и `git_status` разом).
+#[tauri::command]
+pub async fn git_tree_state(app: AppHandle, plugin: String, path: String) -> Result<TreeState> {
+    blocking(move || {
+        let repo = app.state::<GitState>().authorize(&plugin, &path)?;
+        tree_state(repo, Path::new(&path))
     })
     .await
 }
@@ -1852,6 +1892,11 @@ impl Targets {
     }
 }
 
+/// Больше папок, где только новые (неотслеживаемые) файлы, не наблюдаем: неигнорируемый
+/// каталог сборки или зависимостей стоил бы тысяч дескрипторов inotify и пересчёта набора
+/// на каждую его новую папку. Обычно таких папок единицы.
+const MAX_UNTRACKED_DIRS: usize = 500;
+
 /// Папки рабочего каталога с отслеживаемыми или новыми неигнорируемыми файлами.
 fn tree_dirs(worktree: &Path) -> Result<BTreeSet<PathBuf>> {
     let out = run(
@@ -1859,21 +1904,83 @@ fn tree_dirs(worktree: &Path) -> Result<BTreeSet<PathBuf>> {
         &[
             "ls-files",
             "-z",
+            "-t",
             "--cached",
             "--others",
             "--exclude-standard",
         ],
     )?;
-    let mut dirs = BTreeSet::from([worktree.to_path_buf()]);
-    for file in out.split(|&b| b == 0).filter(|f| !f.is_empty()) {
-        let rel = PathBuf::from(String::from_utf8_lossy(file).into_owned());
-        for dir in rel.ancestors().skip(1) {
+    Ok(collect_dirs(worktree, &out, MAX_UNTRACKED_DIRS))
+}
+
+/// Папки из вывода `ls-files -z -t`: все папки отслеживаемых файлов и, если их не больше
+/// `limit`, папки, где только новые файлы (тег `?`). Больше: только отслеживаемые, новые
+/// файлы и папки сверху видны по событиям в отслеживаемой папке-родителе.
+fn collect_dirs(worktree: &Path, out: &[u8], limit: usize) -> BTreeSet<PathBuf> {
+    let mut tracked = BTreeSet::from([worktree.to_path_buf()]);
+    let mut untracked = BTreeSet::new();
+    for entry in out.split(|&b| b == 0).filter(|f| !f.is_empty()) {
+        let entry = String::from_utf8_lossy(entry);
+        // `<тег> <путь>`: `?` новый файл, остальные теги: отслеживаемый.
+        let Some(rel) = entry.get(2..) else { continue };
+        let dirs = if entry.starts_with('?') {
+            &mut untracked
+        } else {
+            &mut tracked
+        };
+        for dir in Path::new(rel).ancestors().skip(1) {
             if dir.as_os_str().is_empty() || !dirs.insert(worktree.join(dir)) {
                 break;
             }
         }
     }
-    Ok(dirs)
+    untracked.retain(|d| !tracked.contains(d));
+    if untracked.len() > limit {
+        log::warn!(
+            "git watch {}: {} folders with only untracked files, watching tracked folders only (add them to .gitignore)",
+            worktree.display(),
+            untracked.len()
+        );
+    } else {
+        tracked.append(&mut untracked);
+    }
+    tracked
+}
+
+/// Какие из путей git игнорирует (`check-ignore`), по рабочим каталогам. Ошибка git:
+/// игнорируемых нет (лишнее обновление лучше пропущенного).
+fn ignored_paths(by_tree: &BTreeMap<PathBuf, BTreeSet<PathBuf>>) -> BTreeSet<PathBuf> {
+    let mut ignored = BTreeSet::new();
+    for (tree, paths) in by_tree {
+        let mut input = Vec::new();
+        for rel in paths.iter().filter_map(|p| p.strip_prefix(tree).ok()) {
+            if !rel.as_os_str().is_empty() {
+                input.extend_from_slice(rel.to_string_lossy().as_bytes());
+                input.push(0);
+            }
+        }
+        if input.is_empty() {
+            continue;
+        }
+        let opts = Exec {
+            // 1: ни один путь не игнорируется.
+            ok: &[0, 1],
+            input: Some(&input),
+            // `check-ignore` не принимает литеральные пути (`literal` в спецификаторе): fatal.
+            env: vec![("GIT_LITERAL_PATHSPECS", "0".into())],
+            ..Exec::default()
+        };
+        match exec(Some(tree), &["check-ignore", "--stdin", "-z"], opts) {
+            Ok(out) => ignored.extend(
+                out.stdout
+                    .split(|&b| b == 0)
+                    .filter(|p| !p.is_empty())
+                    .map(|p| tree.join(String::from_utf8_lossy(p).as_ref())),
+            ),
+            Err(e) => log::warn!("git watch {}: {}", tree.display(), e.message),
+        }
+    }
+    ignored
 }
 
 #[derive(Serialize, Clone)]
@@ -1886,6 +1993,10 @@ struct ChangedPayload {
     /// Рабочие каталоги, где изменились файлы (для `files`).
     worktrees: Vec<String>,
 }
+
+/// Событие наблюдателя после разбора: (репозиторий, вид, рабочий каталог, путь для
+/// проверки игнорирования, структурное: папка появилась или пропала).
+type RoutedEvent = (PathBuf, ChangeKind, Option<PathBuf>, Option<PathBuf>, bool);
 
 #[derive(Default)]
 struct RepoChange {
@@ -1901,8 +2012,7 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), 
         move |res: DebounceEventResult| {
             let Ok(events) = res else { return };
             let state = handle.state::<GitState>();
-            let mut changed: BTreeMap<PathBuf, RepoChange> = BTreeMap::new();
-            let mut resync = false;
+            let mut hits: Vec<RoutedEvent> = Vec::new();
             {
                 let targets = state.targets.lock().unwrap();
                 for event in events
@@ -1917,15 +2027,38 @@ pub fn start_watcher<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<(), 
                             | EventKind::Modify(ModifyKind::Name(_))
                     );
                     for path in &event.paths {
+                        // Сама наблюдаемая папка не игнорируется: проверять нечего.
+                        let check = !targets.dirs.contains_key(path);
                         for (repo, kind, tree) in targets.route(path) {
-                            let entry = changed.entry(repo).or_default();
-                            entry.what.insert(kind);
-                            entry.worktrees.extend(tree);
-                            resync |= kind == ChangeKind::Worktrees
-                                || (kind == ChangeKind::Files && structural);
+                            let check = (check && tree.is_some()).then(|| path.clone());
+                            hits.push((repo, kind, tree, check, structural));
                         }
                     }
                 }
+            }
+            // Игнорируемые файлы в наблюдаемых папках (кэш, сессии, логи рядом с
+            // отслеживаемым `.gitignore`): ни обновления, ни пересчёта набора.
+            let mut by_tree: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
+            for (_, _, tree, check, _) in &hits {
+                if let (Some(tree), Some(path)) = (tree, check) {
+                    by_tree
+                        .entry(tree.clone())
+                        .or_default()
+                        .insert(path.clone());
+                }
+            }
+            let ignored = ignored_paths(&by_tree);
+            let mut changed: BTreeMap<PathBuf, RepoChange> = BTreeMap::new();
+            let mut resync = false;
+            for (repo, kind, tree, check, structural) in hits {
+                if check.is_some_and(|p| ignored.contains(&p)) {
+                    continue;
+                }
+                let entry = changed.entry(repo).or_default();
+                entry.what.insert(kind);
+                entry.worktrees.extend(tree);
+                resync |=
+                    kind == ChangeKind::Worktrees || (kind == ChangeKind::Files && structural);
             }
             if resync {
                 schedule_sync(&handle);
@@ -2342,6 +2475,66 @@ pub(crate) mod tests {
             .map(|d| d.strip_prefix(&root).unwrap().display().to_string())
             .collect();
         assert_eq!(rel, vec!["", "new", "src", "src/deep"]);
+    }
+
+    #[test]
+    fn untracked_dirs_over_limit_are_not_watched() {
+        let root = Path::new("/r");
+        let out = b"H src/a.rs\0? new/x\0? build/a/1\0? build/b/2\0? src/n.rs\0";
+        let rel = |limit| -> Vec<String> {
+            collect_dirs(root, out, limit)
+                .iter()
+                .map(|d| d.strip_prefix(root).unwrap().display().to_string())
+                .collect()
+        };
+        assert_eq!(
+            rel(10),
+            vec!["", "build", "build/a", "build/b", "new", "src"]
+        );
+        // Новых папок 4 (`src` отслеживается): больше предела, только отслеживаемые.
+        assert_eq!(rel(3), vec!["", "src"]);
+    }
+
+    #[test]
+    fn ignored_paths_are_found() {
+        let (_d, root) = tmp();
+        repo_with_commit(&root);
+        fs::create_dir_all(root.join("cache")).unwrap();
+        fs::write(root.join("cache/.gitignore"), "*\n!.gitignore\n").unwrap();
+        git(&root, &["add", "cache/.gitignore"]);
+        let paths = BTreeMap::from([(
+            root.clone(),
+            BTreeSet::from([
+                root.join("cache/session-1"),
+                root.join("cache/.gitignore"),
+                root.join("a.txt"),
+                root.clone(),
+            ]),
+        )]);
+        assert_eq!(
+            ignored_paths(&paths),
+            BTreeSet::from([root.join("cache/session-1")])
+        );
+        // Ничего не игнорируется: код выхода 1, не ошибка.
+        let none = BTreeMap::from([(root.clone(), BTreeSet::from([root.join("a.txt")]))]);
+        assert!(ignored_paths(&none).is_empty());
+    }
+
+    #[test]
+    fn tree_state_matches_info_and_status() {
+        let (_d, root) = tmp();
+        repo_with_commit(&root);
+        fs::write(root.join("a.txt"), "two\n").unwrap();
+        fs::write(root.join("new.txt"), "").unwrap();
+        let both = tree_state(root.clone(), &root).unwrap();
+        let info = info(root.clone(), &root).unwrap();
+        let status = status(&root).unwrap();
+        assert_eq!(
+            serde_json::to_value(&both.info).unwrap(),
+            serde_json::to_value(&info).unwrap()
+        );
+        assert_eq!(both.status.files, status.files);
+        assert_eq!(both.status.files.len(), 2);
     }
 
     #[test]

@@ -809,6 +809,15 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         }
         setSpaceBadge(`${id}.${spaceId}`, badge)
       },
+      isOpen: (spaceId) => activeSpace() === `${id}.${spaceId}`,
+      subscribe: (fn) => {
+        const offSelected = selectedSpace.subscribe(fn)
+        const offSpaces = spaces.subscribe(fn)
+        return track(() => {
+          offSelected()
+          offSpaces()
+        })
+      },
     },
     tabs: {
       open: (tab, how, where) => openTab({ ...tab, page: `${id}.${tab.page}` }, how, where),
@@ -920,6 +929,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       removeRepo: (repo) => gitCall("git_remove_repo", { plugin: id, repo }),
       info: (path) => gitCall("git_info", { plugin: id, path }),
       status: (path) => gitCall("git_status", { plugin: id, path }),
+      treeState: (path) => gitCall("git_tree_state", { plugin: id, path }),
       worktrees: (repo) => gitCall("git_worktrees", { plugin: id, repo }),
       reveal: (path) => gitCall("git_reveal", { plugin: id, path }),
       worktreeBase: (repo) => gitCall("git_worktree_base", { plugin: id, repo }),

@@ -144,6 +144,7 @@ pub fn run() {
             git::git_remove_repo,
             git::git_info,
             git::git_status,
+            git::git_tree_state,
             git::git_worktrees,
             git::git_log,
             git::git_find_commit,

@@ -565,6 +565,12 @@ export interface GitStatus {
   truncated: boolean
 }
 
+/** Состояние рабочего каталога (`git.treeState`). */
+export interface GitTreeState {
+  info: GitInfo
+  status: GitStatus
+}
+
 /**
  * Куда положить worktree: имя каталога в базе. База: каталог по умолчанию рядом с репозиторием
  * (`worktreeBase`) или выбранный пользователем (`pickWorktreeBase`); другие ядро не примет (`denied`).
@@ -808,6 +814,8 @@ export interface PluginGit {
   info(path: string): Promise<GitInfo>
   /** Изменённые, подготовленные, новые и конфликтные файлы рабочего каталога. */
   status(path: string): Promise<GitStatus>
+  /** `info` и `status` разом: одним запуском `git status` вместо двух. */
+  treeState(path: string): Promise<GitTreeState>
   /** Рабочие каталоги репозитория: основной (первый) и связанные. */
   worktrees(repo: string): Promise<GitWorktree[]>
   /** Открыть рабочий каталог (репозиторий или его worktree) в файловом менеджере. */
@@ -1746,6 +1754,13 @@ export interface PluginContext {
     register(space: SpaceSpec): Dispose
     /** Отметка своего пространства в переключателе; `null`: убрать. Не сохраняется, снимается при выключении плагина. */
     setBadge(spaceId: string, badge: SpaceBadge | null): void
+    /**
+     * Своё пространство открыто (видно пользователю). Скрытое можно не обновлять: например,
+     * копить изменения и применить при входе (`subscribe`).
+     */
+    isOpen(spaceId: string): boolean
+    /** Подписка на смену открытого пространства. */
+    subscribe(listener: () => void): Dispose
   }
   /**
    * Вкладки над основной областью. Страница без ресурса (`pages.open`): одна вкладка на страницу;
