@@ -39,7 +39,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
             </div>
             {g.sessions.map((s) => {
               const title = s.title || t("untitled")
-              const busy = (store.chats.get(s.sessionId)?.inflight ?? 0) > 0
+              const busy = !!store.chats.get(s.sessionId)?.state.running
               return (
                 <button
                   key={s.sessionId}

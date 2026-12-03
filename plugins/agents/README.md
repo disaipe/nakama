@@ -5,14 +5,16 @@ Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `
 ## Features
 
 - **Space «Agents»** with the agent's sessions on the left, grouped by project folder, newest first. Right click on a session: copy the folder path or the session id, delete the session (the agent deletes it with its history, after a confirmation).
-- **New session** (`+` in «Sessions»): choose the project folder (type the path or «Choose…»); the agent works in this folder.
-- **Chat**: replies stream as they are written, tool calls are cards (click: arguments, changes and result), reasoning is shown on request, the time of each message is visible.
+- **New session** (`+` in «Sessions»): the project folder (type the path or «Choose…»; the agent works in this folder) and the first message in the same message field as in a chat (attachments, a draft): Enter creates the session and sends the message.
+- **Chat**: replies stream as they are written, tool calls are cards (click: arguments, changes and result), reasoning is shown on request, the time of each message is visible. Long sessions stay fast: only the visible messages are drawn; the chat keeps to the bottom while new text arrives and keeps your place when you scrolled up.
 - **Above the chat**: the model and the reasoning level of the session (a list with search), full width, show or hide tool calls and reasoning, context usage.
-- **Commands**: type `/` to see the agent's commands (`/compact`, `/name`, skills…); ↑↓ and Tab choose.
-- **Images**: paste an image into the message field (Ctrl+V).
-- **Stop** stops the current turn; a message sent while the agent is answering waits in the agent's queue.
+- **Message field** (the same as in the Hermes plugin): Enter sends, Shift+Enter: new line.
+  - **Autocomplete**: the agent's commands after `/` (`/compact`, `/name`, skills…), files and folders of the session folder after `@` (`@src/`, then the next level; hidden files after `@.`). Arrows choose, Tab or Enter insert, Esc closes. If the word is typed in full, Enter sends the message.
+  - **Attachments**: the paperclip: files in the system dialog (several at once), Ctrl+V: a picture from the clipboard or files copied in the file manager. Attachments are shown above the field, the cross removes one. Pictures (png, jpg, gif, webp; up to 20 MB) go to the model if the agent accepts pictures, other files go to the agent as links (`resource_link`, the agent reads the file itself). Only files chosen in the dialog or copied by you can be attached by path.
+  - **Draft**: the unsent text of each session (and of the new session form) survives switching tabs and restarting nakama.
+  - **While the agent works**: a line above the field «Working · → tool»; a message sent meanwhile waits in the queue and goes to the agent when the turn ends (a bubble «queued» under the chat, the cross removes it; it moves into the chat when its turn starts). «Stop» (the square in place of «Send» while the field is empty) or Esc stops the turn; with typed text that place holds «Queue the message».
 - **The agent is not ready** (no model or key): a notice above the chat with «Sign in in the terminal» (the agent's own sign-in, in pi: `/login`, in the built-in terminal), «Agents» and «Restart the agent».
-- **The agent asks** (a pi extension asks for text, a choice or a confirmation): a card above the message field with the fields, «Send» and «Decline».
+- **The agent asks** (a pi extension asks for text, a choice or a confirmation; the agent asks for permission): a card at the end of the chat with the fields, «Send» and «Decline» (or the agent's options).
 
 ## The «Agents» page
 

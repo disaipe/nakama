@@ -30,7 +30,9 @@ import {
   type AcpForm,
   type AcpSession,
 } from "@nakama/agent-chat/acp-chat.ts"
-import { addUserInput, localId } from "@nakama/agent-chat/chat-model.ts"
+import { joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, imageMime, type PromptPart } from "@nakama/agent-chat/acp-input.ts"
+import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 
 export const SPACE = "agents"
@@ -95,10 +97,20 @@ export interface Chat {
   loading: boolean
   loaded: boolean
   error: string | null
-  /** Сколько `session/prompt` ждут ответа (второе сообщение во время хода агент держит в очереди). */
-  inflight: number
   permissions: Permission[]
   forms: Form[]
+  /**
+   * Сообщения во время хода: ждут в плагине и уходят агенту по одному после конца хода (так их
+   * пузырь встаёт в ленту в начале своего хода: события следующего хода могут прийти раньше
+   * ответа на `session/prompt`, и очередь агента перемешала бы ответы).
+   */
+  queue: QueuedPrompt[]
+}
+
+/** Сообщение, отправленное во время хода: ждёт в плагине и уходит агенту следующим ходом. */
+export interface QueuedPrompt {
+  item: UserItem
+  prompt: object[]
 }
 
 type Obj = Record<string, unknown>
@@ -125,6 +137,10 @@ export class AgentsStore {
   sessionsError: string | null = null
   readonly chats = new Map<string, Chat>()
   readonly files: AgentFiles
+  /** Поле ввода общего чата: команды агента, `@путь` по папке сессии, файлы и буфер обмена ядра. */
+  readonly composerHost: ComposerHost
+  /** Вложения поля ввода по сессиям (переживают переключение вкладок). */
+  private attachments = new Map<string, Attachment[]>()
   private listeners = new Set<() => void>()
   private wired = new Set<string>()
   private readonly ctx: PluginContext
@@ -148,6 +164,45 @@ export class AgentsStore {
       openExternal: async () => {
         throw new AgentError("unsupported", "opening agent files is not available yet")
       },
+    }
+    this.composerHost = {
+      complete: (sessionId, token) => this.complete(sessionId, token),
+      pickFiles: (title) => ctx.agents.pickFiles({ title }),
+      clipboardImage: () => ctx.agents.clipboardImage(),
+      clipboardFiles: () => ctx.agents.clipboardFiles(),
+    }
+  }
+
+  /** Вложения поля ввода сессии. */
+  attachmentsOf(sid: string): Attachment[] {
+    return this.attachments.get(sid) ?? []
+  }
+
+  setAttachments(sid: string, list: Attachment[]) {
+    if (list.length) this.attachments.set(sid, list)
+    else this.attachments.delete(sid)
+    this.changed()
+  }
+
+  /** Папка сессии (из списка агента). */
+  cwdOf(sid: string): string | null {
+    return this.sessions.find((s) => s.sessionId === sid)?.cwd ?? null
+  }
+
+  /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
+  async complete(sid: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
+    const none = { items: [], replaceFrom: null }
+    if (!sid) return none
+    if (token.kind === "slash") return slashCompletions(this.chat(sid).state.commands, token)
+    const q = pathQuery(token)
+    const cwd = this.cwdOf(sid)
+    if (!q || !cwd) return none
+    try {
+      const entries = await this.ctx.agents.listDir(joinDir(cwd, q.dir))
+      const t = this.ctx.i18n.t
+      return { items: pathCompletions(entries, q, { file: t("composer.file"), folder: t("composer.folder") }), replaceFrom: null }
+    } catch {
+      return none
     }
   }
 
@@ -512,7 +567,7 @@ export class AgentsStore {
   chat(sid: string): Chat {
     let chat = this.chats.get(sid)
     if (!chat) {
-      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, inflight: 0, permissions: [], forms: [] }
+      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, permissions: [], forms: [], queue: [] }
       this.chats.set(sid, chat)
     }
     return chat
@@ -543,6 +598,14 @@ export class AgentsStore {
     }
   }
 
+  /** Открыть заново после ошибки загрузки («Повторить» в ленте). */
+  reopen(sid: string): Promise<void> {
+    const chat = this.chat(sid)
+    chat.loaded = false
+    chat.error = null
+    return this.open(sid)
+  }
+
   /** Новая сессия в папке: открывается вкладкой. */
   async newSession(cwd: string): Promise<string | null> {
     try {
@@ -561,18 +624,58 @@ export class AgentsStore {
     }
   }
 
-  /** Сообщение: текст и картинки (`data:`-адреса). Во время хода агент держит его в очереди. */
-  async send(sid: string, text: string, images: string[] = []): Promise<void> {
+  /**
+   * Сообщение: текст и вложения. Картинки уходят блоками `image` (выбранные файлом читает ядро),
+   * если агент их принимает, иначе файлы ссылками `resource_link`. Во время хода агент держит
+   * сообщение в очереди: до начала его хода у пузыря отметка «в очереди».
+   */
+  async send(sid: string, text: string, attachments: Attachment[] = []): Promise<void> {
     const chat = this.chat(sid)
-    const prompt: object[] = []
-    if (text) prompt.push({ type: "text", text })
-    for (const url of images) {
-      const m = /^data:([^;,]+);base64,(.*)$/.exec(url)
-      if (m) prompt.push({ type: "image", mimeType: m[1], data: m[2] })
+    const caps = promptCaps(this.status?.capabilities)
+    const parts: PromptPart[] = []
+    const images: string[] = []
+    const files: string[] = []
+    for (const a of attachments) {
+      if (a.kind === "image" && (caps.image || !a.path)) {
+        if (!caps.image) {
+          this.ctx.ui.toast(this.ctx.i18n.t("attach.noImages"), { kind: "error" })
+          return
+        }
+        try {
+          const dataUrl = a.base64 ? `data:${imageMime(a.name)};base64,${a.base64}` : await this.ctx.agents.readImage(a.path ?? "")
+          parts.push({ kind: "image", dataUrl })
+          images.push(dataUrl)
+        } catch (e) {
+          this.ctx.ui.toast(this.ctx.i18n.t("attach.imageFailed", { name: a.name, reason: e instanceof Error ? e.message : String(e) }), { kind: "error" })
+          return
+        }
+      } else if (a.path) {
+        parts.push({ kind: "file", path: a.path, name: a.name })
+        files.push(a.name)
+      }
     }
+    const prompt = promptBlocks(text, parts, caps)
     if (prompt.length === 0) return
-    chat.state = startTurn(addUserInput(chat.state, text, localId("in"), undefined, images))
-    chat.inflight++
+    const item = { ...(addUserInput(chat.state, text, localId("in"), files, images).items.at(-1) as UserItem) }
+    if (chat.state.running || chat.queue.length) {
+      chat.queue = [...chat.queue, { item: { ...item, queued: true }, prompt }]
+      this.changed()
+      return
+    }
+    await this.run(sid, item, prompt)
+  }
+
+  /** Убрать сообщение из очереди (ещё не ушло агенту). */
+  unqueue(sid: string, itemId: string) {
+    const chat = this.chat(sid)
+    chat.queue = chat.queue.filter((q) => q.item.id !== itemId)
+    this.changed()
+  }
+
+  /** Ход: сообщение в ленту, `session/prompt` до конца хода, затем следующее из очереди. */
+  private async run(sid: string, item: UserItem, prompt: object[]): Promise<void> {
+    const chat = this.chat(sid)
+    chat.state = startTurn({ ...chat.state, items: [...chat.state.items, item] })
     this.setBusy(sid, true)
     this.changed()
     try {
@@ -582,14 +685,18 @@ export class AgentsStore {
       // Нужен вход: плашка над чатом; в ленте: ответ агента (причина от провайдера).
       this.checkAuth(e)
       chat.state = finishTurn(chat.state, null, e instanceof Error ? e.message : String(e))
-    } finally {
-      chat.inflight = Math.max(0, chat.inflight - 1)
-      // Ещё ждёт ответ сообщение из очереди: ход продолжается.
-      if (chat.inflight > 0) chat.state = { ...chat.state, running: true }
-      this.setBusy(sid, chat.inflight > 0)
-      this.sessions = this.sessions.map((x) => (x.sessionId === sid ? { ...x, updatedAt: Date.now() } : x))
-      this.changed()
     }
+    this.sessions = this.sessions.map((x) => (x.sessionId === sid ? { ...x, updatedAt: Date.now() } : x))
+    const [next, ...rest] = chat.queue
+    chat.queue = rest
+    if (next && this.connected && !this.needsLogin) {
+      const ready = { ...next.item }
+      delete ready.queued
+      return this.run(sid, ready, next.prompt)
+    }
+    if (next) chat.queue = [next, ...rest]
+    this.setBusy(sid, false)
+    this.changed()
   }
 
   private setBusy(sid: string, busy: boolean) {
