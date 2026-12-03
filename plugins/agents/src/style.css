@@ -1,0 +1,11 @@
+/* Только утилиты Tailwind, без preflight: базовые стили задаёт приложение. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* Токены приложения: bg-primary, text-muted-foreground, rounded-lg и т. д. */
+@import "@nakama/plugin-api/theme.css";
+/* Общий чат агентов: подсветка кода, шрифт чата, классы компонентов пакета. */
+@import "@nakama/agent-chat/style.css";
+/* prose: ответы агента в Markdown. */
+@plugin "@tailwindcss/typography";
+
+@source "./";

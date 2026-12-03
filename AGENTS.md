@@ -18,15 +18,18 @@
 | `apps/desktop/src-tauri/src/git.rs` | Rust: git (системный `git`) только для репозиториев, выбранных пользователем, и их worktree; watcher каталога `.git` |
 | `apps/desktop/src-tauri/src/terminal.rs` | Rust: терминал, профили запуска с одобрением пользователя, сеансы в PTY (живут в ядре), поток вывода с подтверждением |
 | `apps/desktop/src-tauri/src/ssh.rs` | Rust: хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
+| `apps/desktop/src-tauri/src/acp/` | Rust: агенты ACP (`ctx.agents`): записи запуска с одобрением, файл окружения, процесс агента в ядре, политика методов |
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
 | `apps/mobile/` | приложение для Android (Tauri 2 mobile): библиотека markdown в папке данных и её синхронизация; файлы и синхронизация из общих крейтов, свои корзина (`trash.rs`) и секреты (`secrets.rs` + `gen/android/.../SecretsPlugin.kt`, Android Keystore). План: `docs/plans/mobile.md` |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
 | `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri в нём же (возможность `tauri`) |
+| `packages/agent-chat/` | общие части чата агентов для плагинов hermes и agents: модель ленты, драйвер ACP (`acp-chat.ts`), Markdown, карточки, медиа |
 | `packages/plugin-api/` | контракт плагинов: типы `ctx` (`src/index.ts`), общая тема (`theme.css`), конфиг сборки (`vite.ts`) |
 | `templates/plugin/` | шаблон и пример плагина `hello` |
 | `plugins/markdown-library/` | рабочий плагин: библиотека markdown на CodeMirror 6, образец для сложных плагинов |
 | `plugins/terminal/` | встроенный терминал на xterm.js: профили, вкладки, сеансы в ядре |
+| `plugins/agents/` | чат с агентами ACP (pi через pi-acp): сессии по папкам, ход, инструменты, модели; план: `docs/plans/agent-chat.md` |
 | `scripts/build-app.js` | сборка приложения в `bin/` |
 | `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>` |
 | `Cargo.toml`, `target/` | один cargo workspace на весь Rust-код: общий `Cargo.lock`, профили сборки, кэш |

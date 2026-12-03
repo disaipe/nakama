@@ -1,0 +1,718 @@
+{
+ "turn": [
+  {
+   "availableCommands": [
+    {
+     "description": "Manually compact the session context",
+     "input": {
+      "hint": "optional custom instructions"
+     },
+     "name": "compact"
+    },
+    {
+     "description": "Toggle automatic context compaction",
+     "input": {
+      "hint": "on|off|toggle"
+     },
+     "name": "autocompact"
+    },
+    {
+     "description": "Export session to an HTML file in the session cwd",
+     "name": "export"
+    },
+    {
+     "description": "Show session stats (messages, tokens, cost, session file)",
+     "name": "session"
+    },
+    {
+     "description": "Set session display name",
+     "input": {
+      "hint": "<name>"
+     },
+     "name": "name"
+    },
+    {
+     "description": "Get/set pi steering message delivery mode (how queued steering messages are delivered)",
+     "input": {
+      "hint": "(no args to show) all | one-at-a-time"
+     },
+     "name": "steering"
+    },
+    {
+     "description": "Get/set pi follow-up message delivery mode (how queued follow-up messages are delivered)",
+     "input": {
+      "hint": "(no args to show) all | one-at-a-time"
+     },
+     "name": "follow-up"
+    },
+    {
+     "description": "Guidance only: pick the model from your ACP client session settings (the standard model config option)",
+     "name": "model"
+    },
+    {
+     "description": "Guidance only: set the thinking level from your ACP client session settings (the standard thought_level config option)",
+     "name": "thinking"
+    },
+    {
+     "description": "Not implemented; start a new session from your ACP client instead",
+     "name": "clear"
+    },
+    {
+     "description": "Manage llama.cpp router models",
+     "name": "llama"
+    },
+    {
+     "description": "Manage MCP servers: sign in, reconnect, enable or disable, and change exposure",
+     "name": "mcp"
+    },
+    {
+     "description": "Create polished, validated architecture, workflow, sequence, data-flow, and lifecycle/state diagrams as explorable standalone HTML with inline SVG, dark/light themes, optional trace motion, and PNG/JPEG/WebP/SVG/WebM export. Accept plain-language requirements or pasted Mermaid flowchart, sequenceDiagram, and stateDiagram input; inspect repository evidence when the diagram must reflect real code. Use when the user asks to visualize system architecture, infrastructure, cloud/security/network topology, technical workflows, API call sequences, request lifecycles, data pipelines, ETL/ELT, data lineage, state machines, or to convert/beautify Mermaid.",
+     "name": "skill:archify"
+    },
+    {
+     "description": "Use Orca's computer-use CLI to inspect and operate local desktop app windows through accessibility trees, screenshots, and safe UI actions. Use for desktop app interaction: list apps/windows, get app state, read visible UI, click controls, type, press keys, scroll, drag, set values, or perform accessibility actions. Also use for browser windows, webviews, Orca app UI, or other desktop UI. Triggers include \"computer use\", \"orca computer\", \"read Spotify\", \"read Slack\", \"control/click/read in a desktop app\", and \"get app state\".",
+     "name": "skill:computer-use"
+    },
+    {
+     "description": "Use the public `orca` CLI to operate Orca-managed worktrees, folder contexts, terminals, repos, automations, worktree comments, and the browser embedded inside the Orca app. Use when the user says \"$orca-cli\", \"use orca cli\", \"Orca worktree\", \"child worktree\", \"cardStatus\", \"spawn codex/claude in a worktree\", \"read/wait/send Orca terminal\", \"terminal send\", \"full handoff\", \"handover\", \"give this to another agent\", \"another worktree\", \"Orca browser\", or \"control the browser inside Orca\". Prefer this over raw `git worktree`, ad hoc PTYs, Playwright, or Computer Use when the task touches Orca-managed state. Use Computer Use for browser windows, webviews, or desktop UI outside Orca's embedded browser.",
+     "name": "skill:orca-cli"
+    },
+    {
+     "description": "Personalized audit that teaches the advanced Superset features the user isn't using yet (automations, parallel agents, tasks, multi-host, terminal remote control, custom commands, MCP, pages) and sets them up live. Use when the user wants to get more out of Superset, asks \"what else can Superset do\", \"how do I 10x my workflow\", \"what am I missing\", or wants to learn a specific Superset feature.",
+     "name": "skill:superset-10x"
+    },
+    {
+     "description": "Turn a recurring chore into a Superset automation. Drafts the agent prompt, confirms schedule and target, creates it with the CLI, and reviews the first run together. Use when the user wants a scheduled or recurring agent, a daily or weekly job, or says things like \"every morning do X\", \"automate this\", \"set up a cron agent\", \"run this on a schedule\".",
+     "name": "skill:superset-automate"
+    },
+    {
+     "description": "Open, navigate, screenshot, read, click, and type in web pages from an agent. Use when the user asks to open a URL, preview or verify a running web app, check a page's console, fill a form, click through a web flow, or automate anything in a browser, including \"open localhost:3000\", \"screenshot the page\", \"what does the console say\", \"click the submit button\". Drives the in-app browser pane of a Superset workspace by default and Browser Use for browsers the panes cannot reach.",
+     "name": "skill:superset-browser"
+    },
+    {
+     "description": "Operate the user's real desktop apps and windows on macOS, Windows, or Linux. Use when the user asks to open or drive a native app, click or type in a desktop UI, inspect or arrange a window, use their signed-in system browser, or verify an end-to-end GUI flow, including \"open Settings and turn on dark mode\", \"click Save in that window\", \"what's on screen\". Uses an accessibility-first driver (Cua Driver by default, Peekaboo on macOS). Not for Superset's in-app browser pane, headless scraping, or anything an API or CLI can do directly.",
+     "name": "skill:superset-computer"
+    },
+    {
+     "description": "Set up a Superset open-source contribution, from forking and cloning superset-sh/superset through local dev setup and the repo's rules to a merge-ready PR. Use when the user wants to contribute to Superset, fix a Superset bug themselves, add a feature to Superset, or prepare a PR against superset-sh/superset.",
+     "name": "skill:superset-contribute"
+    },
+    {
+     "description": "Diagnose and fix Superset problems such as connection failures, offline hosts, terminals not attaching, auth or update issues. Use when the user reports something broken or misbehaving in Superset itself (\"Superset won't connect\", \"my host shows offline\", \"terminal won't attach\", \"the app is stuck\"), before filing feedback.",
+     "name": "skill:superset-doctor"
+    },
+    {
+     "description": "Collect and submit feedback about Superset (bug reports, feature requests, or general feedback) privately to the Superset team or as a public GitHub issue. Use when the user wants to report a Superset bug, request a feature, or send feedback about Superset.",
+     "name": "skill:superset-feedback"
+    },
+    {
+     "description": "Discover and call the tools a connected integration exposes, such as Linear, GitHub, Sentry, or Notion, through `superset mcp`. Use when the user wants something done in a connected service, asks what an integration can do or which tools it has, wants a specific tool called, asks why an integration's tools are failing, or when another skill expects `mcp__linear__*`-style tools that are not in your tool list.",
+     "name": "skill:superset-integrations"
+    },
+    {
+     "description": "Coordinate several coding agents in parallel through Superset, each in its own workspace, with follow-ups, progress reads, dependency tracking, and structured results. Use when the user asks to delegate, parallelize, fan out, or split up coding work across agents, workspaces, or hosts, hand work between agents, or monitor workers, including \"spin up agents for each of these\", \"run these in parallel\", \"what are my workers doing\". Not for ordinary single-agent workspace, task, or automation management.",
+     "name": "skill:superset-orchestrate"
+    },
+    {
+     "description": "Build and publish a self-contained HTML page to Superset, then answer the comments readers pin to it. Use this instead of publishing a Claude artifact whenever the reader is a teammate: a page is listed in the org, every publish mints a version, and pinned comments come back to the agent. Use when the user asks to make or publish a page, turn a report, dashboard, chart, doc, or analysis into a shareable link, update or re-version a page already published, or work through comments left on one, including \"make me a page for this\", \"publish this as a page\", \"share it as a link\", \"add a version\", \"address the comments on that page\". Also use it unprompted to offer a page when you finish output a teammate will read: a change or PR walkthrough, a comparison, a report or digest, an incident writeup, or verification screenshots.",
+     "name": "skill:superset-page"
+    },
+    {
+     "description": "Install Superset plugins, connect the accounts they need, and call their MCP tools through the credential proxy. Use when the user wants a plugin installed, removed, enabled, or connected, asks what tools a plugin exposes, wants to call one, adds a marketplace, or asks why a plugin's tools are not available.",
+     "name": "skill:superset-plugins"
+    },
+    {
+     "description": "Make a repository Superset-ready by authoring .superset/config.json with setup, teardown, and run scripts so every new workspace boots configured, then verifying with a real workspace. Use when the user wants to set up a project or repo for Superset, configure workspace setup scripts, or fix a failing workspace setup (\"new workspaces don't have node_modules\", \"my .env is missing in workspaces\", \"setup script isn't running\").",
+     "name": "skill:superset-setup"
+    },
+    {
+     "description": "Digest of what the user's Superset agents did while they were away, sweeping workspaces, tasks, and agent terminals to report what finished, what needs review, and what's blocked. Use when the user asks \"what did my agents do\", \"what happened while I was away\", wants a standup or summary of agent work, or returns after a break.",
+     "name": "skill:superset-standup"
+    }
+   ],
+   "sessionUpdate": "available_commands_update"
+  },
+  {
+   "cost": {
+    "amount": 0,
+    "currency": "USD"
+   },
+   "sessionUpdate": "usage_update",
+   "size": 1000000,
+   "used": 0
+  },
+  {
+   "_meta": {
+    "piAcp": {
+     "queueDepth": 0,
+     "running": true
+    }
+   },
+   "sessionUpdate": "session_info_update"
+  },
+  {
+   "sessionUpdate": "session_info_update",
+   "title": "Use your tools to create a file named hello.txt in the current",
+   "updatedAt": "2026-12-03T08:32:59.058Z"
+  },
+  {
+   "kind": "edit",
+   "name": "write",
+   "sessionUpdate": "tool_call",
+   "status": "pending",
+   "title": "write",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "rawInput": {
+    "partialArgs": "{\"path\": \"hello.txt"
+   },
+   "sessionUpdate": "tool_call_update",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "rawInput": {
+    "partialArgs": "{\"path\": \"hello.txt\", \"content\": \"hi"
+   },
+   "sessionUpdate": "tool_call_update",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "rawInput": {
+    "content": "hi",
+    "path": "hello.txt"
+   },
+   "sessionUpdate": "tool_call_update",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "locations": [
+    {
+     "path": "/home/u/.hermes/cache/scratch/acp-spike/work-rg/hello.txt"
+    }
+   ],
+   "sessionUpdate": "tool_call_update",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "sessionUpdate": "tool_call_update",
+   "status": "in_progress",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "content": [
+    {
+     "newText": "hi",
+     "oldText": null,
+     "path": "/home/u/.hermes/cache/scratch/acp-spike/work-rg/hello.txt",
+     "type": "diff"
+    }
+   ],
+   "sessionUpdate": "tool_call_update",
+   "status": "completed",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "kind": "execute",
+   "name": "bash",
+   "sessionUpdate": "tool_call",
+   "status": "pending",
+   "title": "bash",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "sessionUpdate": "session_info_update",
+   "title": "Creating and reading hello.txt file",
+   "updatedAt": "2026-12-03T08:33:01.480Z"
+  },
+  {
+   "sessionUpdate": "tool_call_update",
+   "title": "cat hello.txt",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "sessionUpdate": "tool_call_update",
+   "status": "in_progress",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "content": [
+    {
+     "content": {
+      "text": "```console\nhi\n```",
+      "type": "text"
+     },
+     "type": "content"
+    }
+   ],
+   "sessionUpdate": "tool_call_update",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "content": [
+    {
+     "content": {
+      "text": "```console\nhi\n```",
+      "type": "text"
+     },
+     "type": "content"
+    }
+   ],
+   "sessionUpdate": "tool_call_update",
+   "status": "completed",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "content": {
+    "text": "done.",
+    "type": "text"
+   },
+   "sessionUpdate": "agent_message_chunk"
+  },
+  {
+   "cost": {
+    "amount": 0.0422406,
+    "currency": "USD"
+   },
+   "sessionUpdate": "usage_update",
+   "size": 1000000,
+   "used": 7269
+  },
+  {
+   "_meta": {
+    "piAcp": {
+     "queueDepth": 0,
+     "running": false
+    }
+   },
+   "sessionUpdate": "session_info_update"
+  }
+ ],
+ "turnResult": {
+  "stopReason": "end_turn",
+  "usage": {
+   "cachedReadTokens": 14268,
+   "cachedWriteTokens": 7263,
+   "inputTokens": 8,
+   "outputTokens": 152,
+   "totalTokens": 21691
+  }
+ },
+ "replay": [
+  {
+   "content": {
+    "text": "Use your tools to create a file named hello.txt in the current folder containing the word hi, then run `cat hello.txt`. Reply with just: done.",
+    "type": "text"
+   },
+   "sessionUpdate": "user_message_chunk"
+  },
+  {
+   "kind": "edit",
+   "locations": [
+    {
+     "path": "/home/u/.hermes/cache/scratch/acp-spike/work-rg/hello.txt"
+    }
+   ],
+   "name": "write",
+   "rawInput": {
+    "content": "hi",
+    "path": "hello.txt"
+   },
+   "sessionUpdate": "tool_call",
+   "status": "pending",
+   "title": "write",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "content": [
+    {
+     "content": {
+      "text": "Successfully wrote to hello.txt",
+      "type": "text"
+     },
+     "type": "content"
+    }
+   ],
+   "rawOutput": {
+    "content": [
+     {
+      "text": "Successfully wrote to hello.txt",
+      "type": "text"
+     }
+    ],
+    "durationMs": 2,
+    "isError": false,
+    "role": "toolResult",
+    "timestamp": 1796286780536,
+    "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd",
+    "toolName": "write"
+   },
+   "sessionUpdate": "tool_call_update",
+   "status": "completed",
+   "toolCallId": "toolu_01JmhH3MQNT2eAzt2ohjrZrd"
+  },
+  {
+   "kind": "execute",
+   "name": "bash",
+   "rawInput": {
+    "command": "cat hello.txt",
+    "timeout": null
+   },
+   "sessionUpdate": "tool_call",
+   "status": "pending",
+   "title": "cat hello.txt",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "content": [
+    {
+     "content": {
+      "text": "```console\nhi\n```",
+      "type": "text"
+     },
+     "type": "content"
+    }
+   ],
+   "sessionUpdate": "tool_call_update",
+   "status": "completed",
+   "toolCallId": "toolu_01LNy6kS3btv5BEhV5XzmbD5"
+  },
+  {
+   "content": {
+    "text": "done.",
+    "type": "text"
+   },
+   "sessionUpdate": "agent_message_chunk"
+  },
+  {
+   "content": {
+    "text": "Write the numbers from 1 to 300 as English words, one per line, no other text.",
+    "type": "text"
+   },
+   "sessionUpdate": "user_message_chunk"
+  },
+  {
+   "content": {
+    "text": "I need to produce 300 lines of output in the reply itself, so I'll write them out directly rather than reaching for a tool, since the result has to appear in the response.\n\n",
+    "type": "text"
+   },
+   "sessionUpdate": "agent_thought_chunk"
+  },
+  {
+   "content": {
+    "text": "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\nfifteen\nsixteen\nseventeen\neighteen\nnineteen\ntwenty\ntwenty-one\ntwenty-two\ntwenty-three\ntwenty-four\ntwenty-five\ntwenty-six\ntwenty-seven\ntwenty-eight\ntwenty-nine\nthirty\nthirty-one\nthirty-two\nthirty-three\nthirty-four\nthirty-five\nthirty-six\nthirty-seven\nthirty-eight\nthirty-nine\nforty\nforty-one\nforty-two\nforty-three\nforty-four\nforty-five\nforty-six\nforty-seven\nforty-eight\nforty-nine\nfifty\nfifty-one\nfifty-two\nfifty-three\nfifty-four\nfifty-five\nfifty-six\nfifty-seven\nfifty-eight\nfifty-nine\nsixty\nsixty-one\nsixty-two\nsixty-three\nsixty-four\nsixty-five\nsixty-six\nsixty-seven\nsixty-eight\nsixty-nine\nseventy\nseventy-one",
+    "type": "text"
+   },
+   "sessionUpdate": "agent_message_chunk"
+  }
+ ],
+ "loadResult": {
+  "_meta": {
+   "piAcp": {
+    "startupInfo": null
+   }
+  },
+  "configOptions": [
+   {
+    "category": "model",
+    "currentValue": "anthropic/claude-opus-5-5",
+    "description": "Select the model for this session",
+    "id": "model",
+    "name": "Model",
+    "options": [
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5",
+      "value": "anthropic/claude-fable-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5.1",
+      "value": "anthropic/claude-fable-5-1"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5.2",
+      "value": "anthropic/claude-fable-5-2"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 4.5 (latest)",
+      "value": "anthropic/claude-haiku-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 4.5",
+      "value": "anthropic/claude-haiku-4-5-20251001"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 5.5",
+      "value": "anthropic/claude-haiku-5-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.5 (latest)",
+      "value": "anthropic/claude-opus-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.5",
+      "value": "anthropic/claude-opus-4-5-20251101"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.6",
+      "value": "anthropic/claude-opus-4-6"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.7",
+      "value": "anthropic/claude-opus-4-7"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.8",
+      "value": "anthropic/claude-opus-4-8"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 5",
+      "value": "anthropic/claude-opus-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 5.5",
+      "value": "anthropic/claude-opus-5-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.5 (latest)",
+      "value": "anthropic/claude-sonnet-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.5",
+      "value": "anthropic/claude-sonnet-4-5-20250929"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.6",
+      "value": "anthropic/claude-sonnet-4-6"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 5",
+      "value": "anthropic/claude-sonnet-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 5.5",
+      "value": "anthropic/claude-sonnet-5-5"
+     }
+    ],
+    "type": "select"
+   },
+   {
+    "category": "thought_level",
+    "currentValue": "medium",
+    "description": "Set the reasoning effort for this session",
+    "id": "thought_level",
+    "name": "Thinking",
+    "options": [
+     {
+      "description": null,
+      "name": "Thinking: low",
+      "value": "low"
+     },
+     {
+      "description": null,
+      "name": "Thinking: medium",
+      "value": "medium"
+     },
+     {
+      "description": null,
+      "name": "Thinking: high",
+      "value": "high"
+     },
+     {
+      "description": null,
+      "name": "Thinking: xhigh",
+      "value": "xhigh"
+     },
+     {
+      "description": null,
+      "name": "Thinking: max",
+      "value": "max"
+     }
+    ],
+    "type": "select"
+   }
+  ]
+ },
+ "newResult": {
+  "_meta": {
+   "piAcp": {
+    "startupInfo": null
+   }
+  },
+  "configOptions": [
+   {
+    "category": "model",
+    "currentValue": "anthropic/claude-opus-5-5",
+    "description": "Select the model for this session",
+    "id": "model",
+    "name": "Model",
+    "options": [
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5",
+      "value": "anthropic/claude-fable-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5.1",
+      "value": "anthropic/claude-fable-5-1"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Fable 5.2",
+      "value": "anthropic/claude-fable-5-2"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 4.5 (latest)",
+      "value": "anthropic/claude-haiku-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 4.5",
+      "value": "anthropic/claude-haiku-4-5-20251001"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Haiku 5.5",
+      "value": "anthropic/claude-haiku-5-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.5 (latest)",
+      "value": "anthropic/claude-opus-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.5",
+      "value": "anthropic/claude-opus-4-5-20251101"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.6",
+      "value": "anthropic/claude-opus-4-6"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.7",
+      "value": "anthropic/claude-opus-4-7"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 4.8",
+      "value": "anthropic/claude-opus-4-8"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 5",
+      "value": "anthropic/claude-opus-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Opus 5.5",
+      "value": "anthropic/claude-opus-5-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.5 (latest)",
+      "value": "anthropic/claude-sonnet-4-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.5",
+      "value": "anthropic/claude-sonnet-4-5-20250929"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 4.6",
+      "value": "anthropic/claude-sonnet-4-6"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 5",
+      "value": "anthropic/claude-sonnet-5"
+     },
+     {
+      "description": null,
+      "name": "anthropic/Claude Sonnet 5.5",
+      "value": "anthropic/claude-sonnet-5-5"
+     }
+    ],
+    "type": "select"
+   },
+   {
+    "category": "thought_level",
+    "currentValue": "medium",
+    "description": "Set the reasoning effort for this session",
+    "id": "thought_level",
+    "name": "Thinking",
+    "options": [
+     {
+      "description": null,
+      "name": "Thinking: low",
+      "value": "low"
+     },
+     {
+      "description": null,
+      "name": "Thinking: medium",
+      "value": "medium"
+     },
+     {
+      "description": null,
+      "name": "Thinking: high",
+      "value": "high"
+     },
+     {
+      "description": null,
+      "name": "Thinking: xhigh",
+      "value": "xhigh"
+     },
+     {
+      "description": null,
+      "name": "Thinking: max",
+      "value": "max"
+     }
+    ],
+    "type": "select"
+   }
+  ],
+  "sessionId": "01a23b09-0d09-73c6-9bac-f0ab3a840c6f"
+ },
+ "listResult": {
+  "_meta": {},
+  "nextCursor": null,
+  "sessions": [
+   {
+    "additionalDirectories": [],
+    "cwd": "/home/u/.hermes/cache/scratch/acp-spike/work-rg",
+    "sessionId": "01a23b09-0d09-73c6-9bac-f0ab3a840c6f",
+    "title": "Creating and reading hello.txt file",
+    "updatedAt": "2026-12-03T08:33:05.882Z"
+   },
+   {
+    "additionalDirectories": [],
+    "cwd": "/home/u/.hermes/cache/scratch/acp-spike/work-rg",
+    "sessionId": "01a23b08-ba6f-73e7-86f7-06425fcb70c1",
+    "title": "Use your tools to create a file named hello.txt in the current folder containing",
+    "updatedAt": "2026-12-03T08:32:38.398Z"
+   }
+  ]
+ }
+}

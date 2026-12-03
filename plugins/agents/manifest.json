@@ -1,0 +1,8 @@
+{
+  "id": "agents",
+  "name": "Agents",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "description": "Chat with ACP agents (pi via pi-acp and others): sessions by folder, streaming replies, tools, models",
+  "author": "nakama"
+}

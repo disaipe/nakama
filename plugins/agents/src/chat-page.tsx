@@ -1,0 +1,32 @@
+import { useSyncExternalStore } from "react"
+import { usePagePlace, useSetting, type PluginContext } from "@nakama/plugin-api"
+import { cn } from "cn"
+
+import { AgentBanner, ChatView, NewSession } from "./chat-view.tsx"
+import { NEW_RESOURCE, type AgentsStore } from "./store.ts"
+
+/** Высота страницы: окно без верхней полосы и отступов области. */
+const fullHeight = "h-[calc(100svh-var(--app-header)-2rem)]"
+
+export function createChatPage(ctx: PluginContext, store: AgentsStore) {
+  return function ChatPage() {
+    useSyncExternalStore(store.subscribe, () => store.revision)
+    const { resource } = usePagePlace()
+    const [wide] = useSetting(ctx, "wide", false)
+    const sid = resource && resource !== NEW_RESOURCE ? resource : null
+    return (
+      <div data-testid="agents-page" data-mode={sid ? "chat" : "new"} data-session={sid ?? undefined} className={cn("flex min-h-0 flex-col gap-2", fullHeight)}>
+        <div className={cn(!(sid && wide) && "mx-auto w-full max-w-3xl")}>
+          <AgentBanner ctx={ctx} store={store} />
+        </div>
+        {sid ? (
+          <ChatView key={sid} ctx={ctx} store={store} sid={sid} />
+        ) : (
+          <div className="mx-auto w-full max-w-3xl">
+            <NewSession ctx={ctx} store={store} />
+          </div>
+        )}
+      </div>
+    )
+  }
+}
