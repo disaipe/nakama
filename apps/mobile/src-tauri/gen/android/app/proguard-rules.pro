@@ -24,3 +24,5 @@
 -keep class ru.disaipe.nakama.mobile.SecretsPlugin { *; }
 -keep class ru.disaipe.nakama.mobile.SecretName { *; }
 -keep class ru.disaipe.nakama.mobile.SecretEntry { *; }
+# Kotlin-часть rustls-platform-verifier вызывается только из Rust через JNI.
+-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }

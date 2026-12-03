@@ -6,6 +6,8 @@
 //! секреты (`secrets.rs`: Android Keystore) и синхронизация при возврате в приложение.
 
 mod secrets;
+#[cfg(target_os = "android")]
+mod tls;
 mod trash;
 
 use std::path::Path;
@@ -56,6 +58,8 @@ fn sync_state(app: &AppHandle, data: &Path, trash: Arc<trash::Trash>) -> Result<
 }
 
 fn setup(app: &AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    tls::init()?;
     let data = app
         .path()
         .app_data_dir()

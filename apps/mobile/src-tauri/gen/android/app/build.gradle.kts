@@ -69,7 +69,36 @@ rust {
     rootDirRel = "../../../"
 }
 
+// Kotlin-часть rustls-platform-verifier (HTTPS из Rust, src/tls.rs). Её версия обязана
+// совпадать с крейтом rustls-platform-verifier-android из Cargo.lock: берём её оттуда,
+// чтобы обновление крейта не требовало правки здесь.
+repositories {
+    maven {
+        url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+    }
+}
+
+abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
+    interface Params : ValueSourceParameters {
+        val lockFile: RegularFileProperty
+    }
+
+    override fun obtain(): String {
+        val lines = parameters.lockFile.get().asFile.readLines()
+        val idx = lines.indexOfFirst { it.trim() == "name = \"rustls-platform-verifier-android\"" }
+        return lines.drop(idx + 1).takeIf { idx >= 0 }
+            ?.firstOrNull { it.trimStart().startsWith("version = ") }
+            ?.substringAfter('"')?.substringBefore('"')
+            ?: error("rustls-platform-verifier-android not found in Cargo.lock")
+    }
+}
+
+val rustlsVerifierVersion = providers.of(RustlsVersion::class.java) {
+    parameters.lockFile.set(rootProject.layout.projectDirectory.file("../../../../../Cargo.lock"))
+}
+
 dependencies {
+    implementation("org.rustls:rustls-platform-verifier:${rustlsVerifierVersion.get()}")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")
