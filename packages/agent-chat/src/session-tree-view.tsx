@@ -65,6 +65,12 @@ export interface SessionTreeProps<S extends TreeSession> {
   notice?: ReactNode
   /** Сессий нет совсем (без поиска). */
   emptyText: string
+  /** Свои пункты «Вида» (фильтр по агентам и т. п.): перед общими, через разделитель. */
+  viewItems?: MenuItem[]
+  /** Что-то скрыто фильтром «Вида»: кнопка подсвечена (как у hermes). */
+  filtered?: boolean
+  /** Значок в строке сессии (агент): справа, перед точкой состояния. */
+  rowBadge?: (s: S) => ReactNode
 }
 
 /**
@@ -82,6 +88,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
   const showAll = searching || mode === "all"
   const viewMenu = (e: MouseEvent) =>
     ctx.ui.contextMenu(e, [
+      ...(p.viewItems?.length ? [...p.viewItems, { type: "separator" } as MenuItem] : []),
       {
         label: t("tree.view.sessions"),
         icon: EyeIcon,
@@ -96,7 +103,8 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
         <Tip content={t("tree.view")}>
           <button
             type="button"
-            className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+            className={cn("shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground", p.filtered && "bg-sidebar-accent text-foreground")}
+            data-filtered={p.filtered || undefined}
             aria-label={t("tree.view")}
             aria-haspopup="menu"
             data-testid={`${testPrefix}-view`}
@@ -132,7 +140,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                         {p.renaming === s.id ? (
                           <InlineRename ctx={ctx} initial={s.title} className="pl-6" attr={{ "data-tree-rename": s.id }} onDone={(v) => actions.rename(s.id, v)} />
                         ) : (
-                          <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} />
+                          <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} />
                         )}
                       </li>
                     ))}
@@ -203,7 +211,21 @@ function StatusDot({ ctx, status, attr }: { ctx: PluginContext; status: SessionS
   return <span role="img" aria-label={label} className={cn("size-2 shrink-0 rounded-full", look)} {...attr} />
 }
 
-function SessionItem<S extends TreeSession>({ ctx, s, active, status, actions }: { ctx: PluginContext; s: S; active: boolean; status: SessionStatus; actions: SessionTreeActions }) {
+function SessionItem<S extends TreeSession>({
+  ctx,
+  s,
+  active,
+  status,
+  actions,
+  badge,
+}: {
+  ctx: PluginContext
+  s: S
+  active: boolean
+  status: SessionStatus
+  actions: SessionTreeActions
+  badge?: ReactNode
+}) {
   const t = useT(ctx)
   const menu = (e: MouseEvent): MenuItem[] => {
     e.preventDefault()
@@ -246,6 +268,7 @@ function SessionItem<S extends TreeSession>({ ctx, s, active, status, actions }:
       onContextMenu={(e) => ctx.ui.contextMenu(e, menu(e))}
     >
       <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || t("tree.untitled")}</span>
+      {badge}
       {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ). */}
       {status === "working" ? <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 shrink-0 text-muted-foreground" data-tree-spinner="" /> : <StatusDot ctx={ctx} status={status} />}
       {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" data-tree-pin="" />}

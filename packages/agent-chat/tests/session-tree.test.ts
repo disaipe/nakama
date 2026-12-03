@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { countWork, isUnread, nextMarks, sessionStatus } from "../src/session-status.ts"
-import { folderGroups, folderName, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, TreeSettings, type TreeSession } from "../src/session-tree.ts"
+import { folderGroups, folderName, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, toggleHidden, TreeSettings, type TreeSession } from "../src/session-tree.ts"
 
 const s = (id: string, cwd: string, lastActive: number, extra: Partial<TreeSession> = {}): TreeSession => ({ id, title: id, cwd, pinned: false, lastActive, ...extra })
 
@@ -88,4 +88,10 @@ test("состояние строки и отметки прочтения (об
   assert.ok(!isUnread(marks, "a", 5))
   assert.ok(isUnread(marks, "a", 6))
   assert.deepEqual(countWork(["working", "waiting", "unread", "background"]), { working: 2, waiting: 1 })
+})
+
+test("фильтр «Вида»: флажок убирает ключ из скрытых или добавляет его", () => {
+  assert.deepEqual(toggleHidden([], "a"), ["a"])
+  assert.deepEqual(toggleHidden(["a", "b"], "a"), ["b"])
+  assert.deepEqual(toggleHidden(["b"], "a"), ["b", "a"])
 })

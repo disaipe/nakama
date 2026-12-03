@@ -112,6 +112,11 @@ export function patchMeta(map: SessionMetaMap, id: string, patch: SessionMeta): 
   return out
 }
 
+/** Флажок фильтра «Вида»: ключ в списке скрытых есть: убрать, нет: добавить. */
+export function toggleHidden(hidden: readonly string[], key: string): string[] {
+  return hidden.includes(key) ? hidden.filter((x) => x !== key) : [...hidden, key]
+}
+
 /** Сворачивание групп, «Показать ещё» и режим показа: настройки плагина (как у hermes). */
 export class TreeSettings {
   private readonly settings: { get<T>(key: string, fallback: T): T; set(key: string, value: unknown): void }
