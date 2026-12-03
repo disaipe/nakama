@@ -223,6 +223,9 @@ type AgentStatus = { agent: string; state: "idle" | "starting" | "connected" | "
 2. **Атрибуты `data-testid`/`data-hermes-*`** у вынесенных компонентов не переименованы: у ленты и поля начало `data-testid` задаёт плагин (`testPrefix`, у hermes `hermes`), внутри `WorkStack` атрибуты `data-hermes-work-*` остались (на них опираются e2e). Переименование: вместе с переездом Hermes в `agents`.
 3. **Подсказка поля ввода у плагина**, а не в пакете: тексты подсказок Hermes говорят о его режимах (`interrupt`/`steer`/`queue`), у ACP-агента свои.
 4. **Пункты «как у Hermes»** (действия у сообщений, карточка одобрения, окно модели) в этом шаге не трогались: окно модели и действия у сообщений по плану в 7.5.
+5. **Поддельный ACP-агент для e2e 7.2–7.6** написан заранее: `~/.hermes/cache/scratch/fake-acp/agent.mjs` (`node agent.mjs --name A [--delay 40] [--state файл]`; `initialize`, `session/new|load|list|delete|prompt|cancel|set_config_option`; слова в сообщении: `think`, `plan`, `tool`, `ask` (разрешение), `slow N` (отменяемый ход), `fail` (ошибка `-32000`)). Проверен только из оболочки (кадры по stdio), в окне ещё нет: 7.2 начинает с подключения его «Своей командой».
+
+С чего продолжить (7.2): `plugins/agents/src/chat-view.tsx` заменить свою ленту на `ChatFeed`, поле на `Composer` (свой `ComposerHost` у `AgentsStore`: дополнение `/` по `available_commands_update`, `@` по папке сессии), строку «Работает…» на `WorkStack` без `work`, черновик на `useChatDraft`; `testPrefix="agents"` сохранит атрибуты e2e (`agents-input`, `agents-send`, `agents-stop`).
 
 ## Этапы
 
