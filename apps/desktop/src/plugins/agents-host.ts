@@ -169,6 +169,11 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
       statuses.delete(agentId)
     },
     pickFolder: (options) => call<string | null>("agents_pick_folder", { title: options?.title ?? null }),
+    pickFiles: (options) => call<string[]>("agents_pick_files", { plugin: id, title: options?.title ?? null }),
+    clipboardFiles: () => call<string[]>("agents_clipboard_files", { plugin: id }),
+    clipboardImage: () => call<string | null>("agents_clipboard_image", {}),
+    listDir: (path) => call<{ name: string; dir: boolean }[]>("agents_list_dir", { plugin: id, path }),
+    readImage: (path) => call<string>("agents_read_image", { plugin: id, path }),
     catalog: (options) => catalog(options?.refresh ?? false),
     install: async (catalogId, options) => {
       const { entry, latest, program } = await installable(catalogId)

@@ -1901,6 +1901,19 @@ export interface PluginAgents {
   disconnect(agentId: string): Promise<void>
   /** Папка (новой сессии) в системном диалоге; `null`: отмена. */
   pickFolder(options?: { title?: string }): Promise<string | null>
+  /** Файлы для вложения в системном диалоге; пусто: отмена. Ядро запоминает их как выбранные пользователем. */
+  pickFiles(options?: { title?: string }): Promise<string[]>
+  /** Файлы, скопированные в файловом менеджере (`text/uri-list`): пути, запоминаются как выбранные. */
+  clipboardFiles(): Promise<string[]>
+  /** Картинка из буфера обмена (снимок экрана, его WebKitGTK странице не отдаёт): PNG в base64 или `null`. */
+  clipboardImage(): Promise<string | null>
+  /**
+   * Записи папки (имена, `dir`) внутри папок сессий агентов плагина (`cwd` и `additionalDirectories`
+   * успешных `session/new|load|resume|fork`): дополнение `@путь`. Вне них: `AgentError("denied")`.
+   */
+  listDir(path: string): Promise<{ name: string; dir: boolean }[]>
+  /** Картинка, выбранная пользователем (`pickFiles`, `clipboardFiles`), `data:`-адресом; иначе `AgentError("denied")`. */
+  readImage(path: string): Promise<string>
   /**
    * Агенты каталога ядра. Релизы проверяются в сети не чаще раза в 6 часов, `refresh`: сразу;
    * без сети: последнее известное (`error`).

@@ -19,6 +19,7 @@
 pub mod catalog;
 pub mod conn;
 pub mod env_file;
+pub mod files;
 pub mod registry;
 
 use std::collections::HashMap;
@@ -34,6 +35,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 
 use catalog::{Catalog, Entry};
 use conn::{Conn, Launch, Sink, Status};
+use files::{DirEntry, FileGrants};
 use registry::{AgentInfo, AgentRecord, Registry, expand_home, home};
 
 /// Срок запроса плагина по умолчанию и наибольший (`session/prompt`: ход агента длится долго).
@@ -226,6 +228,8 @@ pub struct AgentsState {
     registry: Registry,
     catalog: Catalog,
     conns: Mutex<HashMap<(String, String), Arc<Conn>>>,
+    /// Папки сессий и выбранные пользователем файлы (поле ввода чата).
+    pub files: FileGrants,
 }
 
 impl AgentsState {
@@ -240,6 +244,7 @@ impl AgentsState {
             registry,
             catalog,
             conns: Mutex::new(HashMap::new()),
+            files: FileGrants::default(),
         }
     }
 
@@ -420,7 +425,12 @@ impl AgentsState {
             .map(Duration::from_millis)
             .unwrap_or(REQUEST_TIMEOUT)
             .min(REQUEST_TIMEOUT_MAX);
-        conn.call(method, params, timeout)
+        let result = conn.call(method, params.clone(), timeout)?;
+        // Папки, открытые агенту: в них поле ввода дополняет `@путь`.
+        if WITH_CWD.contains(&method) {
+            self.files.grant_session_dirs(plugin, &params);
+        }
+        Ok(result)
     }
 
     pub fn respond(&self, plugin: &str, agent: &str, id: &str, body: Value) -> Result<()> {
@@ -600,6 +610,81 @@ pub async fn agents_pick_folder(app: AppHandle, title: Option<String>) -> Result
     Ok(picked
         .and_then(|p| p.into_path().ok())
         .map(|p| p.display().to_string()))
+}
+
+/// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
+/// только их картинки плагин может прочитать (`agents_read_image`).
+#[tauri::command]
+pub async fn agents_pick_files(
+    app: AppHandle,
+    plugin: String,
+    title: Option<String>,
+) -> Result<Vec<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = app.dialog().file();
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files())
+        .await
+        .map_err(join_err)?;
+    let paths: Vec<String> = picked
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
+        .collect();
+    app.state::<AgentsState>().files.pick(&plugin, &paths);
+    Ok(paths)
+}
+
+/// Файлы, скопированные в файловом менеджере (только обычные файлы): запоминаются как выбранные.
+#[tauri::command]
+pub async fn agents_clipboard_files(app: AppHandle, plugin: String) -> Result<Vec<String>> {
+    let paths = tauri::async_runtime::spawn_blocking(crate::clipboard::file_list)
+        .await
+        .map_err(join_err)?;
+    let paths: Vec<String> = paths
+        .into_iter()
+        .filter(|p| p.is_file())
+        .map(|p| p.display().to_string())
+        .collect();
+    app.state::<AgentsState>().files.pick(&plugin, &paths);
+    Ok(paths)
+}
+
+/// Картинка из буфера обмена (снимок экрана, его WebKitGTK странице не отдаёт): PNG в base64.
+#[tauri::command]
+pub async fn agents_clipboard_image() -> Result<Option<String>> {
+    use base64::Engine as _;
+    let png = tauri::async_runtime::spawn_blocking(crate::clipboard::image_png)
+        .await
+        .map_err(join_err)?;
+    Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
+}
+
+/// Записи папки внутри папок сессий агентов плагина (дополнение `@путь`).
+#[tauri::command]
+pub async fn agents_list_dir(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+) -> Result<Vec<DirEntry>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AgentsState>().files.list_dir(&plugin, &path)
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Картинка, выбранная пользователем, `data:`-адресом (блок `image` в `session/prompt`).
+#[tauri::command]
+pub async fn agents_read_image(app: AppHandle, plugin: String, path: String) -> Result<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AgentsState>().files.read_image(&plugin, &path)
+    })
+    .await
+    .map_err(join_err)?
 }
 
 /// Агенты каталога (сеть: не чаще `CHECK_EVERY`, `refresh`: сразу).
