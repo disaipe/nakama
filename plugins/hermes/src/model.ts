@@ -414,6 +414,19 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
 
 const APPROVAL_CHOICES = ["once", "session", "always", "deny"]
 
+/** Метка, которую Hermes ставит вместо команды, когда подтверждение запросил плагин или shell-hook: `<terminal> (plugin approval rule)`. */
+const SYNTHETIC_COMMAND = /^<[^>]+> \(/
+
+/**
+ * Поля карточки подтверждения. Когда подтверждение запросил плагин, в `command` только
+ * метка, а суть запроса в `description`: показываем описание блоком команды.
+ */
+export function approvalFields(command: string, description: string): { command: string; description: string } {
+  const c = command.trim()
+  if (c && !SYNTHETIC_COMMAND.test(c)) return { command, description }
+  return { command: description.trim() || c, description: "" }
+}
+
 function mergeQuestion(s: ChatState, q: Question): ChatState {
   const i = s.questions.findIndex((x) => x.key === q.key)
   if (i < 0) return { ...s, questions: [...s.questions, q] }
@@ -448,8 +461,7 @@ export function addPrompt(s: ChatState, raw: Record<string, unknown>): ChatState
   return mergeQuestion(s, {
     key: str(raw.request_id) || promptId,
     kind,
-    command: str(raw.command),
-    description: str(raw.description),
+    ...(kind === "approval" ? approvalFields(str(raw.command), str(raw.description)) : { command: str(raw.command), description: str(raw.description) }),
     choices: kind === "approval" ? (choices.length ? choices : APPROVAL_CHOICES) : [],
     promptId,
     generation: num(raw.execution_generation),
@@ -468,8 +480,7 @@ export function addRequest(s: ChatState, req: HermesRequest): ChatState {
     return mergeQuestion(s, {
       key: str(p.request_id) || String(req.id),
       kind: "approval",
-      command: str(p.command),
-      description: str(p.description),
+      ...approvalFields(str(p.command), str(p.description)),
       choices: allowed,
       rpcId: req.id,
       questions: [],

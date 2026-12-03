@@ -18,6 +18,7 @@ import {
   type ChatState,
   type CompletionToken,
   type Question,
+  approvalFields,
 } from "./model.ts"
 import {
   busyMode,
@@ -725,7 +726,7 @@ export class Agent {
 
   private notifyQuestion(id: string, p: Record<string, unknown>) {
     const first = Array.isArray(p.questions) ? obj(p.questions[0]) : {}
-    const text = str(p.command) || str(p.question) || str(first.question) || str(p.description)
+    const text = approvalFields(str(p.command), str(p.description)).command || str(p.question) || str(first.question)
     this.notify(id, this.ctx.i18n.t("notify.question", { title: this.titleOf(id) }), oneLine(text), "info")
   }
 

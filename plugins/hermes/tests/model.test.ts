@@ -4,6 +4,7 @@ import { test } from "node:test"
 import type { HermesEvent } from "@nakama/plugin-api"
 import {
   addRequest,
+  approvalFields,
   addUserInput,
   applyEvent,
   applySnapshot,
@@ -231,4 +232,18 @@ test("снимок resume: заполнение контекста из info.usa
   // Живое событие после снимка свежее.
   const next = applyEvent(s, { type: "session.usage", payload: { context_tokens: 31000, context_length: 200000 } })
   assert.deepEqual(next.usage, { contextTokens: 31000, contextLength: 200000 })
+})
+
+test("подтверждение от плагина Hermes: описание показывается вместо метки команды", () => {
+  const rule = approvalFields("<terminal> (plugin approval rule)", "Approve running pwd\n\nsecond line")
+  assert.deepEqual(rule, { command: "Approve running pwd\n\nsecond line", description: "" })
+  assert.deepEqual(approvalFields("rm -rf build", "recursive delete"), { command: "rm -rf build", description: "recursive delete" })
+  assert.deepEqual(approvalFields("", "Approve pwd"), { command: "Approve pwd", description: "" })
+  const s = addRequest(emptyChat(), {
+    id: 7,
+    method: "approval",
+    params: { request_id: "r1", command: "<terminal> (plugin approval rule)", description: "Approve running pwd" },
+  })
+  assert.equal(s.questions[0].command, "Approve running pwd")
+  assert.equal(s.questions[0].description, "")
 })
