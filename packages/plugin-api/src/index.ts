@@ -11,6 +11,7 @@
 import { createContext, useContext, useSyncExternalStore, type ComponentType } from "react"
 
 export * from "./find.ts"
+export * from "./sandbox.ts"
 
 /** Версия контракта. Плагин указывает её в `manifest.json` → `apiVersion`. */
 export const API_VERSION = 1

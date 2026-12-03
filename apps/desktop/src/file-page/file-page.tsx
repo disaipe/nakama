@@ -22,6 +22,7 @@ import { createEditor, replaceText } from "./editor"
 import { fileKind, fileName, folderOf, joinText, localLink, splitText, type TextFormat } from "./format"
 import { openFile, peekReveal, revealRevision } from "./open"
 import { RenderedFind } from "./rendered-find"
+import { sandboxDocument } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 
 type Mode = "view" | "source"
@@ -306,7 +307,7 @@ export function FilePage({ path, focused }: { path: string; focused: boolean }) 
         ) : editing ? (
           <div ref={host} className="h-full [&_.cm-editor]:h-full" data-testid="file-editor" />
         ) : kind === "html" ? (
-          <iframe title={fileName(path)} srcDoc={text} sandbox="allow-scripts" className="h-full w-full bg-canvas" data-testid="file-html" />
+          <iframe title={fileName(path)} srcDoc={sandboxDocument(text)} sandbox="allow-scripts" className="h-full w-full bg-canvas" data-testid="file-html" />
         ) : (
           <Rendered path={path} text={text} focused={focused} />
         )}

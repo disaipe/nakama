@@ -7,8 +7,11 @@
  * под общими именами (`--foreground`, `--muted-foreground`, `--accent`, `--border`, `--card`),
  * шрифт, нулевые поля, прозрачный фон; свои стили страницы их перекрывают. Высоту документ
  * сообщает сам (`postMessage` с меткой рамки), `window.hermes.send(prompt)` и
- * `data-hermes-send="…"` отправляют агенту сообщение.
+ * `data-hermes-send="…"` отправляют агенту сообщение. `localStorage`/`sessionStorage` в песочнице
+ * недоступны: пролог ставит хранилище в памяти (`SANDBOX_STORAGE_SCRIPT`).
  */
+
+import { prependToHead, SANDBOX_STORAGE_SCRIPT } from "@nakama/plugin-api"
 
 export const PREVIEW_MIN_HEIGHT = 120
 export const PREVIEW_MAX_HEIGHT = 1200
@@ -52,13 +55,8 @@ export function previewDocument(html: string, token: string, theme: PreviewTheme
     .map(([k, v]) => `${k}:${esc(v.trim())}`)
     .join(";")
   const style = `<style>:root{${vars};color-scheme:${theme.dark ? "dark" : "light"}}html,body{margin:0;padding:0;background:transparent}body{font-family:${esc(theme.font)};color:var(--foreground)}</style>`
-  const prologue = `<meta charset="utf-8">${style}${prologueScript(token)}`
-  // Пролог в начало <head> (или после <html>/doctype): перед doctype страница ушла бы в quirks mode.
-  for (const re of [/<head(\s[^>]*)?>/i, /<html(\s[^>]*)?>/i, /<!doctype[^>]*>/i]) {
-    const m = re.exec(html)
-    if (m) return html.slice(0, m.index + m[0].length) + prologue + html.slice(m.index + m[0].length)
-  }
-  return prologue + html
+  // Хранилище в памяти: без него страница, читающая `localStorage`, обрывается в песочнице.
+  return prependToHead(html, `<meta charset="utf-8">${style}${SANDBOX_STORAGE_SCRIPT}${prologueScript(token)}`)
 }
 
 export const clampHeight = (h: number) => Math.min(PREVIEW_MAX_HEIGHT, Math.max(PREVIEW_MIN_HEIGHT, Math.round(h)))
