@@ -35,6 +35,9 @@ import { joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCom
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
+import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
+import { resolveSessionPath, viewKind } from "@nakama/agent-chat/path-links.ts"
+import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
 import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
@@ -132,8 +135,6 @@ export interface Form extends AcpForm {
   requestId: string
 }
 
-/** Команда терминала плагина «Терминал»: текст в строку ввода, `run`: и Enter. */
-const TERMINAL_INSERT = "terminal.insert"
 
 export interface Chat {
   state: AcpChat
@@ -213,6 +214,8 @@ export class AgentsStore {
   readonly composerHost: ComposerHost
   /** Вложения поля ввода по сессиям (переживают переключение вкладок). */
   private attachments = new Map<string, Attachment[]>()
+  /** Файлы и команды из ответа по сессиям (`mediaHost`). */
+  private mediaHosts = new Map<string, MediaHost>()
   /** Дерево сессий слева: сворачивание, «Показать ещё», режим показа (настройки плагина). */
   readonly view: TreeSettings
   /** Поиск по сессиям (имя и папка). */
@@ -230,23 +233,21 @@ export class AgentsStore {
   constructor(ctx: PluginContext) {
     this.ctx = ctx
     this.view = new TreeSettings(ctx.settings, () => this.changed())
-    // Картинки сообщений: `data:`-адреса (вставленные); файлов агента ядро пока не читает.
+    // Файлы агента читает ядро: картинки, выбранные пользователем, и всё только внутри папок
+    // сессий агентов плагина (`ctx.agents.readImage/readText/openFile`).
     this.files = {
       key: "agents",
       remote: false,
-      readImage: async (path) => {
-        if (path.startsWith("data:")) return path
-        throw new AgentError("unsupported", "reading agent files is not available yet")
-      },
+      readImage: async (path) => (path.startsWith("data:") ? path : ctx.agents.readImage(path)),
       readPreview: async () => {
-        throw new AgentError("unsupported", "previews are not available yet")
+        throw new AgentError("unsupported", "previews are only available in Hermes")
       },
-      readText: async () => {
-        throw new AgentError("unsupported", "reading agent files is not available yet")
+      readText: async (path, session) => {
+        const full = resolveSessionPath(path, this.cwdOf(session))
+        if (!full) throw new AgentError("invalid", ctx.i18n.t("errors.resolvePath"))
+        return ctx.agents.readText(full)
       },
-      openExternal: async () => {
-        throw new AgentError("unsupported", "opening agent files is not available yet")
-      },
+      openExternal: (path) => ctx.agents.openFile(path),
     }
     this.composerHost = {
       complete: (key, token) => this.complete(key, token),
@@ -303,6 +304,91 @@ export class AgentsStore {
   /** Папка сессии (из списка агента). */
   cwdOf(key: string): string | null {
     return this.session(key)?.cwd ?? null
+  }
+
+  /**
+   * Файлы и команды из ответа (общий `Markdown`): пути ссылками (от папки сессии), просмотр в
+   * странице «Файл» ядра рядом с чатом, двоичные программой, команды оболочки в терминал. Один
+   * объект на сессию (он в зависимостях компонентов ленты).
+   */
+  mediaHost(key: string): MediaHost {
+    const terminal = this.ctx.commands.has(TERMINAL_INSERT)
+    const cacheKey = `${key}\0${terminal}`
+    let host = this.mediaHosts.get(cacheKey)
+    if (host) return host
+    const t = this.ctx.i18n.t
+    const resolve = async (path: string) => {
+      const full = resolveSessionPath(path, this.cwdOf(key))
+      if (!full) this.ctx.ui.toast(t("errors.resolvePath"), { kind: "error", description: path })
+      return full
+    }
+    host = {
+      files: this.files,
+      resolvePath: resolve,
+      viewPath: (ref) =>
+        void resolve(ref.path).then((path) => {
+          if (!path) return
+          if (viewKind(path) === "external") void this.openFile(path)
+          else this.ctx.pages.openFile(path, { ...(ref.line ? { line: ref.line } : {}), ...(ref.endLine ? { endLine: ref.endLine } : {}), side: true })
+        }),
+      openMedia: (path) => {
+        if (viewKind(path) === "external") void this.openFile(path)
+        else this.ctx.pages.openFile(path, { side: true })
+      },
+      openFile: (path) => void this.openFile(path),
+      toTerminal: terminal ? (command, options) => void this.toTerminal(key, command, options) : undefined,
+    }
+    this.mediaHosts.set(cacheKey, host)
+    return host
+  }
+
+  /** Файл из папки сессии программой по умолчанию (ядро: только внутри папок сессий, не исполняемые). */
+  async openFile(path: string): Promise<void> {
+    try {
+      await this.ctx.agents.openFile(path)
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.openFile"), { kind: "error", description: `${path}\n${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
+
+  /** Команда из ответа в терминал (плагин «Терминал») в папке сессии; `run`: и Enter. */
+  async toTerminal(key: string, command: string, options: { run: boolean; choose: boolean }): Promise<void> {
+    try {
+      await this.ctx.commands.execute<boolean>(TERMINAL_INSERT, command, { ...options, cwd: this.cwdOf(key) ?? undefined })
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("code.terminalOff"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  /** Агент умеет ветку сессии (`session/fork`, возможность `sessionCapabilities.fork`). */
+  canFork(key: string): boolean {
+    const caps = this.connOf(key)?.status?.capabilities as Record<string, unknown> | null | undefined
+    const session = obj(caps?.sessionCapabilities)
+    return !!session.fork
+  }
+
+  /**
+   * Ветка: копия сессии со всей историей у агента (`session/fork`; ACP ветвит сессию целиком,
+   * поэтому только у последнего ответа). Новая сессия открывается вкладкой.
+   */
+  async fork(key: string): Promise<string | null> {
+    const k = splitKey(key)
+    const cwd = this.cwdOf(key)
+    if (!k || !cwd) return null
+    try {
+      const r = await this.request<{ sessionId: string }>(k.agent, "session/fork", { sessionId: k.sid, cwd, mcpServers: [] }, LOAD_TIMEOUT)
+      const next = sessionKey(k.agent, r.sessionId)
+      const c = this.conn(k.agent)
+      const title = this.titleOf(key)
+      c.sessions = [{ sessionId: r.sessionId, cwd, title: title || null, updatedAt: Date.now() }, ...c.sessions]
+      this.changed()
+      void this.refreshSessions(k.agent)
+      this.openTab(next)
+      return next
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.branch"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+      return null
+    }
   }
 
   /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */

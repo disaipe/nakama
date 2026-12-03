@@ -1,19 +1,38 @@
-import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BotIcon, BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FileIcon, FolderOpenIcon, LogInIcon, PlayIcon, ShieldQuestionIcon, TerminalIcon, TextCursorInputIcon } from "lucide-react"
+import {
+  BotIcon,
+  BrainIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  FileIcon,
+  FolderOpenIcon,
+  GitForkIcon,
+  LogInIcon,
+  PlayIcon,
+  ShieldQuestionIcon,
+  TerminalIcon,
+  TextCursorInputIcon,
+} from "lucide-react"
 
 import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
-import { turnStatus } from "@nakama/agent-chat/acp-input.ts"
+import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
+import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
 import { visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import { ContextMeter, MessageTime, Notice, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { Composer } from "@nakama/agent-chat/composer.tsx"
 import { useChatDraft } from "@nakama/agent-chat/draft.ts"
 import { useKeptOpen } from "@nakama/agent-chat/kept-open.ts"
 import { Markdown } from "@nakama/agent-chat/markdown.tsx"
 import { MessageImage } from "@nakama/agent-chat/message-image.tsx"
+import { acpModelGroups } from "@nakama/agent-chat/model-options.ts"
+import { ModelPicker } from "@nakama/agent-chat/model-picker.tsx"
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
@@ -219,23 +238,67 @@ function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; optio
   )
 }
 
-/** Строка над лентой: настройки сессии, вид, заполнение контекста. */
+/** Строка над лентой: модель и рассуждение (окно выбора), прочие настройки сессии, вид, заполнение контекста. */
 function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: AgentsStore; sid: string; state: AcpChat }) {
+  const t = useT(ctx)
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const model = state.configOptions.find((o) => o.category === "model")
+  const level = state.configOptions.find((o) => o.category === "thought_level")
+  const rest = state.configOptions.filter((o) => o !== model && o !== level)
+  const close = useCallback(() => setAnchor(null), [])
+  const modelName = model ? (model.options.find((o) => o.value === model.currentValue)?.name ?? model.currentValue) : null
+  const levelName = level ? (level.options.find((o) => o.value === level.currentValue)?.name ?? level.currentValue) : null
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="agents-header">
       <div className="flex min-w-0 flex-1 items-center gap-1">
-        {state.configOptions.map((o) => (
-          <ConfigButton
-            key={o.id}
-            ctx={ctx}
-            option={o}
-            icon={o.category === "thought_level" ? <BrainIcon className="size-3.5 shrink-0" /> : undefined}
-            onPick={(v) => void store.setConfig(sid, o.id, v)}
-          />
+        {model ? (
+          <button
+            type="button"
+            data-config={model.id}
+            data-testid="agents-model-button"
+            title={t("picker.title")}
+            aria-expanded={!!anchor}
+            className="flex min-w-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
+            onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+          >
+            <span className="truncate font-mono">{modelName}</span>
+            {levelName && (
+              <span className="flex shrink-0 items-center gap-0.5" data-config={level?.id}>
+                <BrainIcon className="size-3.5 shrink-0" />
+                {levelName}
+              </span>
+            )}
+            <ChevronDownIcon className="size-3 shrink-0" />
+          </button>
+        ) : (
+          level && <ConfigButton ctx={ctx} option={level} icon={<BrainIcon className="size-3.5 shrink-0" />} onPick={(v) => void store.setConfig(sid, level.id, v)} />
+        )}
+        {rest.map((o) => (
+          <ConfigButton key={o.id} ctx={ctx} option={o} onPick={(v) => void store.setConfig(sid, o.id, v)} />
         ))}
       </div>
       <ViewToggles ctx={ctx} />
       {state.usage && <ContextMeter ctx={ctx} used={state.usage.contextTokens} limit={state.usage.contextLength} compressions={0} />}
+      {anchor && model && (
+        <ModelPicker
+          ctx={ctx}
+          anchor={anchor}
+          load={async () => acpModelGroups(model)}
+          current={model.currentValue}
+          onPick={(v) => void store.setConfig(sid, model.id, v)}
+          onClose={close}
+          levels={
+            level
+              ? {
+                  title: level.name || t("picker.reasoning"),
+                  options: level.options.map((o) => ({ value: o.value, label: o.name })),
+                  current: level.currentValue,
+                  onPick: (v) => void store.setConfig(sid, level.id, v),
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   )
 }
@@ -252,9 +315,17 @@ function Images({ ctx, store, images }: { ctx: PluginContext; store: AgentsStore
 }
 
 function UserBubble({ ctx, store, item, onUnqueue }: { ctx: PluginContext; store: AgentsStore; item: UserItem; onUnqueue?: () => void }) {
+  const t = useT(ctx)
   return (
-    <div data-hermes-item="user" data-queued={item.queued || undefined} className="flex flex-col items-end gap-1">
-      <div className="max-w-[85%] rounded-lg bg-muted px-3 py-2">
+    <div data-hermes-item="user" data-queued={item.queued || undefined} className="group/msg flex flex-col items-end gap-1">
+      <div
+        className="max-w-[85%] rounded-lg bg-muted px-3 py-2"
+        onContextMenu={(e) => {
+          if (window.getSelection()?.toString() || !item.text) return
+          e.preventDefault()
+          ctx.ui.contextMenu(e, [{ label: t("msg.copy"), icon: CopyIcon, onSelect: () => void copyText(ctx, item.text) }])
+        }}
+      >
         {item.text && <div className="text-sm break-words whitespace-pre-wrap">{item.text}</div>}
         {item.images?.length ? (
           <div className={cn("flex flex-wrap justify-end gap-1.5", item.text && "mt-1.5")} data-testid="agents-user-images">
@@ -274,7 +345,20 @@ function UserBubble({ ctx, store, item, onUnqueue }: { ctx: PluginContext; store
           </div>
         ) : null}
       </div>
-      {item.queued ? <QueuedMark ctx={ctx} onCancel={onUnqueue} /> : <MessageTime ctx={ctx} time={item.time} />}
+      {item.queued ? (
+        <QueuedMark ctx={ctx} onCancel={onUnqueue} />
+      ) : (
+        <div className="flex items-center">
+          {item.text && (
+            <MessageActions>
+              <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
+                <CopyIcon className="size-3.5" />
+              </ActionButton>
+            </MessageActions>
+          )}
+          <MessageTime ctx={ctx} time={item.time} />
+        </div>
+      )}
     </div>
   )
 }
@@ -295,15 +379,49 @@ function Reasoning({ ctx, item, show }: { ctx: PluginContext; item: AssistantIte
   )
 }
 
-function AssistantBlock({ ctx, store, item, reasoning }: { ctx: PluginContext; store: AgentsStore; item: AssistantItem; reasoning: boolean }) {
+function AssistantBlock({
+  ctx,
+  store,
+  sid,
+  item,
+  reasoning,
+  answer,
+  last,
+  busy,
+}: {
+  ctx: PluginContext
+  store: AgentsStore
+  sid: string
+  item: AssistantItem
+  reasoning: boolean
+  /** Последний ответ хода: у него кнопки. */
+  answer: boolean
+  /** Последний ответ сессии: у него «Ветка» (ACP ветвит сессию целиком). */
+  last: boolean
+  busy: boolean
+}) {
   const t = useT(ctx)
   if (!item.text && !item.images?.length && !(item.reasoning && reasoning) && !item.outcome) return null
+  const media = store.mediaHost(sid)
+  const fork = last && store.canFork(sid)
   return (
-    <div data-hermes-item="assistant" data-streaming={item.streaming || undefined} className="flex min-w-0 flex-col gap-1.5">
+    <div
+      data-hermes-item="assistant"
+      data-streaming={item.streaming || undefined}
+      className="group/msg flex min-w-0 flex-col gap-1.5"
+      onContextMenu={(e) => {
+        if (window.getSelection()?.toString() || !item.text) return
+        e.preventDefault()
+        ctx.ui.contextMenu(e, [
+          { label: t("msg.copyMarkdown"), icon: CopyIcon, onSelect: () => void copyText(ctx, item.text) },
+          ...(fork ? [{ type: "separator" as const }, { label: t("msg.branch"), icon: GitForkIcon, disabled: busy, onSelect: () => void store.fork(sid) }] : []),
+        ])
+      }}
+    >
       <Reasoning ctx={ctx} item={item} show={reasoning} />
       {item.text && (
         <div className="prose prose-sm min-w-0 max-w-none dark:prose-invert">
-          <Markdown ctx={ctx} text={item.text} />
+          <Markdown ctx={ctx} text={item.text} media={item.streaming ? undefined : media} />
         </div>
       )}
       {!!item.images?.length && <Images ctx={ctx} store={store} images={item.images} />}
@@ -311,18 +429,48 @@ function AssistantBlock({ ctx, store, item, reasoning }: { ctx: PluginContext; s
         {item.outcome === "cancelled" && <span className="text-xs text-muted-foreground">{t("chat.cancelled")}</span>}
         {item.outcome && item.outcome !== "cancelled" && <span className="text-xs text-muted-foreground">{item.outcome}</span>}
         {!item.streaming && <MessageTime ctx={ctx} time={item.time} />}
+        {answer && !item.streaming && item.text && (
+          <MessageActions>
+            <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
+              <CopyIcon className="size-3.5" />
+            </ActionButton>
+            {fork && (
+              <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void store.fork(sid)}>
+                <GitForkIcon className="size-3.5" />
+              </ActionButton>
+            )}
+          </MessageActions>
+        )}
       </div>
     </div>
   )
 }
 
 /** Строка ленты; сообщения неизменяемы: перерисовывается только изменившаяся. */
-const ItemView = memo(function ItemView({ ctx, store, item, reasoning }: { ctx: PluginContext; store: AgentsStore; item: Item; reasoning: boolean }) {
+const ItemView = memo(function ItemView({
+  ctx,
+  store,
+  sid,
+  item,
+  reasoning,
+  answer,
+  last,
+  busy,
+}: {
+  ctx: PluginContext
+  store: AgentsStore
+  sid: string
+  item: Item
+  reasoning: boolean
+  answer: boolean
+  last: boolean
+  busy: boolean
+}) {
   switch (item.kind) {
     case "user":
       return <UserBubble ctx={ctx} store={store} item={item} />
     case "assistant":
-      return <AssistantBlock ctx={ctx} store={store} item={item} reasoning={reasoning} />
+      return <AssistantBlock ctx={ctx} store={store} sid={sid} item={item} reasoning={reasoning} answer={answer} last={last} busy={busy} />
     case "tool":
       return (
         <div className="flex min-w-0 flex-col gap-1.5">
@@ -457,6 +605,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   // Рассуждения прячет сам ответ (кнопка), поэтому в выборке они всегда есть.
   const items = s.items
   const rows = visibleItems(items, { tools, reasoning: true })
+  const { answers, last } = turnEnds(items)
   // Черновик и вложения переживают переключение вкладок и перезапуск.
   const [draft, setDraft] = useChatDraft(ctx, sid)
   const attachments = store.attachmentsOf(sid)
@@ -480,7 +629,18 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         ctx={ctx}
         rows={rows}
         itemCount={s.items.length}
-        renderRow={(item) => <ItemView ctx={ctx} store={store} item={item as Item} reasoning={reasoning} />}
+        renderRow={(item) => (
+          <ItemView
+            ctx={ctx}
+            store={store}
+            sid={sid}
+            item={item as Item}
+            reasoning={reasoning}
+            answer={answers.has((item as Item).id)}
+            last={(item as Item).id === last}
+            busy={s.running}
+          />
+        )}
         hasOlder={false}
         loadingOlder={false}
         onLoadOlder={() => {}}

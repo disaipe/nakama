@@ -6,6 +6,7 @@ import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createAgentsPage, createChatPage } from "./chat-page.tsx"
 import { translations } from "./i18n.ts"
+import { activeSession, createSessionInfo } from "./info-panel.tsx"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
 
@@ -43,6 +44,18 @@ export default definePlugin({
       action: { title: t("new.title"), icon: PlusIcon, onSelect: () => ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: ctx.i18n.t("untitled") }) },
       space: SPACE,
       order: 10,
+    })
+
+    // Правая панель чата: сведения о сессии активной вкладки (как «Сессия» у Hermes).
+    ctx.sidebar.addSection({
+      id: "info",
+      title: t("info.title"),
+      component: createSessionInfo(ctx, s),
+      side: "right",
+      pages: [CHAT_PAGE],
+      collapsible: true,
+      order: 10,
+      visible: () => !!activeSession(ctx),
     })
 
     // При входе в пространство: запускаются все агенты страницы «Агенты» (процессы в ядре; первый
