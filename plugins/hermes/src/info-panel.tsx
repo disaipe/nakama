@@ -22,8 +22,7 @@ import { mediaFolder, mediaKind, mediaName } from "./media.ts"
 import type { Profiles } from "./profiles.ts"
 import { agentFiles, sessionFacts, type AgentFile } from "./session-stats.ts"
 import { formatUptime, workMemory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 /** Пока идёт ход, контекст и токены растут: перечитывать (событий о них по ходу нет). */
 const STATS_POLL_MS = 5000

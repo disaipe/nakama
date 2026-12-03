@@ -5,8 +5,7 @@ import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SquareTerminalIc
 
 import type { Agent } from "./agent.ts"
 import { formatUptime, runningCount, stateCounts, workMemory as memory, type ProcessWork, type SubagentWork, type WorkState } from "./work.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 /** Опрос, пока что-то работает: событий о процессах gateway не шлёт (Hermes desktop тоже опрашивает). */
 const WORK_POLL_MS = 5000

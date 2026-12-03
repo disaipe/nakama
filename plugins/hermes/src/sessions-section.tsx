@@ -58,8 +58,7 @@ import {
 } from "./projects-model.ts"
 import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "./project-look.tsx"
 import { HERMES_SOURCE, knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "./sources.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +

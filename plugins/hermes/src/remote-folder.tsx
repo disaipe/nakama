@@ -11,8 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { describeError } from "./agent.ts"
 import { parentDir, type Ask, type FolderAsk } from "./folder-ask.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 export function RemoteFolderDialog({ ctx, asks }: { ctx: PluginContext; asks: FolderAsk }) {
   const ask = useSyncExternalStore(asks.subscribe, () => asks.current)

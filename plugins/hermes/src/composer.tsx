@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import type { Agent, Attachment, CompletionItem } from "./agent.ts"
 import { applyCompletion, completionToken, isImageName, pastedImageName, type CompletionToken } from "./model.ts"
-import { Tip } from "./tip.tsx"
+import { Tip } from "@nakama/plugin-api/ui"
 
 /** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */
 const COMPLETE_DELAY_MS = 120

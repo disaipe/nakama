@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { HermesError, useFind, usePagePlace, useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
-import { ResizeHandle, Spinner } from "@nakama/plugin-api/ui"
+import { ResizeHandle, Spinner, Tip } from "@nakama/plugin-api/ui"
 import { BookOpenIcon, CopyIcon, EllipsisIcon, ExternalLinkIcon, FolderOpenIcon, ImageOffIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
 import { cn } from "cn"
 
@@ -11,7 +11,6 @@ import { PANE_DEFAULT, paneLimits, paneRatio, paneWidth } from "./file-pane.ts"
 import type { OpenFile } from "./path-links.ts"
 import { PreviewFrame } from "./preview-frame.tsx"
 import { TextFileView, type TextMode } from "./text-viewer.tsx"
-import { Tip } from "./tip.tsx"
 
 /** Картинка файла агента целиком (как увеличение картинки в сообщении). */
 function ViewerImage({ ctx, agent, path }: { ctx: PluginContext; agent: Agent; path: string }) {

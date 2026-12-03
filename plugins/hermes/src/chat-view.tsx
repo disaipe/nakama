@@ -31,7 +31,6 @@ import { LogInIcon, TriangleAlertIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Agent, Attachment } from "./agent.ts"
 import { copyText } from "./clipboard.ts"
 import { CHAT_FONT_SIZE_DEFAULT, chatFontVars } from "./chat-font.ts"
@@ -62,8 +61,7 @@ import { PreviewFrame } from "./preview-frame.tsx"
 import { MediaCard, type MediaHost } from "./media-card.tsx"
 import { anchoredOffset, estimateRow, rowIndexOf, rowKey, type Row } from "./chat-rows.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./slash.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 
 /** Плашка подключения: подключаемся, переподключаемся, не вышло, нужен вход, Hermes устарел. */
 export function ConnectionBanner({ ctx, agent, title }: { ctx: PluginContext; agent: Agent; title?: string }) {

@@ -9,7 +9,7 @@ import { highlight } from "./highlight.ts"
 import { mediaFromHref, renderMediaTags } from "./media.ts"
 import { MediaFile, PathLink, type MediaHost } from "./media-card.tsx"
 import { pathFromHref, pathRef } from "./path-links.ts"
-import { Tip } from "./tip.tsx"
+import { Tip } from "@nakama/plugin-api/ui"
 
 const INLINE_CODE = "rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
 

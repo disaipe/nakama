@@ -5,3 +5,12 @@
 export { FindBar } from "./find-bar.tsx"
 export { ResizeHandle } from "./resize-handle.tsx"
 export { Spinner } from "./spinner.tsx"
+export { PluginScopeContext } from "./plugin-scope.ts"
+export {
+  Tip,
+  TOOLTIP_DELAY_MS,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./tooltip.tsx"

@@ -20,7 +20,9 @@
     "vite": "^8",
     "@vitejs/plugin-react": "^6",
     "@tailwindcss/vite": "^4",
-    "lucide-react": ">=1"
+    "lucide-react": ">=1",
+    "radix-ui": "^1.8.1",
+    "cn": "^0.5.2"
   },
   "peerDependenciesMeta": {
     "vite": {

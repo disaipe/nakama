@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react"
 import { HermesError, useT, type HermesConnectionOptions, type PluginContext } from "@nakama/plugin-api"
 import { ImageOffIcon } from "lucide-react"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() || path
 

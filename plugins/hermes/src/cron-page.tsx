@@ -14,8 +14,7 @@ import type { Agent } from "./agent.ts"
 import { cronOf, CRON_PAGE, type CronForm } from "./cron.ts"
 import { cronStatus, cronSummary, DELIVER_OPTIONS, formatWhen, jobTitle, parseRepeat, runsOf, SCHEDULE_PRESETS, visibleJobs, type CronJob, type CronStatus } from "./cron-model.ts"
 import type { Profiles } from "./profiles.ts"
-import { Tip } from "./tip.tsx"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 const fullHeight = "h-[calc(100svh-var(--app-header)-2rem)]"
 

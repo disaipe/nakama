@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react"
+import { PluginScopeContext } from "@nakama/plugin-api/ui"
 import i18n from "@/i18n"
 import { reportPluginError } from "../host"
 import { SCOPE_ATTR } from "../scope-css"
@@ -29,10 +30,11 @@ export class PluginBoundary extends Component<
       )
     }
     // Область стилей плагина: его main.css действует только внутри (см. plugins/scope-css.ts).
-    // `contents`: обёртка не создаёт своего блока и не влияет на раскладку.
+    // `contents`: обёртка не создаёт своего блока и не влияет на раскладку. Контекст: та же область
+    // для порталов общих компонентов (подсказки), которые рисуются в `body`.
     return (
       <div className="contents" {...{ [SCOPE_ATTR]: this.props.pluginId }}>
-        {this.props.children}
+        <PluginScopeContext value={this.props.pluginId}>{this.props.children}</PluginScopeContext>
       </div>
     )
   }

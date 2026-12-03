@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { describeError, LOCAL } from "./agent.ts"
 import type { Profiles } from "./profiles.ts"
-import { Tip } from "./tip.tsx"
+import { Tip } from "@nakama/plugin-api/ui"
 
 /** Черновик формы: новое (`id` пустой) или изменяемое подключение. */
 type Draft = { id: string; name: string } & ({ kind: "ssh"; host: string; program: string } | { kind: "url"; url: string; username: string })
