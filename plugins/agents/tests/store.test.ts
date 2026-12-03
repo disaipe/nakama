@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { folderName, groupByCwd, splitArgs } from "../src/store.ts"
+import type { AgentInfo } from "@nakama/plugin-api"
+
+import { folderName, groupByCwd, pickActive, splitArgs } from "../src/store.ts"
 
 test("аргументы из строки настроек: пробелы и кавычки", () => {
   assert.deepEqual(splitArgs("  ~/pi-acp/dist/index.js  --flag "), ["~/pi-acp/dist/index.js", "--flag"])
@@ -25,4 +27,16 @@ test("сессии по папкам: папка с последним изме�
   )
   assert.equal(folderName("/home/u/project/"), "project")
   assert.equal(folderName("/"), "/")
+})
+
+test("агент чата: выбранный, иначе из каталога, иначе первая своя команда", () => {
+  const agent = (id: string, source: string | null): AgentInfo => ({ id, name: id, command: "node", args: [], envFile: "", program: "/usr/bin/node", approved: true, source })
+  const own = agent("own", null)
+  const pi = agent("pi", "pi")
+  assert.equal(pickActive([], null), null)
+  assert.equal(pickActive([own], null)?.id, "own")
+  assert.equal(pickActive([own, pi], null)?.id, "pi")
+  assert.equal(pickActive([own, pi], "own")?.id, "own")
+  // Выбранного больше нет (удалили): снова по правилу.
+  assert.equal(pickActive([own, pi], "gone")?.id, "pi")
 })

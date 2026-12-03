@@ -1,16 +1,13 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { BotMessageSquareIcon, PlusIcon } from "lucide-react"
+import { BotMessageSquareIcon, BlocksIcon, PlusIcon } from "lucide-react"
 
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
-import { createChatPage } from "./chat-page.tsx"
+import { createAgentsPage, createChatPage } from "./chat-page.tsx"
 import { translations } from "./i18n.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
-import { AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
-
-/** Настройки запуска агента: их смена перезапускает агента (ядро попросит одобрить заново). */
-const LAUNCH_KEYS = ["agentName", "command", "args", "envFile"] as const
+import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
 
 let store: AgentsStore | null = null
 
@@ -23,11 +20,8 @@ export default definePlugin({
     const s = new AgentsStore(ctx)
     store = s
 
+    // Агенты, их установка и файл окружения: на странице «Агенты»; здесь только общее.
     ctx.settings.define([
-      { key: "agentName", type: "text", label: t("settings.agentName"), default: "pi" },
-      { key: "command", type: "text", label: t("settings.command"), description: t("settings.commandHint"), default: "node" },
-      { key: "args", type: "text", label: t("settings.args"), description: t("settings.argsHint"), default: "", placeholder: "~/…/pi-acp/dist/index.js" },
-      { key: "envFile", type: "text", label: t("settings.envFile"), description: t("settings.envFileHint"), default: "", placeholder: "~/.config/…/env" },
       {
         key: "timeFormat",
         type: "select",
@@ -39,6 +33,8 @@ export default definePlugin({
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotMessageSquareIcon, page: CHAT_PAGE })
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
+    ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
+    ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BlocksIcon, page: AGENTS_PAGE, space: SPACE })
     ctx.sidebar.addSection({
       id: "sessions",
       title: t("sessions"),
@@ -48,20 +44,12 @@ export default definePlugin({
       order: 10,
     })
 
-    // Изменили запуск агента: прежний процесс закрывается, запуск заново (с одобрением).
-    let launch = LAUNCH_KEYS.map((k) => ctx.settings.get(k, "")).join("\0")
-    ctx.onDispose(
-      ctx.settings.subscribe(() => {
-        const next = LAUNCH_KEYS.map((k) => ctx.settings.get(k, "")).join("\0")
-        if (next === launch) return
-        launch = next
-        if (s.connected || s.connectError || s.status) void s.reconnect()
-      }),
-    )
-
-    // Агент запускается при входе в пространство (процесс в ядре; первый запуск: одобрение).
+    // При входе в пространство: агент чата запускается (процесс в ядре; первый запуск: одобрение),
+    // каталог проверяет обновления (ядро ходит в сеть не чаще раза в 6 часов).
     const start = () => {
-      if (ctx.spaces.isOpen(SPACE) && !s.connected && !s.connecting && !s.connectError && s.status?.state !== "failed" && ctx.settings.get("args", "").trim()) void s.connect()
+      if (!ctx.spaces.isOpen(SPACE)) return
+      void s.loadCatalog()
+      if (!s.connected && !s.connecting && !s.connectError && s.status?.state !== "failed") void s.connect()
     }
     ctx.onDispose(ctx.spaces.subscribe(start))
     start()

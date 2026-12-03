@@ -1,0 +1,383 @@
+/**
+ * Страница «Агенты» (`createAgentsPage` в chat-page.tsx): агенты каталога ядра (установка, обновление, удаление по кнопке; диалоги
+ * рисует ядро) и свои команды. Здесь же выбирается агент чата и его файл окружения.
+ */
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useT, type AgentCatalogEntry, type AgentInfo, type PluginContext } from "@nakama/plugin-api"
+import { Spinner } from "@nakama/plugin-api/ui"
+import { cn } from "cn"
+import { ArrowUpCircleIcon, BotIcon, ExternalLinkIcon, LogInIcon, PlusIcon, RefreshCwIcon, TrashIcon, TriangleAlertIcon } from "lucide-react"
+
+import { Button } from "@nakama/agent-chat/ui/button.tsx"
+import { Input } from "@nakama/agent-chat/ui/input.tsx"
+import { splitArgs, type AgentsStore } from "./store.ts"
+
+const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
+
+type T = ReturnType<typeof useT>
+
+/** Агенты каталога и программы с переводом описания и подсказки установки. */
+const KNOWN = ["pi"]
+const KNOWN_PROGRAMS = ["node", "pi"]
+
+/** Дата и время по-местному: «3 дек., 14:20». */
+const when = (ctx: PluginContext, ms: number | string | null | undefined) => {
+  if (ms == null) return ""
+  const d = new Date(ms)
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleString(ctx.i18n.language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+}
+
+function Badge({ kind, children }: { kind?: "ok" | "warn" | "err"; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        "rounded-full border px-2 py-px text-xs font-normal whitespace-nowrap",
+        kind === "ok" && "border-success/50 text-success",
+        kind === "warn" && "border-warning/50 text-warning",
+        kind === "err" && "border-destructive/50 text-destructive",
+        !kind && "text-muted-foreground",
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
+function Plate({ kind, icon, children }: { kind: "warn" | "err"; icon: ReactNode; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "flex gap-2 rounded-lg border px-3 py-2 text-sm",
+        kind === "warn" ? "border-warning/50 bg-warning/10" : "border-destructive/40 text-destructive",
+      )}
+    >
+      <span className={cn("mt-0.5 shrink-0 [&_svg]:size-4", kind === "warn" && "text-warning")}>{icon}</span>
+      <div className="flex min-w-0 flex-col gap-2">{children}</div>
+    </div>
+  )
+}
+
+/** Сведения строками «название: значение». */
+function Facts({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1 text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="min-w-0 break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+const Code = ({ children }: { children: ReactNode }) => <code className="rounded bg-muted px-1 py-0.5 text-xs break-all">{children}</code>
+
+/** Как показать запуск: аргументы с пробелами в кавычках. */
+const commandLine = (a: AgentInfo) => [a.program ?? a.command, ...a.args].map((x) => (/\s/.test(x) ? `'${x}'` : x)).join(" ")
+
+/** Поле файла окружения: сохраняется по Enter и при уходе из поля. */
+function EnvField({ t, value, onSave, testId }: { t: T; value: string; onSave: (v: string) => void; testId: string }) {
+  // Новое сохранённое значение приходит новым `key`: поле начинается с него.
+  const [text, setText] = useState(value)
+  const save = () => text.trim() !== value && onSave(text.trim())
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{t("agents.envFile")}</span>
+      <Input
+        value={text}
+        placeholder="~/.config/…/env"
+        data-testid={testId}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && save()}
+      />
+      <span className="text-xs text-muted-foreground">{t("agents.envFileHint")}</span>
+    </label>
+  )
+}
+
+/** Состояние агента чата для строки «Состояние». */
+function stateText(t: T, store: AgentsStore): string {
+  if (store.needsLogin) return t("agents.state.login")
+  if (store.connecting || store.status?.state === "starting") return t("agents.state.starting")
+  if (store.connected) return t("agents.state.running", { count: store.sessions.length })
+  if (store.connectError || store.status?.state === "failed") return t("agents.state.failed")
+  return t("agents.state.stopped")
+}
+
+function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsStore; entry: AgentCatalogEntry }) {
+  const t = useT(ctx)
+  const agent = store.agents.find((a) => a.id === entry.agentId) ?? null
+  const active = !!agent && store.active?.id === agent.id
+  const installing = store.installing === entry.id
+  const busy = active && !!store.status?.busy
+  const missing = entry.requirements.filter((r) => !r.ok)
+  const latest = entry.latest
+  const [envFile, setEnvFile] = useState("")
+  const state = installing
+    ? "installing"
+    : !entry.installed
+      ? missing.length
+        ? "missing"
+        : "none"
+      : active && store.needsLogin
+        ? "login"
+        : entry.update
+          ? "update"
+          : "ready"
+  const badge = {
+    none: <Badge>{t("agents.badge.none")}</Badge>,
+    missing: <Badge kind="err">{t("agents.badge.missing")}</Badge>,
+    installing: <Badge>{t(entry.installed ? "agents.badge.updating" : "agents.badge.installing")}</Badge>,
+    login: <Badge kind="warn">{t("agents.badge.login")}</Badge>,
+    update: <Badge kind="warn">{t("agents.badge.update")}</Badge>,
+    ready: <Badge kind="ok">{t("agents.badge.ready")}</Badge>,
+  }[state]
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-card" data-agent={entry.id} data-state={state}>
+      <div className="flex items-start gap-3">
+        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted font-bold">{entry.name === "pi" ? "π" : <BotIcon className="size-4" />}</div>
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <div className="flex flex-wrap items-baseline gap-2 font-semibold">
+            {entry.name}
+            {entry.installed && (
+              <span className="text-xs font-normal text-muted-foreground">
+                {entry.installed.version} · {when(ctx, entry.installed.installedAt)}
+              </span>
+            )}
+            {badge}
+            {active && <Badge kind="ok">{t("agents.inChat")}</Badge>}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {KNOWN.includes(entry.id) ? t(`agents.catalog.${entry.id}`) : entry.description}{" "}
+            <a className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" href={`https://github.com/${entry.repository}`} target="_blank" rel="noreferrer">
+              {entry.repository}
+              <ExternalLinkIcon className="size-3" />
+            </a>
+          </p>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          {installing && <Spinner className="size-4 self-center" />}
+          {!entry.installed && latest && (
+            <Button size="sm" disabled={installing || !!missing.length || !!store.installing} data-testid="agent-install" onClick={() => void store.install(entry.id, envFile)}>
+              {t("agents.install")}
+            </Button>
+          )}
+          {entry.installed && entry.update && latest && (
+            <Button size="sm" disabled={installing || busy || !!missing.length || !!store.installing} data-testid="agent-update" onClick={() => void store.install(entry.id)}>
+              <ArrowUpCircleIcon />
+              {t("agents.updateTo", { version: latest.version })}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {!entry.installed && !latest && (
+        <Plate kind="err" icon={<TriangleAlertIcon />}>
+          <p>{t("agents.noRelease", { reason: entry.error ?? "" })}</p>
+        </Plate>
+      )}
+      {missing.length > 0 && (
+        <Plate kind="err" icon={<TriangleAlertIcon />}>
+          {missing.map((r) => (
+            <p key={r.name} data-requirement={r.name}>
+              {r.found
+                ? t("agents.oldProgram", { name: r.name, version: r.version ?? "?", need: r.need ?? "" })
+                : KNOWN_PROGRAMS.includes(r.name)
+                  ? t(`agents.noProgram.${r.name}`, { need: r.need ?? "" })
+                  : t("agents.noProgram.other", { name: r.name })}
+            </p>
+          ))}
+          <div>
+            <Button size="sm" variant="outline" onClick={() => void store.loadCatalog()}>
+              {t("agents.checkAgain")}
+            </Button>
+          </div>
+        </Plate>
+      )}
+      {entry.installed && entry.update && latest && (
+        <Plate kind="warn" icon={<ArrowUpCircleIcon />}>
+          <p>
+            {busy
+              ? t("agents.updateBusy")
+              : t("agents.updateAvailable", {
+                  version: latest.version,
+                  date: when(ctx, latest.publishedAt),
+                  upstream: latest.upstreamCommit?.slice(0, 7) ?? "",
+                })}
+          </p>
+        </Plate>
+      )}
+      {active && store.needsLogin && (
+        <Plate kind="warn" icon={<LogInIcon />}>
+          <p>
+            <b className="font-medium">{t("login.needed")}</b> {t("login.hint")}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {store.loginCommand && (
+              <Button size="sm" onClick={() => void store.login()}>
+                {t("login.terminal")}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" onClick={() => void store.reconnect()}>
+              {t("login.restart")}
+            </Button>
+          </div>
+        </Plate>
+      )}
+      {entry.error && latest && <p className="text-xs text-muted-foreground">{t("agents.offline", { date: when(ctx, entry.checkedAt) })}</p>}
+
+      {entry.installed && agent && (
+        <Facts
+          rows={[
+            [
+              t("agents.version"),
+              <>
+                {entry.installed.version}, {entry.installed.tag}
+                {latest?.testedWith && !entry.update ? `, ${t("agents.testedWith", { version: latest.testedWith })}` : ""}
+              </>,
+            ],
+            [t("agents.folder"), <Code>{entry.dir}</Code>],
+            [t("agents.run"), <Code>{commandLine(agent)}</Code>],
+            [t("agents.stateLabel"), active ? stateText(t, store) : t("agents.state.notInChat")],
+          ]}
+        />
+      )}
+
+      {agent ? (
+        <EnvField key={agent.envFile} t={t} value={agent.envFile} testId="agent-env" onSave={(v) => void store.setEnvFile(agent.id, v)} />
+      ) : (
+        !installing && latest && <EnvField key={envFile} t={t} value={envFile} testId="agent-env" onSave={setEnvFile} />
+      )}
+
+      {entry.installed && agent && (
+        <div className="flex flex-wrap gap-2">
+          {!active && (
+            <Button size="sm" data-testid="agent-use" onClick={() => void store.use(agent.id)}>
+              {t("agents.use")}
+            </Button>
+          )}
+          {active && (
+            <Button size="sm" variant="outline" data-testid="agent-restart" disabled={store.connecting} onClick={() => void store.reconnect()}>
+              {t("agents.restart")}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" data-testid="agent-refresh" disabled={store.catalogLoading} onClick={() => void store.loadCatalog(true)}>
+            <RefreshCwIcon className={cn(store.catalogLoading && "animate-spin")} />
+            {t("agents.checkUpdates")}
+          </Button>
+          <Button size="sm" variant="outline" className="text-destructive" data-testid="agent-uninstall" disabled={busy || !!store.installing} onClick={() => void store.uninstall(entry.id)}>
+            <TrashIcon />
+            {t("agents.uninstall")}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CustomCard({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: AgentInfo }) {
+  const t = useT(ctx)
+  const active = store.active?.id === agent.id
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-custom" data-agent={agent.id}>
+      <div className="flex flex-wrap items-baseline gap-2 font-semibold">
+        {agent.name}
+        <Badge>{t("custom.badge")}</Badge>
+        {active && <Badge kind="ok">{t("agents.inChat")}</Badge>}
+        {!agent.program && <Badge kind="err">{t("custom.noProgram")}</Badge>}
+      </div>
+      <Facts
+        rows={[
+          [t("agents.run"), <Code>{commandLine(agent)}</Code>],
+          [t("agents.stateLabel"), active ? stateText(t, store) : t("agents.state.notInChat")],
+        ]}
+      />
+      <EnvField key={agent.envFile} t={t} value={agent.envFile} testId="custom-env" onSave={(v) => void store.setEnvFile(agent.id, v)} />
+      <div className="flex flex-wrap gap-2">
+        {!active && (
+          <Button size="sm" onClick={() => void store.use(agent.id)}>
+            {t("agents.use")}
+          </Button>
+        )}
+        {active && (
+          <Button size="sm" variant="outline" disabled={store.connecting} onClick={() => void store.reconnect()}>
+            {t("agents.restart")}
+          </Button>
+        )}
+        <Button size="sm" variant="outline" className="text-destructive" onClick={() => void store.removeAgent(agent.id)}>
+          <TrashIcon />
+          {t("custom.remove")}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function AddCustom({ ctx, store }: { ctx: PluginContext; store: AgentsStore }) {
+  const t = useT(ctx)
+  const [form, setForm] = useState({ name: "", command: "", args: "", envFile: "" })
+  const field = (key: keyof typeof form, placeholder: string) => (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{t(`custom.${key}`)}</span>
+      <Input value={form[key]} placeholder={placeholder} data-testid={`custom-${key}`} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </label>
+  )
+  const add = async () => {
+    if (!form.name.trim() || !form.command.trim()) {
+      ctx.ui.toast(t("custom.required"), { kind: "error" })
+      return
+    }
+    const info = await store.saveAgent({ name: form.name.trim(), command: form.command.trim(), args: splitArgs(form.args), envFile: form.envFile.trim() })
+    if (info) setForm({ name: "", command: "", args: "", envFile: "" })
+  }
+  return (
+    <details className="rounded-xl border bg-card p-4">
+      <summary className="cursor-pointer text-sm text-muted-foreground">{t("custom.title")}</summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {field("name", t("custom.namePlaceholder"))}
+        {field("command", "node")}
+        {field("args", "~/…/pi-acp/dist/index.js")}
+        {field("envFile", "~/.config/…/env")}
+        <p className="text-xs text-muted-foreground">{t("custom.hint")}</p>
+        <div>
+          <Button size="sm" data-testid="custom-add" onClick={() => void add()}>
+            <PlusIcon />
+            {t("custom.add")}
+          </Button>
+        </div>
+      </div>
+    </details>
+  )
+}
+
+export function AgentsPage({ ctx, store }: { ctx: PluginContext; store: AgentsStore }) {
+  const t = useT(ctx)
+  useStore(store)
+  useEffect(() => {
+    void store.loadAgents()
+    void store.loadCatalog()
+  }, [store])
+  const custom = store.agents.filter((a) => !a.source)
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4" data-testid="agents-list-page">
+      <div>
+        <h1 className="text-xl font-semibold">{t("agents.title")}</h1>
+        <p className="text-sm text-muted-foreground">{t("agents.subtitle")}</p>
+      </div>
+      {store.catalogError && <p className="text-sm text-destructive">{store.catalogError}</p>}
+      {store.catalog.length === 0 && store.catalogLoading && <Spinner className="size-5" />}
+      {store.catalog.map((entry) => (
+        <CatalogCard key={entry.id} ctx={ctx} store={store} entry={entry} />
+      ))}
+      {custom.map((agent) => (
+        <CustomCard key={agent.id} ctx={ctx} store={store} agent={agent} />
+      ))}
+      <AddCustom ctx={ctx} store={store} />
+      <p className="text-xs text-muted-foreground">{t("agents.later")}</p>
+    </div>
+  )
+}

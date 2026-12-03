@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { ArrowUpIcon, BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderOpenIcon, ImageIcon, LogInIcon, PlayIcon, ShieldQuestionIcon, SquareIcon, TriangleAlertIcon, XIcon } from "lucide-react"
+import { ArrowUpIcon, BrainIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, FolderOpenIcon, ImageIcon, LogInIcon, PlayIcon, ShieldQuestionIcon, SquareIcon, TerminalIcon, TextCursorInputIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
 import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
@@ -13,7 +13,7 @@ import { MessageImage } from "@nakama/agent-chat/message-image.tsx"
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { Textarea } from "@/components/ui/textarea"
-import { NEW_RESOURCE, type AgentsStore, type Chat, type Permission } from "./store.ts"
+import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Chat, type Form, type Permission } from "./store.ts"
 
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
 
@@ -22,10 +22,10 @@ export function AgentBanner({ ctx, store }: { ctx: PluginContext; store: AgentsS
   const t = useT(ctx)
   useStore(store)
   const s = store.status
-  const configured = !!ctx.settings.get("command", "node").trim() && !!ctx.settings.get("args", "").trim()
+  const configured = !!store.active
   const settings = (
-    <Button size="sm" variant="outline" onClick={() => ctx.settings.open()}>
-      {t("connect.settings")}
+    <Button size="sm" variant="outline" data-testid="agents-open-page" onClick={() => ctx.pages.open(AGENTS_PAGE)}>
+      {t("connect.openAgents")}
     </Button>
   )
   if (store.needsLogin) {
@@ -37,8 +37,14 @@ export function AgentBanner({ ctx, store }: { ctx: PluginContext; store: AgentsS
         </div>
         <p className="text-xs text-muted-foreground">{t("login.hint")}</p>
         <div className="flex flex-wrap gap-2">
+          {store.loginCommand && (
+            <Button size="sm" data-testid="agents-login" onClick={() => void store.login()}>
+              <TerminalIcon />
+              {t("login.terminal")}
+            </Button>
+          )}
           {settings}
-          <Button size="sm" onClick={() => void store.reconnect()}>
+          <Button size="sm" variant={store.loginCommand ? "outline" : "default"} data-testid="agents-restart" onClick={() => void store.reconnect()}>
             {t("login.restart")}
           </Button>
         </div>
@@ -54,13 +60,14 @@ export function AgentBanner({ ctx, store }: { ctx: PluginContext; store: AgentsS
     )
   }
   if (store.connected) return null
+  if (!store.agentsLoaded) return null
   const reason = store.connectError
     ? t("connect.failed", { reason: store.connectError })
     : s?.state === "failed"
       ? t("connect.stopped", { reason: s.reason ?? "" })
       : configured
         ? t("connect.closed")
-        : t("connect.notConfigured")
+        : t("connect.noAgent")
   return (
     <div
       data-testid="agents-banner"
@@ -110,7 +117,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
   }
   return (
     <div className="flex flex-col gap-3 pt-6">
-      <h2 className="text-lg font-semibold">{t("new.heading", { name: store.name })}</h2>
+      <h2 className="text-lg font-semibold">{store.name ? t("new.heading", { name: store.name }) : t("new.title")}</h2>
       <label className="flex flex-col gap-1.5 text-sm">
         <span className="font-medium">{t("new.folder")}</span>
         <div className="flex gap-2">
@@ -187,6 +194,17 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
   )
 }
 
+/** Картинки ответа или результата инструмента (`data:` из блоков `image`): щелчок: во весь экран. */
+function Images({ ctx, store, images }: { ctx: PluginContext; store: AgentsStore; images: string[] }) {
+  return (
+    <div className="flex flex-wrap gap-2" data-testid="agents-images">
+      {images.map((src, i) => (
+        <MessageImage key={i} ctx={ctx} src={src} files={store.files} />
+      ))}
+    </div>
+  )
+}
+
 function UserBubble({ ctx, store, item }: { ctx: PluginContext; store: AgentsStore; item: UserItem }) {
   return (
     <div data-hermes-item="user" className="flex flex-col items-end gap-1">
@@ -219,9 +237,9 @@ function Reasoning({ ctx, item, show }: { ctx: PluginContext; item: AssistantIte
   )
 }
 
-function AssistantBlock({ ctx, item, reasoning }: { ctx: PluginContext; item: AssistantItem; reasoning: boolean }) {
+function AssistantBlock({ ctx, store, item, reasoning }: { ctx: PluginContext; store: AgentsStore; item: AssistantItem; reasoning: boolean }) {
   const t = useT(ctx)
-  if (!item.text && !(item.reasoning && reasoning) && !item.outcome) return null
+  if (!item.text && !item.images?.length && !(item.reasoning && reasoning) && !item.outcome) return null
   return (
     <div data-hermes-item="assistant" data-streaming={item.streaming || undefined} className="flex min-w-0 flex-col gap-1.5">
       <Reasoning ctx={ctx} item={item} show={reasoning} />
@@ -230,6 +248,7 @@ function AssistantBlock({ ctx, item, reasoning }: { ctx: PluginContext; item: As
           <Markdown ctx={ctx} text={item.text} />
         </div>
       )}
+      {!!item.images?.length && <Images ctx={ctx} store={store} images={item.images} />}
       <div className="flex items-center gap-2">
         {item.outcome === "cancelled" && <span className="text-xs text-muted-foreground">{t("chat.cancelled")}</span>}
         {item.outcome && item.outcome !== "cancelled" && <span className="text-xs text-muted-foreground">{item.outcome}</span>}
@@ -244,9 +263,14 @@ function ItemView({ ctx, store, item, reasoning }: { ctx: PluginContext; store: 
     case "user":
       return <UserBubble ctx={ctx} store={store} item={item} />
     case "assistant":
-      return <AssistantBlock ctx={ctx} item={item} reasoning={reasoning} />
+      return <AssistantBlock ctx={ctx} store={store} item={item} reasoning={reasoning} />
     case "tool":
-      return <ToolCard ctx={ctx} item={item} />
+      return (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <ToolCard ctx={ctx} item={item} />
+          {!!item.images?.length && <Images ctx={ctx} store={store} images={item.images} />}
+        </div>
+      )
     case "notice":
       return <Notice ctx={ctx} item={item} />
     default:
@@ -280,6 +304,77 @@ function PermissionCard({ ctx, store, sid, p }: { ctx: PluginContext; store: Age
         </Button>
       </div>
     </div>
+  )
+}
+
+/** Форма агента (расширение pi спрашивает текст и т. п.): поля по схеме, «Отправить» и «Отклонить». */
+function FormCard({ ctx, store, sid, form }: { ctx: PluginContext; store: AgentsStore; sid: string; form: Form }) {
+  const t = useT(ctx)
+  const [values, setValues] = useState<Record<string, string | boolean>>(() =>
+    Object.fromEntries(form.fields.map((f) => [f.name, f.kind === "boolean" ? f.default === true : f.default == null ? "" : String(f.default)])),
+  )
+  const set = (name: string, v: string | boolean) => setValues((x) => ({ ...x, [name]: v }))
+  const submit = () => void store.answerForm(sid, form.requestId, values)
+  return (
+    <form
+      data-testid="agents-form"
+      className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      <div className="flex items-center gap-2 font-medium">
+        <TextCursorInputIcon className="size-4 shrink-0" />
+        {form.message || t("form.title")}
+      </div>
+      {form.fields.map((f, i) => (
+        <label key={f.name} className={cn("flex gap-1.5", f.kind === "boolean" ? "items-center" : "flex-col")}>
+          {f.kind === "boolean" ? (
+            <input type="checkbox" data-field={f.name} checked={values[f.name] === true} onChange={(e) => set(f.name, e.target.checked)} />
+          ) : null}
+          {/* Одно поле с тем же текстом, что вопрос (так pi-acp переводит ctx.ui.input): без повтора. */}
+          {!(form.fields.length === 1 && f.title === form.message && f.kind !== "boolean") && (
+            <span className="font-medium">
+              {f.title}
+              {f.required && f.kind !== "boolean" ? " *" : ""}
+            </span>
+          )}
+          {f.kind === "enum" ? (
+            <select
+              data-field={f.name}
+              className="h-8 rounded-md border bg-background px-2"
+              value={String(values[f.name] ?? "")}
+              onChange={(e) => set(f.name, e.target.value)}
+            >
+              {!f.required && <option value="" />}
+              {f.options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          ) : f.kind !== "boolean" ? (
+            <Input
+              data-field={f.name}
+              autoFocus={i === 0}
+              inputMode={f.kind === "string" ? undefined : "decimal"}
+              value={String(values[f.name] ?? "")}
+              onChange={(e) => set(f.name, e.target.value)}
+            />
+          ) : null}
+          {f.description && <span className="text-xs text-muted-foreground">{f.description}</span>}
+        </label>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" type="submit" data-testid="agents-form-submit">
+          {t("form.submit")}
+        </Button>
+        <Button size="sm" type="button" variant="outline" data-testid="agents-form-decline" onClick={() => void store.answerForm(sid, form.requestId, "decline")}>
+          {t("form.decline")}
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -475,6 +570,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
       </div>
       {chat.permissions.map((p) => (
         <PermissionCard key={p.requestId} ctx={ctx} store={store} sid={sid} p={p} />
+      ))}
+      {chat.forms.map((f) => (
+        <FormCard key={f.requestId} ctx={ctx} store={store} sid={sid} form={f} />
       ))}
       <Composer ctx={ctx} store={store} sid={sid} chat={chat} />
     </div>

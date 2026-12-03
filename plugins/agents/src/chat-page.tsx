@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 import { usePagePlace, useSetting, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 
+import { AgentsPage } from "./agents-page.tsx"
 import { AgentBanner, ChatView, NewSession } from "./chat-view.tsx"
 import { NEW_RESOURCE, type AgentsStore } from "./store.ts"
 
@@ -28,5 +29,12 @@ export function createChatPage(ctx: PluginContext, store: AgentsStore) {
         )}
       </div>
     )
+  }
+}
+
+/** Страница «Агенты»: каталог, установка, свои команды. */
+export function createAgentsPage(ctx: PluginContext, store: AgentsStore) {
+  return function AgentsListPage() {
+    return <AgentsPage ctx={ctx} store={store} />
   }
 }

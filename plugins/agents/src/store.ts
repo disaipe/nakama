@@ -3,7 +3,15 @@
  * Протокол: Agent Client Protocol через `ctx.agents`; события в модель чата переводит
  * драйвер `@nakama/agent-chat/acp-chat.ts`.
  */
-import { AgentError, type AgentRequest, type AgentStatus, type PluginContext } from "@nakama/plugin-api"
+import {
+  AgentError,
+  type AgentCatalogEntry,
+  type AgentInfo,
+  type AgentRecord,
+  type AgentRequest,
+  type AgentStatus,
+  type PluginContext,
+} from "@nakama/plugin-api"
 
 import {
   applySessionSetup,
@@ -12,10 +20,14 @@ import {
   emptyAcpChat,
   finishReplay,
   finishTurn,
+  formContent,
+  parseForm,
   parseSessions,
   setConfigValue,
   startTurn,
+  terminalLogin,
   type AcpChat,
+  type AcpForm,
   type AcpSession,
 } from "@nakama/agent-chat/acp-chat.ts"
 import { addUserInput, localId } from "@nakama/agent-chat/chat-model.ts"
@@ -23,6 +35,8 @@ import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 
 export const SPACE = "agents"
 export const CHAT_PAGE = "chat"
+/** Страница «Агенты»: каталог, установка, свои команды. */
+export const AGENTS_PAGE = "agents"
 /** Ресурс вкладки новой сессии (папка ещё не выбрана). */
 export const NEW_RESOURCE = "new"
 
@@ -30,7 +44,7 @@ export const NEW_RESOURCE = "new"
 const PROMPT_TIMEOUT = 6 * 3600_000
 const LOAD_TIMEOUT = 120_000
 
-/** Аргументы строки настроек: через пробел, в кавычках можно с пробелами. */
+/** Аргументы строки формы: через пробел, в кавычках можно с пробелами. */
 export function splitArgs(text: string): string[] {
   const out: string[] = []
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g
@@ -52,12 +66,28 @@ export function groupByCwd(sessions: readonly AcpSession[]): { cwd: string; sess
 /** Короткое имя папки для группы: последний компонент пути. */
 export const folderName = (cwd: string) => cwd.replace(/\/+$/, "").split("/").pop() || cwd
 
+/**
+ * Агент чата: выбранный кнопкой «Использовать в чате», иначе поставленный из каталога,
+ * иначе первая своя команда.
+ */
+export function pickActive(agents: readonly AgentInfo[], chosen: string | null): AgentInfo | null {
+  return agents.find((a) => a.id === chosen) ?? agents.find((a) => a.source) ?? agents[0] ?? null
+}
+
 /** Вопрос агента о разрешении (`session/request_permission`): варианты агента. */
 export interface Permission {
   requestId: string
   title: string
   options: { optionId: string; name: string; kind: string }[]
 }
+
+/** Форма агента (`elicitation/create`): поля по схеме, ответ: `answerForm`. */
+export interface Form extends AcpForm {
+  requestId: string
+}
+
+/** Команда терминала плагина «Терминал»: текст в строку ввода, `run`: и Enter. */
+const TERMINAL_INSERT = "terminal.insert"
 
 export interface Chat {
   state: AcpChat
@@ -68,6 +98,7 @@ export interface Chat {
   /** Сколько `session/prompt` ждут ответа (второе сообщение во время хода агент держит в очереди). */
   inflight: number
   permissions: Permission[]
+  forms: Form[]
 }
 
 type Obj = Record<string, unknown>
@@ -81,19 +112,25 @@ export class AgentsStore {
   connecting = false
   /** Агент просит войти (решение 13 плана): отправка недоступна, плашка над полем ввода. */
   needsLogin = false
+  /** Записи агентов плагина в ядре и агенты каталога. */
+  agents: AgentInfo[] = []
+  agentsLoaded = false
+  catalog: AgentCatalogEntry[] = []
+  catalogLoading = false
+  catalogError: string | null = null
+  /** Идёт установка, обновление или удаление агента каталога (его id). */
+  installing: string | null = null
   sessions: AcpSession[] = []
   sessionsLoading = false
   sessionsError: string | null = null
   readonly chats = new Map<string, Chat>()
   readonly files: AgentFiles
   private listeners = new Set<() => void>()
-  private agentId: string | null = null
   private wired = new Set<string>()
   private readonly ctx: PluginContext
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
-    this.agentId = ctx.settings.get<string | null>("agentId", null)
     // Картинки сообщений: `data:`-адреса (вставленные); файлов агента ядро пока не читает.
     this.files = {
       key: "agents",
@@ -130,44 +167,56 @@ export class AgentsStore {
     return this.status?.state === "connected"
   }
 
-  /** Название агента из настроек. */
+  /** Агент чата (`pickActive`). */
+  get active(): AgentInfo | null {
+    return pickActive(this.agents, this.ctx.settings.get<string | null>("agentId", null))
+  }
+
+  private get agentId(): string | null {
+    return this.active?.id ?? null
+  }
+
   get name() {
-    return this.ctx.settings.get("agentName", "pi") || "pi"
+    return this.active?.name ?? ""
   }
 
-  /** Запись агента в ядре по настройкам: создать или обновить (изменение запуска: новое одобрение). */
-  private async ensureAgent(): Promise<string> {
-    const s = this.ctx.settings
-    const record = {
-      name: this.name,
-      command: s.get("command", "node").trim(),
-      args: splitArgs(s.get("args", "")),
-      envFile: s.get("envFile", "").trim(),
+  /** Записи агентов из ядра. */
+  async loadAgents(): Promise<void> {
+    try {
+      this.agents = await this.ctx.agents.list()
+    } catch (e) {
+      this.toastError(e)
     }
-    if (!record.command) throw new AgentError("invalid", this.ctx.i18n.t("errors.noCommand"))
-    const list = await this.ctx.agents.list()
-    const existing = list.find((a) => a.id === this.agentId)
-    const same =
-      existing &&
-      existing.name === record.name &&
-      existing.command === record.command &&
-      existing.envFile === record.envFile &&
-      existing.args.join("\0") === record.args.join("\0")
-    if (same) return existing.id
-    const saved = await this.ctx.agents.save({ ...record, id: existing?.id })
-    this.agentId = saved.id
-    s.set("agentId", saved.id)
-    return saved.id
+    this.agentsLoaded = true
+    this.changed()
   }
 
-  /** Подключиться к агенту (запуск процесса; не одобрен: диалог ядра), затем список сессий. */
+  /** Каталог ядра (сеть: не чаще раза в 6 часов; `refresh`: сразу). */
+  async loadCatalog(refresh = false): Promise<void> {
+    if (this.catalogLoading) return
+    this.catalogLoading = true
+    this.changed()
+    try {
+      this.catalog = await this.ctx.agents.catalog({ refresh })
+      this.catalogError = null
+    } catch (e) {
+      this.catalogError = e instanceof Error ? e.message : String(e)
+    } finally {
+      this.catalogLoading = false
+      this.changed()
+    }
+  }
+
+  /** Подключиться к агенту чата (запуск процесса; не одобрен: диалог ядра), затем список сессий. */
   async connect(): Promise<void> {
     if (this.connecting) return
+    if (!this.agentsLoaded) await this.loadAgents()
+    const id = this.agentId
+    if (!id) return
     this.connecting = true
     this.connectError = null
     this.changed()
     try {
-      const id = await this.ensureAgent()
       this.wire(id)
       this.status = await this.ctx.agents.connect(id)
       this.needsLogin = false
@@ -182,12 +231,122 @@ export class AgentsStore {
     }
   }
 
-  /** Настройки агента изменились: процесс со старыми закрывается ядром, подключаемся заново. */
+  /** Перезапуск агента чата: процесс закрывается, запуск заново. */
   async reconnect(): Promise<void> {
-    if (this.agentId) await this.ctx.agents.disconnect(this.agentId).catch(() => {})
-    this.status = null
-    this.chats.clear()
+    const id = this.agentId
+    if (id) await this.ctx.agents.disconnect(id).catch(() => {})
+    this.forget()
     await this.connect()
+  }
+
+  /** Сменился агент чата: прежние сессии и чаты не его. */
+  private forget() {
+    this.status = null
+    this.connectError = null
+    this.needsLogin = false
+    this.sessions = []
+    this.sessionsError = null
+    this.chats.clear()
+    this.changed()
+  }
+
+  /** «Использовать в чате»: агент чата меняется, прежний процесс закрывается. */
+  async use(agentId: string): Promise<void> {
+    const before = this.agentId
+    this.ctx.settings.set("agentId", agentId)
+    if (before === agentId) return
+    if (before) await this.ctx.agents.disconnect(before).catch(() => {})
+    this.forget()
+    await this.connect()
+  }
+
+  /** Установить или обновить агента каталога (диалог ядра); новый агент становится агентом чата. */
+  async install(catalogId: string, envFile?: string): Promise<void> {
+    if (this.installing) return
+    const wasActive = this.active?.source === catalogId
+    this.installing = catalogId
+    this.changed()
+    try {
+      const info = await this.ctx.agents.install(catalogId, envFile === undefined ? undefined : { envFile })
+      await this.loadAgents()
+      await this.loadCatalog()
+      if (wasActive || !this.active || this.active.id === info.id) {
+        this.ctx.settings.set("agentId", info.id)
+        this.forget()
+        await this.connect()
+      } else if (!this.active.source) {
+        await this.use(info.id)
+      }
+    } catch (e) {
+      if (!(e instanceof AgentError && e.code === "declined")) this.toastError(e)
+    } finally {
+      this.installing = null
+      this.changed()
+    }
+  }
+
+  /** Удалить агента каталога (диалог ядра). */
+  async uninstall(catalogId: string): Promise<void> {
+    if (this.installing) return
+    const wasActive = this.active?.source === catalogId
+    this.installing = catalogId
+    this.changed()
+    try {
+      await this.ctx.agents.uninstall(catalogId)
+      await this.loadAgents()
+      await this.loadCatalog()
+      if (wasActive) {
+        this.forget()
+        await this.connect()
+      }
+    } catch (e) {
+      if (!(e instanceof AgentError && e.code === "declined")) this.toastError(e)
+    } finally {
+      this.installing = null
+      this.changed()
+    }
+  }
+
+  /** Своя команда: создать или изменить запись (изменение запуска: новое одобрение). */
+  async saveAgent(record: AgentRecord): Promise<AgentInfo | null> {
+    try {
+      const wasActive = !!record.id && record.id === this.agentId
+      const info = await this.ctx.agents.save(record)
+      await this.loadAgents()
+      if (wasActive) await this.reconnect()
+      else if (!this.status && this.agents.length === 1) await this.connect()
+      return info
+    } catch (e) {
+      this.toastError(e)
+      return null
+    }
+  }
+
+  /** Файл окружения агента (смена запуска: новое одобрение при следующем запуске). */
+  async setEnvFile(agentId: string, envFile: string): Promise<void> {
+    const a = this.agents.find((x) => x.id === agentId)
+    if (!a || a.envFile === envFile) return
+    await this.saveAgent({ id: a.id, name: a.name, command: a.command, args: a.args, envFile })
+  }
+
+  /** Удалить свою команду (после подтверждения). */
+  async removeAgent(agentId: string): Promise<void> {
+    const t = this.ctx.i18n.t
+    const a = this.agents.find((x) => x.id === agentId)
+    if (!a) return
+    const ok = await this.ctx.ui.confirm({ title: t("custom.removeTitle", { name: a.name }), description: t("custom.removeDescription"), confirmLabel: t("custom.remove"), danger: true })
+    if (!ok) return
+    const wasActive = agentId === this.agentId
+    try {
+      await this.ctx.agents.remove(agentId)
+      await this.loadAgents()
+      if (wasActive) {
+        this.forget()
+        await this.connect()
+      }
+    } catch (e) {
+      this.toastError(e)
+    }
   }
 
   private wire(id: string) {
@@ -231,8 +390,59 @@ export class AgentsStore {
       this.changed()
       return
     }
-    // Формы агента (`elicitation/create`) пока не показываются: отказ, чтобы агент не ждал.
+    if (r.method === "elicitation/create") {
+      const chat = this.chats.get(typeof r.params.sessionId === "string" ? r.params.sessionId : "")
+      const form = parseForm(r.params)
+      if (chat && form) {
+        chat.forms = [...chat.forms, { ...form, requestId: r.id }]
+        this.changed()
+        return
+      }
+    }
+    // Показать нельзя (не форма, сложная схема, нет чата сессии): отказ, чтобы агент не ждал.
     void this.ctx.agents.respond(agent, r.id, { result: { action: "cancel" } }).catch(() => {})
+  }
+
+  /** Ответ на форму агента: значения полей (`accept`), «Отклонить» (`decline`) или отмена. */
+  async answerForm(sid: string, requestId: string, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean> {
+    const chat = this.chats.get(sid)
+    const form = chat?.forms.find((f) => f.requestId === requestId)
+    if (!chat || !form || !this.agentId) return false
+    let result: object
+    if (typeof answer === "string") {
+      result = { action: answer }
+    } else {
+      const r = formContent(form, answer)
+      if ("error" in r) {
+        const field = form.fields.find((f) => f.name === r.error)
+        this.ctx.ui.toast(this.ctx.i18n.t("form.invalid", { field: field?.title ?? r.error }), { kind: "error" })
+        return false
+      }
+      result = { action: "accept", content: r.content }
+    }
+    chat.forms = chat.forms.filter((f) => f.requestId !== requestId)
+    this.changed()
+    await this.ctx.agents.respond(this.agentId, requestId, { result }).catch((e) => this.toastError(e))
+    return true
+  }
+
+  /** Команда входа агента в терминале (способ `terminal` из `initialize`); `null`: нет способа или терминала. */
+  get loginCommand(): string | null {
+    const a = this.active
+    if (!a?.program || !this.ctx.commands.has(TERMINAL_INSERT)) return null
+    return terminalLogin(this.status?.authMethods, a.program, a.args)
+  }
+
+  /** Вход: команда агента во встроенном терминале; после входа: «Перезапустить агента». */
+  async login(): Promise<void> {
+    const command = this.loginCommand
+    if (!command) return
+    try {
+      await this.ctx.commands.execute(TERMINAL_INSERT, command, { run: true })
+      this.ctx.ui.toast(this.ctx.i18n.t("login.started"), { kind: "info" })
+    } catch (e) {
+      this.toastError(e)
+    }
   }
 
   /** Ответ на вопрос о разрешении: вариант агента или отмена (`null`). */
@@ -302,7 +512,7 @@ export class AgentsStore {
   chat(sid: string): Chat {
     let chat = this.chats.get(sid)
     if (!chat) {
-      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, inflight: 0, permissions: [] }
+      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, inflight: 0, permissions: [], forms: [] }
       this.chats.set(sid, chat)
     }
     return chat
