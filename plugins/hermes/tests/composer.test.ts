@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { HermesEvent } from "@nakama/plugin-api"
-import { applyCompletion, applyEvent, applySnapshot, completionToken, emptyChat, filterModels, highlight, isImageName, pastedImageName, promptText, visibleItems, type Item } from "../src/model.ts"
+import { applyCompletion, applyEvent, applySnapshot, completionToken, emptyChat, filterModels, highlight, isImageName, libraryCompletion, libraryQuery, pastedImageName, promptText, visibleItems, type Item } from "../src/model.ts"
 
 test("автодополнение: команда в начале, путь это слово у курсора", () => {
   assert.deepEqual(completionToken("/mo", 3), { kind: "slash", query: "/mo", start: 0, end: 3 })
@@ -106,4 +106,23 @@ test("pastedImageName: pasted-<дата-время>.png, номер для не�
   const now = new Date(2026, 10, 26, 8, 5, 9)
   assert.equal(pastedImageName(now), "pasted-20261126080509.png")
   assert.equal(pastedImageName(now, "jpg", 2), "pasted-20261126080509-2.jpg")
+})
+
+test("документ библиотеки по @: запрос без @, слова Hermes с двоеточием и голое @ не трогаются", () => {
+  const at = (text: string) => libraryQuery(completionToken(text, text.length)!)
+  assert.equal(at("глянь @TODO"), "TODO")
+  assert.equal(at("@заметки/пла"), "заметки/пла")
+  assert.equal(at("@"), null)
+  assert.equal(at("@file:src"), null)
+  assert.equal(at("@diff:"), null)
+  assert.equal(at("./apps"), null)
+  assert.equal(libraryQuery({ kind: "slash", query: "/@x", start: 0, end: 3 }), null)
+})
+
+test("документ библиотеки вариантом: абсолютный путь вместо слова, папка библиотеки в подписи", () => {
+  const item = libraryCompletion({ path: "/home/u/Notes/Работа/TODO.md", name: "TODO.md", folder: "Notes", rel: "Работа/TODO.md" }, "Библиотека")
+  assert.deepEqual(item, { text: "/home/u/Notes/Работа/TODO.md", display: "TODO.md", meta: "Библиотека · Notes/Работа" })
+  assert.equal(libraryCompletion({ path: "/n/a.md", name: "a.md", folder: "n", rel: "a.md" }, "L").meta, "L · n")
+  const token = completionToken("глянь @TODO и скажи", 11)!
+  assert.deepEqual(applyCompletion("глянь @TODO и скажи", token, item.text), { text: "глянь /home/u/Notes/Работа/TODO.md и скажи", caret: 34 })
 })

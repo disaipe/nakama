@@ -12,6 +12,8 @@ import {
   dropQuestion,
   emptyChat,
   fromTranscript,
+  libraryCompletion,
+  libraryQuery,
   prependHistory,
   promptText,
   settleInput,
@@ -181,6 +183,9 @@ const imageMime = (name: string) => {
 
 const toCompletions = (raw: unknown[] | undefined): CompletionItem[] =>
   (raw ?? []).map(obj).flatMap((r) => (str(r.text) ? [{ text: str(r.text), display: str(r.display) || str(r.text), meta: str(r.meta) }] : []))
+
+/** Сколько документов библиотеки предлагать на `@…`. */
+const LIBRARY_LIMIT = 20
 
 /** Отказы `steer`/`redirect`, после которых текст можно отправить следующим ходом (агент его не видел). */
 const UNDELIVERED = new Set(["execution_not_ready", "stale_generation", "unsupported_control"])
@@ -2012,12 +2017,34 @@ export class Agent {
         })
         return { items, replaceFrom: r.replace_from ?? null }
       }
-      if (!id) return none
-      const r = await this.hermes.request<{ items?: unknown[] }>("complete.path", { session_id: id, word: token.query }, { timeoutMs: 10_000 })
-      return { items: toCompletions(r.items), replaceFrom: null }
+      // `@TODO`: сначала документы библиотеки, затем варианты Hermes (их нет без сессии).
+      const [library, items] = await Promise.all([
+        this.libraryCompletions(token),
+        id
+          ? this.hermes
+              .request<{ items?: unknown[] }>("complete.path", { session_id: id, word: token.query }, { timeoutMs: 10_000 })
+              .then((r) => toCompletions(r.items))
+              .catch(() => [])
+          : [],
+      ])
+      return { items: [...library, ...items], replaceFrom: null }
     } catch {
       return none
     }
+  }
+
+  /**
+   * Документы markdown-library по слову `@…` (только этот компьютер: путь подставляется локальный,
+   * Hermes на другой машине его не прочтёт). Библиотека выключена: пусто.
+   */
+  private async libraryCompletions(token: CompletionToken): Promise<CompletionItem[]> {
+    const query = libraryQuery(token)
+    if (!query || this.remote) return []
+    const found = await this.ctx.commands
+      .execute<{ path: string; name: string; folder: string; rel: string }[]>("markdown-library.findFiles", query, LIBRARY_LIMIT)
+      .catch(() => [])
+    const label = this.ctx.i18n.t("composer.library")
+    return Array.isArray(found) ? found.map((f) => libraryCompletion(f, label)) : []
   }
 
   /**

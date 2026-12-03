@@ -4,7 +4,7 @@ import { FolderPlusIcon, FolderTreeIcon, NotebookTextIcon, XIcon } from "lucide-
 import "./style.css"
 import { createEditorPage } from "./editor-page"
 import { translations } from "./i18n"
-import { fileInRoots } from "./external"
+import { fileInRoots, findInRoots } from "./external"
 import { EDITOR_PAGE, Library } from "./library"
 import { createOutlinePanel } from "./outline-panel"
 import { createResultPanels } from "./result-panels"
@@ -38,6 +38,17 @@ export default definePlugin({
       lib.open(file, "keep")
       return true
     })
+    // Поле сообщения Hermes (`@TODO`): `ctx.commands.execute("markdown-library.findFiles", "todo", 20)` →
+    // markdown-документы библиотеки по имени и пути (`FoundFile[]`, абсолютные пути); деревья уже в памяти.
+    ctx.commands.register("findFiles", (query, limit) =>
+      typeof query === "string"
+        ? findInRoots(
+            lib.roots.map((r) => ({ path: r.info.path, name: r.info.name, tree: r.tree })),
+            query,
+            typeof limit === "number" ? limit : undefined,
+          )
+        : [],
+    )
     // Оглавление открытого документа в правой панели, пока открыт редактор.
     ctx.sidebar.addSection({
       id: "outline",

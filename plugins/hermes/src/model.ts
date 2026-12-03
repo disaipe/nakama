@@ -591,6 +591,22 @@ export function completionToken(text: string, caret: number): CompletionToken | 
 }
 
 /**
+ * Поиск документа библиотеки (markdown-library) по слову `@…`: `@TODO` → `TODO`. Слово с `:`
+ * (`@file:`, `@diff`…) и голое `@` остаются за Hermes.
+ */
+export function libraryQuery(token: CompletionToken): string | null {
+  if (token.kind !== "path" || !token.query.startsWith("@") || token.query.includes(":")) return null
+  const q = token.query.slice(1)
+  return q ? q : null
+}
+
+/** Найденный документ библиотеки вариантом дополнения: подставляется абсолютный путь. */
+export function libraryCompletion(file: { path: string; name: string; folder: string; rel: string }, label: string): { text: string; display: string; meta: string } {
+  const dir = file.rel.includes("/") ? file.rel.slice(0, file.rel.lastIndexOf("/")) : ""
+  return { text: file.path, display: file.name, meta: `${label} · ${dir ? `${file.folder}/${dir}` : file.folder}` }
+}
+
+/**
  * Подставить вариант: команда: с позиции `replaceFrom` gateway (после «/»), путь: вместо слова.
  * Возвращает новый текст и место курсора. Папка (`…/`) и `@file:` не закрываются пробелом: можно идти дальше.
  */
