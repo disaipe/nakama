@@ -39,7 +39,9 @@ export function acpModelGroups(option: AcpConfigOption): PickerGroup[] {
       g = { slug, name: slug || option.name, models: [], current: false }
       groups.set(slug, g)
     }
-    g.models.push({ value: o.value, label: o.name || o.value })
+    // pi-acp пишет провайдера и в подписи («anthropic/Claude Opus 4.5»): в группе он лишний.
+    const label = o.name || o.value
+    g.models.push({ value: o.value, label: slug && label.startsWith(`${slug}/`) ? label.slice(slug.length + 1) : label })
     if (o.value === option.currentValue) g.current = true
   }
   return [...groups.values()]

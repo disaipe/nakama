@@ -32,6 +32,9 @@ test("модели ACP группами по провайдеру, группа 
   // Без провайдера в значении: одна группа с именем настройки.
   const flat = acpModelGroups({ ...option, currentValue: "fast", options: [{ value: "fast", name: "Fast" }, { value: "smart", name: "Smart" }] })
   assert.deepEqual(flat.map((g) => [g.slug, g.name, g.current]), [["", "Model", true]])
+  // pi-acp: провайдер и в подписи; внутри группы подпись без него.
+  const pi = acpModelGroups({ ...option, currentValue: "anthropic/claude-opus-4-5", options: [{ value: "anthropic/claude-opus-4-5", name: "anthropic/Claude Opus 4.5" }, { value: "anthropic/x", name: "openai/X" }] })
+  assert.deepEqual(pi[0]!.models.map((m) => m.label), ["Claude Opus 4.5", "openai/X"])
 })
 
 test("поиск по подписи, значению и имени группы", () => {
