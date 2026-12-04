@@ -367,9 +367,14 @@ function SessionItem<S extends TreeSession>({
         </span>
       )}
       <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || t("tree.untitled")}</span>
+      {/*
+        Состояние сразу за названием, в месте постоянной ширины (пустом без состояния): ход идёт, то крутилка,
+        иначе точка (ждёт, новый ответ). Значок агента и название не сдвигаются при смене состояния.
+      */}
+      <span className="grid size-3.5 shrink-0 place-items-center" data-tree-status-slot="">
+        {status === "working" ? <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 text-muted-foreground" data-tree-spinner="" /> : <StatusDot ctx={ctx} status={status} />}
+      </span>
       {badge}
-      {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ). */}
-      {status === "working" ? <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 shrink-0 text-muted-foreground" data-tree-spinner="" /> : <StatusDot ctx={ctx} status={status} />}
       {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" data-tree-pin="" />}
     </button>
   )

@@ -313,12 +313,17 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
             </span>
           )}
           <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || s.preview || t("untitled")}</span>
-          {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). */}
-          {status === "working" ? (
-            <Spinner role="img" aria-label={t("dot.running")} className="size-3.5 shrink-0 text-muted-foreground" data-hermes-spinner="" />
-          ) : (
-            <StatusDot status={status} work={agent.roster.get(s.id)} tip={false} />
-          )}
+          {/*
+            Состояние сразу за названием, в месте постоянной ширины (пустом без состояния), как в дереве плагина
+            «Агенты»: ход идёт, то крутилка, иначе точка (ждёт, новый ответ, фон). Метка и название не сдвигаются.
+          */}
+          <span className="grid size-3.5 shrink-0 place-items-center" data-hermes-status-slot="">
+            {status === "working" ? (
+              <Spinner role="img" aria-label={t("dot.running")} className="size-3.5 text-muted-foreground" data-hermes-spinner="" />
+            ) : (
+              <StatusDot status={status} work={agent.roster.get(s.id)} tip={false} />
+            )}
+          </span>
           {badge && <span className="shrink-0 text-[calc(var(--spacing)*2.5)] text-muted-foreground uppercase">{badge}</span>}
           {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" />}
         </button>
