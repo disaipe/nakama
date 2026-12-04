@@ -364,6 +364,19 @@ export class HermesDriver implements AgentDriver {
     return false
   }
 
+  canRewind(): boolean {
+    return true
+  }
+
+  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit"): Promise<void> {
+    return this.commands(c.id).rewindTo(sid, itemId, mode)
+  }
+
+  async branchFrom(c: AgentConn, sid: string, itemId: string): Promise<boolean> {
+    await this.commands(c.id).branchFrom(sid, itemId)
+    return true
+  }
+
   async cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void> {
     if (!item.admissionId) return
     await this.request(c.id)("prompt.cancel", { session_id: sid, admission_id: item.admissionId })

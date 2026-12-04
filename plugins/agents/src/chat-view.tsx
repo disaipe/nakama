@@ -13,7 +13,10 @@ import {
   FolderOpenIcon,
   GitForkIcon,
   LogInIcon,
+  PencilLineIcon,
   PlayIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
   ShieldQuestionIcon,
   TerminalIcon,
   TextCursorInputIcon,
@@ -362,8 +365,11 @@ function Images({ ctx, store, sid, images }: { ctx: PluginContext; store: Agents
 /** Подсказка поля во время хода по режиму агента. */
 const BUSY_HINT = { queue: "composer.queueHint", steer: "composer.steerHint", interrupt: "composer.redirectHint" } as const
 
-function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; store: AgentsStore; sid: string; item: UserItem; onUnqueue?: () => void }) {
+function UserBubble({ ctx, store, sid, item, busy, onUnqueue }: { ctx: PluginContext; store: AgentsStore; sid: string; item: UserItem; busy?: boolean; onUnqueue?: () => void }) {
   const t = useT(ctx)
+  // Откат (Hermes) только у принятого сообщения и не во время хода.
+  const rewind = store.canRewind(sid) && !item.queued && !item.failed && !onUnqueue
+  const canRewind = rewind && !busy
   return (
     <div data-hermes-item="user" data-queued={item.queued || undefined} className="group/msg flex flex-col items-end gap-1">
       <div
@@ -371,7 +377,16 @@ function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; 
         onContextMenu={(e) => {
           if (window.getSelection()?.toString() || !item.text) return
           e.preventDefault()
-          ctx.ui.contextMenu(e, [{ label: t("msg.copy"), icon: CopyIcon, onSelect: () => void copyText(ctx, item.text) }])
+          ctx.ui.contextMenu(e, [
+            { label: t("msg.copy"), icon: CopyIcon, onSelect: () => void copyText(ctx, item.text) },
+            ...(rewind
+              ? [
+                  { type: "separator" as const },
+                  { label: t("msg.rewind"), icon: RotateCcwIcon, disabled: !canRewind, onSelect: () => void store.rewindTo(sid, item.id, "rerun") },
+                  { label: t("msg.rewindEdit"), icon: PencilLineIcon, disabled: !canRewind, onSelect: () => void store.rewindTo(sid, item.id, "edit") },
+                ]
+              : []),
+          ])
         }}
       >
         {item.text && <div className="text-sm break-words whitespace-pre-wrap">{item.text}</div>}
@@ -393,12 +408,18 @@ function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; 
           </div>
         ) : null}
       </div>
+      {item.failed && <div className="text-xs text-destructive">{t("sendFailed", { reason: item.failed })}</div>}
       {item.queued ? (
         <QueuedMark ctx={ctx} onCancel={onUnqueue ?? (item.admissionId ? () => void store.cancelQueued(sid, item) : undefined)} />
       ) : (
         <div className="flex items-center">
           {item.text && (
             <MessageActions>
+              {rewind && (
+                <ActionButton label={t("msg.rewind")} action="rewind" disabled={!canRewind} onClick={() => void store.rewindTo(sid, item.id, "rerun")}>
+                  <RotateCcwIcon className="size-3.5" />
+                </ActionButton>
+              )}
               <ActionButton label={t("msg.copy")} action="copy" onClick={() => void copyText(ctx, item.text)}>
                 <CopyIcon className="size-3.5" />
               </ActionButton>
@@ -451,7 +472,9 @@ function AssistantBlock({
   const t = useT(ctx)
   if (!item.text && !item.images?.length && !(item.reasoning && reasoning) && !item.outcome) return null
   const media = store.mediaHost(sid)
-  const fork = last && store.canFork(sid)
+  // Hermes ветвит от любого ответа хода и отвечает заново; ACP ветвит сессию целиком (только последний ответ).
+  const rewind = answer && store.canRewind(sid)
+  const fork = rewind || (last && store.canFork(sid))
   return (
     <div
       data-hermes-item="assistant"
@@ -462,7 +485,9 @@ function AssistantBlock({
         e.preventDefault()
         ctx.ui.contextMenu(e, [
           { label: t("msg.copyMarkdown"), icon: CopyIcon, onSelect: () => void copyText(ctx, item.text) },
-          ...(fork ? [{ type: "separator" as const }, { label: t("msg.branch"), icon: GitForkIcon, disabled: busy, onSelect: () => void store.fork(sid) }] : []),
+          ...(fork || rewind ? [{ type: "separator" as const }] : []),
+          ...(fork ? [{ label: t("msg.branch"), icon: GitForkIcon, disabled: busy, onSelect: () => void store.branchFrom(sid, item.id) }] : []),
+          ...(rewind ? [{ label: t("msg.retry"), icon: RefreshCwIcon, disabled: busy, onSelect: () => void store.rewindTo(sid, item.id, "rerun") }] : []),
         ])
       }}
     >
@@ -482,8 +507,13 @@ function AssistantBlock({
               <CopyIcon className="size-3.5" />
             </ActionButton>
             {fork && (
-              <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void store.fork(sid)}>
+              <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void store.branchFrom(sid, item.id)}>
                 <GitForkIcon className="size-3.5" />
+              </ActionButton>
+            )}
+            {rewind && (
+              <ActionButton label={t("msg.retry")} action="retry" disabled={busy} onClick={() => void store.rewindTo(sid, item.id, "rerun")}>
+                <RefreshCwIcon className="size-3.5" />
               </ActionButton>
             )}
           </MessageActions>
@@ -515,7 +545,7 @@ const ItemView = memo(function ItemView({
 }) {
   switch (item.kind) {
     case "user":
-      return <UserBubble ctx={ctx} store={store} sid={sid} item={item} />
+      return <UserBubble ctx={ctx} store={store} sid={sid} item={item} busy={busy} />
     case "assistant":
       return <AssistantBlock ctx={ctx} store={store} sid={sid} item={item} reasoning={reasoning} answer={answer} last={last} busy={busy} />
     case "tool":

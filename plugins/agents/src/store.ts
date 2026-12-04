@@ -812,6 +812,24 @@ export class AgentsStore implements DriverHost {
     }
   }
 
+  /** Агент сессии умеет откат к сообщению и ветку от ответа (Hermes). */
+  canRewind(key: string): boolean {
+    const k = splitKey(key)
+    return !!k && this.driverOf(k.agent).canRewind(k.agent)
+  }
+
+  rewindTo(key: string, itemId: string, mode: "rerun" | "edit"): Promise<void> {
+    const k = splitKey(key)
+    return k ? this.driverOf(k.agent).rewindTo(this.conn(k.agent), k.sid, itemId, mode) : Promise.resolve()
+  }
+
+  /** Ветка от ответа; агент так не умеет: ветка всей сессии (ACP `session/fork`). */
+  async branchFrom(key: string, itemId: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    if (!(await this.driverOf(k.agent).branchFrom(this.conn(k.agent), k.sid, itemId))) await this.fork(key)
+  }
+
   /** Что сделает Enter во время хода сессии (подсказка поля). */
   busyMode(key: string): "queue" | "steer" | "interrupt" {
     const k = splitKey(key)

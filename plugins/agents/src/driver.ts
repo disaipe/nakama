@@ -176,6 +176,12 @@ export interface AgentDriver {
    * Ответ на вопрос из `state.questions` (Hermes: разрешение команды `choice` или пакет clarify
    * `answers`, `null`: отказ). Вопрос уже закрыт: `AgentError("not_found")`.
    */
+  /** Откат к сообщению и ветка от ответа (Hermes); у ACP только ветка всей сессии (`canFork`). */
+  canRewind(agent: string): boolean
+  /** Откат к сообщению: `rerun` отправить заново, `edit` текст в поле; с ответа: «Ответить заново». */
+  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit"): Promise<void>
+  /** Ветка от ответа `itemId`; `false`: агент так не умеет (у ACP ветка всей сессии, `fork`). */
+  branchFrom(c: AgentConn, sid: string, itemId: string): Promise<boolean>
   /** Убрать сообщение из очереди агента (`ownQueue`): пузырь с отметкой «в очереди». */
   cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void>
   /**

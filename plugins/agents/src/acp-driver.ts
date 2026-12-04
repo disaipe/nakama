@@ -209,6 +209,16 @@ export class AcpDriver implements AgentDriver {
   }
 
   /** Значения полей (`accept`), «Отклонить» (`decline`) или отмена; `false`: поля не прошли проверку. */
+  canRewind(): boolean {
+    return false
+  }
+
+  async rewindTo(): Promise<void> {}
+
+  async branchFrom(): Promise<boolean> {
+    return false
+  }
+
   /** Очередь ACP держит плагин (`chat.queue`), у агента её нет. */
   async cancelQueued(): Promise<void> {}
 
