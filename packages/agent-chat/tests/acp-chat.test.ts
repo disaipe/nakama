@@ -18,6 +18,8 @@ import {
   shellLine,
   startTurn,
   terminalLogin,
+  terminalLogins,
+  authState,
   type AcpChat,
 } from "../src/acp-chat.ts"
 import { addUserInput, type ToolItem } from "../src/chat-model.ts"
@@ -234,4 +236,26 @@ test("ссылки на файлы в ответе: resource_link и resource с
   const last = s.items.at(-1)
   assert.equal(last?.kind, "assistant")
   assert.ok(last?.kind === "assistant" && last.text.includes("[report.md](/home/u/w/report.md)"))
+})
+
+test("вход Claude Code: два способа в терминале и состояние из auth/status_update", () => {
+  const methods = [
+    { id: "claude-ai-login", name: "Claude Subscription", type: "terminal", args: ["--cli", "auth", "login", "--claudeai"] },
+    { id: "console-login", name: "Anthropic Console", type: "terminal", args: ["--cli", "auth", "login", "--console"] },
+    { id: "key", name: "Key", type: "env_var" },
+  ]
+  const got = terminalLogins(methods, "/usr/bin/node", ["/a b/index.js"])
+  assert.deepEqual(
+    got.map((m) => [m.id, m.name]),
+    [
+      ["claude-ai-login", "Claude Subscription"],
+      ["console-login", "Anthropic Console"],
+    ],
+  )
+  assert.equal(got[1].command, "/usr/bin/node '/a b/index.js' --cli auth login --console")
+  assert.equal(terminalLogin(methods, "/usr/bin/node", []), "/usr/bin/node --cli auth login --claudeai")
+  assert.equal(authState("auth/status_update", { state: "unauthenticated" }), false)
+  assert.equal(authState("auth/status_update", { state: "authenticated" }), true)
+  assert.equal(authState("auth/status_update", { state: "?" }), null)
+  assert.equal(authState("session/update", { state: "authenticated" }), null)
 })

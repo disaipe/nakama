@@ -496,10 +496,32 @@ export function shellLine(argv: readonly string[]): string {
  * и его переменными. `null`: агент такого способа не предлагает.
  */
 export function terminalLogin(authMethods: unknown, program: string, args: readonly string[]): string | null {
-  const method = (Array.isArray(authMethods) ? authMethods : []).map(obj).find((m) => m.type === "terminal")
-  if (!method) return null
-  const extra = Array.isArray(method.args) ? method.args.filter((a): a is string => typeof a === "string") : []
-  const env = Object.entries(obj(method.env)).filter((e): e is [string, string] => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e[0]) && typeof e[1] === "string")
-  const prefix = env.map(([k, v]) => `${k}=${shellLine([v])}`)
-  return [...prefix, shellLine([program, ...args, ...extra])].join(" ")
+  return terminalLogins(authMethods, program, args)[0]?.command ?? null
+}
+
+/** Все способы входа в терминале (у Claude Code два: подписка и консоль Anthropic) с их командами. */
+export function terminalLogins(authMethods: unknown, program: string, args: readonly string[]): { id: string; name: string; command: string }[] {
+  return (Array.isArray(authMethods) ? authMethods : [])
+    .map(obj)
+    .filter((m) => m.type === "terminal")
+    .map((method, i) => {
+      const extra = Array.isArray(method.args) ? method.args.filter((a): a is string => typeof a === "string") : []
+      const env = Object.entries(obj(method.env)).filter((e): e is [string, string] => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e[0]) && typeof e[1] === "string")
+      const prefix = env.map(([k, v]) => `${k}=${shellLine([v])}`)
+      return {
+        id: str(method.id) ?? String(i),
+        name: str(method.name) ?? str(method.id) ?? "",
+        command: [...prefix, shellLine([program, ...args, ...extra])].join(" "),
+      }
+    })
+}
+
+/**
+ * Состояние входа из уведомления агента (`auth/status_update` у claude-agent-acp:
+ * `{state: "authenticated" | "unauthenticated"}`); другое: `null`.
+ */
+export function authState(method: string, params: unknown): boolean | null {
+  if (method !== "auth/status_update") return null
+  const state = obj(params).state
+  return state === "authenticated" ? true : state === "unauthenticated" ? false : null
 }
