@@ -24,12 +24,12 @@
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
 | `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri в нём же (возможность `tauri`) |
-| `packages/agent-chat/` | общие части чата агентов для плагинов hermes и agents: модель ленты, драйвер ACP (`acp-chat.ts`), Markdown, карточки, медиа |
+| `packages/agent-chat/` | общие части чата агентов для плагинов hermes и agents: модель ленты, драйвер ACP (`acp-chat.ts`), лента и поле ввода, дерево сессий, окно выбора модели, Markdown, карточки, медиа |
 | `packages/plugin-api/` | контракт плагинов: типы `ctx` (`src/index.ts`), общая тема (`theme.css`), конфиг сборки (`vite.ts`) |
 | `templates/plugin/` | шаблон и пример плагина `hello` |
 | `plugins/markdown-library/` | рабочий плагин: библиотека markdown на CodeMirror 6, образец для сложных плагинов |
 | `plugins/terminal/` | встроенный терминал на xterm.js: профили, вкладки, сеансы в ядре |
-| `plugins/agents/` | чат с агентами ACP (pi через pi-acp): сессии по папкам, ход, инструменты, модели; план: `docs/plans/agent-chat.md` |
+| `plugins/agents/` | пространство «Агенты»: агенты ACP (pi через pi-acp), несколько сразу, общее дерево сессий по папкам, ход, инструменты, модели, файлы из ответов; план: `docs/plans/agent-chat.md` |
 | `scripts/build-app.js` | сборка приложения в `bin/` |
 | `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>` |
 | `Cargo.toml`, `target/` | один cargo workspace на весь Rust-код: общий `Cargo.lock`, профили сборки, кэш |

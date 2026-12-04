@@ -312,6 +312,24 @@ type AgentStatus = { agent: string; state: "idle" | "starting" | "connected" | "
 
 Этап 7 закончен. Дальше: этап 8 (драйвер Hermes в `agents`, Claude Code).
 
+## Этап 8: Claude Code и Hermes в пространстве «Агенты»
+
+Решения пользователя (4 декабря):
+
+1. **Сначала Claude Code** (второй настоящий агент, проверка мультиагентного режима), потом Hermes.
+2. **Claude Code из npm**: пакет `@agentclientprotocol/claude-agent-acp` (официальный адаптер организации agentclientprotocol; `@zed-industries/claude-agent-acp` больше не развивается) ставит ядро в `<data>/agents/claude` по кнопке: диалог ядра с версией и `sha512` (`integrity` npm), архив сверяется до распаковки, зависимости ставит `npm install --omit=dev --ignore-scripts` в папке пакета. Без `npx`.
+3. **Вход Claude Code двумя путями**: подписка или консоль Anthropic в терминале (способы `terminal` агента: `--cli auth login --claudeai|--console`) и токен в файле окружения (`CLAUDE_CODE_OAUTH_TOKEN` из `claude setup-token` или `ANTHROPIC_API_KEY`).
+4. **Hermes поэтапно**: драйвер Hermes в `agents` (сессии Hermes в общем дереве, чат, модель, остановка), плагин `hermes` рядом, пока драйвер не догонит его; потом подключения, профили, проекты, расписание; удаление плагина `hermes` последним шагом после проверки пользователем.
+5. **Подключения и профили Hermes**: в карточке Hermes на странице «Агенты»; расписание: отдельная страница пространства при подключённом Hermes.
+6. Работа в сессии с пользователем, по шагам.
+
+### 8.1: Claude Code
+
+- **Ядро** (`acp/catalog.rs`): у источника каталога происхождение `GitHub` (pi) или `Npm` (Claude Code). npm: `registry.npmjs.org/<пакет>/latest` → версия, архив (только с `registry.npmjs.org`), `integrity` (`sha512`), `bin` (точка входа `package/<bin>`), `engines.node`; нужны `node` и `npm`. Установка: `sha512` до распаковки, распаковка, `npm install --omit=dev --ignore-scripts --no-package-lock` с `node` первым в `PATH` (срок 15 минут, хвост stderr в ошибке). Установка весит около 475 МБ: адаптер тянет SDK Claude Agent с родной программой Claude Code под платформу.
+- **`ctx.agents.catalog()`**: у записи `kind` (`github`/`npm`) и `url` страницы источника; у релиза `integrity`. Диалог установки пакета npm свой (`agents.installDescriptionNpm`).
+- **Плагин**: карточка Claude Code («C»), ссылка на страницу пакета, «npm не найден»; вход: кнопка на каждый способ `terminal` агента («Войти: Claude Subscription», «Войти: Anthropic Console»), у агента с одним способом прежняя «Войти в терминале»; `auth/status_update` (`unauthenticated`/`authenticated`) ставит и снимает «нужен вход» сразу, без хода. Прочие настройки сессии Claude (режим разрешений `mode`, `fast`, `agent`, `ultracode`) уже показываются кнопками над чатом.
+- Что увидел опыт: `initialize` у claude-agent-acp 0.114: `loadSession`, `session/list|delete|fork|resume|close`, `promptCapabilities.image`, `embeddedContext`; настройки `model` (default/opus/sonnet/haiku…), `effort` (`thought_level`), `mode` (default, acceptEdits, plan, auto, bypassPermissions); слэш-команды из навыков `~/.claude`.
+
 ## Этапы
 
 1. **Опыт (scratch, Rust).** Свой маленький ACP-клиент: `initialize` → `session/new` → `session/prompt` → поток `session/update` → инструмент → `session/cancel` → `session/list` → `session/load` (повтор истории) → `session/delete`. Кадры в `frames.jsonl`. Прогон на pi через `pi-acp` с файлом окружения и для сравнения на Claude Code. Проверить: доходят ли диалоги расширений pi, что `pi-acp` отдаёт в `configOptions` (модели, уровень рассуждения), какие слэш-команды приходят, поведение `session/prompt` во время хода.
