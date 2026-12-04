@@ -26,22 +26,9 @@ import {
 } from "./model.ts"
 import {
   busyMode,
-  completionKind,
-  EMPTY_CATALOG,
-  parseCatalog,
-  parseDispatch,
   planSlash,
-  preview,
-  retryText,
-  rollbackRequest,
-  slashBubble,
-  undoCount,
-  userDisplayText,
-  userTurnFromEnd,
   type BusyMode,
   type SlashCatalog,
-  type SlashPlan,
-  type SnapshotRow,
 } from "./slash.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
@@ -49,7 +36,7 @@ import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster
 import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "@nakama/agent-chat/work.ts"
 import { parseStats, sameStats, type SessionStats } from "./session-stats.ts"
 import { matchRows, openTreeSessions } from "./tree-sessions.ts"
-import { branchThrough, findUserRow, questionOf, userOrdinal } from "./message-actions.ts"
+import { HermesCommands, oneLine } from "@nakama/agent-chat/hermes/commands.ts"
 import { moveProject, PROJECT_SORTS, projectForCwd, projectLanes, toggleHidden, sessionProjects, sessionsShown, type SessionsShown, toProject, type Lane, type Project, type ProjectSort, type ProjectView } from "./projects-model.ts"
 import { branchParents } from "./branches.ts"
 import { viewKind, type OpenFile, type PathRef } from "@nakama/agent-chat/path-links.ts"
@@ -85,7 +72,7 @@ export const isDraft = (resource: string) => parseResource(resource).id.startsWi
 export const SPACE = "agent"
 
 export { mergeSessions, toRow, type SessionRow } from "@nakama/agent-chat/hermes/client.ts"
-import { mergeSessions, toRow, type SessionRow } from "@nakama/agent-chat/hermes/client.ts"
+import { imageMime, mergeSessions, toCompletions, toRow, type SessionRow } from "@nakama/agent-chat/hermes/client.ts"
 
 /** Вложение и вариант автодополнения: общие с полем ввода пакета (`complete.slash` / `complete.path`). */
 import type { Attachment, CompletionItem } from "@nakama/agent-chat/chat-model.ts"
@@ -130,13 +117,6 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 
 const NO_ATTACHMENTS: Attachment[] = []
 
-const imageMime = (name: string) => {
-  const ext = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? "png"
-  return `image/${ext === "jpg" ? "jpeg" : ext}`
-}
-
-const toCompletions = (raw: unknown[] | undefined): CompletionItem[] =>
-  (raw ?? []).map(obj).flatMap((r) => (str(r.text) ? [{ text: str(r.text), display: str(r.display) || str(r.text), meta: str(r.meta) }] : []))
 
 /** Сколько документов библиотеки предлагать на `@…`. */
 const LIBRARY_LIMIT = 20
@@ -147,16 +127,6 @@ const UNDELIVERED = new Set(["execution_not_ready", "stale_generation", "unsuppo
 /** Список не пришёл в срок: повторить через `LIST_RETRY_MS`, ошибку показать с `LIST_QUIET_MISSES`-го раза подряд. */
 const LIST_RETRY_MS = 5_000
 const LIST_QUIET_MISSES = 3
-/** `/compress`: ждать ответа (вызов модели) и сколько раз повторить тот же запрос, если не дождались. */
-const COMPRESS_TIMEOUT_MS = 600_000
-const COMPRESS_RETRIES = 3
-
-/** Первая строка без Markdown-шума, для уведомления. */
-const oneLine = (text: string) => {
-  const line = text.replace(/[`*_#>]/g, "").split("\n").map((l) => l.trim()).find(Boolean) ?? ""
-  return line.length > 140 ? `${line.slice(0, 139)}…` : line
-}
-
 export const describeError = (e: unknown) =>
   e instanceof HermesError ? (e.reason ?? e.message) : e instanceof Error ? e.message : String(e)
 
@@ -217,7 +187,11 @@ export class Agent {
   private openFiles = new Map<string, OpenFile>()
   private fileRev = 0
   /** Команды Hermes (`commands.catalog`): синонимы и где команда выполняется. */
-  slashCatalog: SlashCatalog = EMPTY_CATALOG
+  /** Слэш-команды и действия с сообщениями (общий код с драйвером Hermes плагина agents). */
+  readonly commands: HermesCommands
+  get slashCatalog(): SlashCatalog {
+    return this.commands.catalog
+  }
   /** Что делать с сообщением во время хода, по сессиям (`config.get busy`). */
   private busyModes = new Map<string, BusyMode>()
   /** Вкладка формы новой сессии → её папка. */
@@ -225,7 +199,6 @@ export class Agent {
   /** Вкладка формы новой сессии → текст поля ввода. */
   private draftText = new Map<string, string>()
   /** `/btw` и `/bg`, ждущие ответа: `task_id` → строка в чате, которую заменит ответ. */
-  private sideTasks = new Map<string, { session: string; notice: string; command: string; kind: "btw" | "bg" }>()
   /** Просьба команды к окну чата: текст в поле ввода (`prefill`) или окно выбора модели (`/model`). */
   uiRequest: { id: string; kind: "prefill" | "model"; text: string; rev: number } | null = null
   /** Прокрутить чат сессии к сообщению («Показать в чате»): лента виртуальная, сообщения может не быть в DOM. */
@@ -253,6 +226,42 @@ export class Agent {
       clipboardImage: () => ctx.hermes.clipboardImage(),
       clipboardFiles: () => ctx.hermes.clipboardFiles(),
     }
+    this.commands = new HermesCommands({
+      request: (method, params, options) => this.hermes.request(method, params, options),
+      t: (key, options) => this.ctx.i18n.t(key, options),
+      state: (id) => this.chat(id).state,
+      setState: (id, state) => {
+        this.chat(id).state = state
+        this.changed()
+      },
+      isOpen: (id) => this.chats.has(id),
+      reload: (id) => this.load(id),
+      sendPrompt: (id, shown, body) => this.sendPrompt(id, shown, body),
+      interrupt: (id) => this.interrupt(id),
+      titleOf: (id) => this.titleOf(id),
+      cwdOf: (id) => this.row(id)?.cwd,
+      confirm: (options) => this.ctx.ui.confirm(options),
+      prefill: (id, text) => this.request(id, "prefill", text),
+      pickModel: (id) => this.request(id, "model"),
+      setModel: (id, model, provider) => this.setModel(id, model, provider),
+      search: (query) => {
+        this.setQuery(query)
+        // Поиск в секции «Сессии»: туда же переходит фокус.
+        setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid=hermes-search]")?.focus(), 0)
+      },
+      newSession: async (cwd, title) => {
+        if (title) await this.create({ cwd, title })
+        else this.newDraft(cwd)
+      },
+      openBranch: (parent, child) => {
+        // Вложить ветку под родителя сразу, до следующего `projects.tree`.
+        this.branchParent = new Map(this.branchParent).set(child, parent)
+        this.scheduleList()
+        this.open(child, this.freshHow)
+      },
+      switchProfile: (name) => this.switchProfile?.(name) ?? false,
+      notify: (id, title, body, kind) => this.notify(id, title, body, kind),
+    })
   }
 
   /** Соединение ядра этого состояния: подключение и профиль. */
@@ -498,7 +507,6 @@ export class Agent {
     this.changed()
   }
 
-
   /** `ctx.hermes` этого профиля. */
   private readonly hermes = {
     request: <T = unknown>(method: Parameters<PluginContext["hermes"]["request"]>[0], params?: object, options?: { timeoutMs?: number }) =>
@@ -622,7 +630,7 @@ export class Agent {
     }
     const id = e.session_id
     if (!id) return
-    if (e.type === "btw.complete" || e.type === "background.complete") this.sideDone(id, e)
+    this.commands.sideDone(id, e)
     const chat = this.chats.get(id)
     if (chat) {
       if (chat.buffer) chat.buffer.push(e)
@@ -1197,7 +1205,7 @@ export class Agent {
     if (!trimmed && !attachments.length) return
     if (trimmed.startsWith("/") && !attachments.length) {
       const plan = planSlash(trimmed, this.slashCatalog)
-      if (plan) return this.runSlash(id, trimmed, plan)
+      if (plan) return this.commands.run(id, trimmed, plan)
     }
     if (how !== "queue" && !attachments.length && this.chats.get(id)?.state.running) {
       const mode = await this.readBusyMode(id)
@@ -1306,87 +1314,8 @@ export class Agent {
     this.changed()
   }
 
-  private notice(id: string, text: string, tone: "info" | "error" = "info"): void {
-    this.addNotice(id, text, tone)
-  }
-
-  /** Строка в чате; ключ: чтобы потом заменить её ответом (`setNotice`). */
-  private addNotice(id: string, text: string, tone: "info" | "error" = "info"): string {
-    const chat = this.chat(id)
-    const key = crypto.randomUUID()
-    chat.state = { ...chat.state, items: [...chat.state.items, { kind: "notice", id: key, text, tone }] }
-    this.changed()
-    return key
-  }
-
-  /** Заменить строку ответа команды (ответ `/btw`, `/bg` на месте «отвечаю…»); нет её: добавить. */
-  private setNotice(id: string, key: string, text: string, tone: "info" | "error" = "info") {
-    const chat = this.chats.get(id)
-    if (!chat) return
-    const i = chat.state.items.findIndex((it) => it.kind === "notice" && it.id === key)
-    if (i < 0) return void this.notice(id, text, tone)
-    const items = [...chat.state.items]
-    items[i] = { kind: "notice", id: key, text, tone }
-    chat.state = { ...chat.state, items }
-    this.changed()
-  }
-
-  /** Ответ `/btw` или `/bg` (событие сессии, из которой их задали). */
-  private sideDone(id: string, e: HermesEvent) {
-    const p = obj(e.payload)
-    const taskId = str(p.task_id)
-    const task = this.sideTasks.get(taskId)
-    this.sideTasks.delete(taskId)
-    const bg = e.type === "background.complete"
-    const command = task?.command ?? (bg ? "/bg" : `/btw ${str(p.question)}`.trim())
-    const text = str(p.text)
-    const failed = text.startsWith("error:")
-    if (bg) this.notify(id, `${this.ctx.i18n.t("slash.bgDone")}: ${this.titleOf(id)}`, oneLine(text), failed ? "error" : "success")
-    if (this.chats.has(id)) this.setNotice(id, task?.notice ?? "", `${command}\n${text}`, failed ? "error" : "info")
-  }
-
-  async refreshCatalog() {
-    try {
-      this.slashCatalog = parseCatalog(await this.hermes.request("commands.catalog", {}, { timeoutMs: 30_000 }))
-    } catch {
-      // Без каталога синонимы не распознаются, команды всё равно уходят в Hermes.
-    }
-  }
-
-  /** Слэш-команда: своё действие окна или `slash.exec` и ответ по его типу. */
-  private async runSlash(id: string, command: string, plan: SlashPlan, depth = 0): Promise<void> {
-    const t = this.ctx.i18n.t
-    if (plan.kind === "local") return this.runLocal(id, command, plan)
-    if (plan.kind === "later") return this.notice(id, t("slash.later", { name: plan.name }))
-    if (plan.kind === "absent") return this.notice(id, t("slash.absent", { name: plan.name }))
-    let raw: unknown
-    try {
-      raw = await this.hermes.request<Record<string, unknown>>("slash.exec", { session_id: id, command }, { timeoutMs: 120_000 })
-    } catch (e) {
-      return this.notice(id, `${command}: ${this.slashError(plan.name, e)}`, "error")
-    }
-    const d = parseDispatch(raw)
-    if (d.type === "exec") return this.notice(id, `${command}${d.output ? `\n${d.output}` : ""}`)
-    if (d.type === "alias") {
-      const next = `/${d.target.replace(/^\//, "")}${plan.arg ? ` ${plan.arg}` : ""}`
-      const nextPlan = planSlash(next, this.slashCatalog)
-      if (depth < 3 && nextPlan) return this.runSlash(id, next, nextPlan, depth + 1)
-      return this.notice(id, `${command}: ${t("slash.loop")}`, "error")
-    }
-    if (d.type !== "skill" && d.notice.trim()) this.notice(id, d.notice.trim())
-    if (d.type === "prefill") return this.request(id, "prefill", d.message)
-    if (!d.message.trim()) return this.notice(id, `${command}: ${t("slash.empty")}`, "error")
-    return this.sendPrompt(id, slashBubble(d, command), d.message)
-  }
-
-  /** Отказ Hermes понятным текстом: почему не здесь и что сделать вместо (`data.detail`). */
-  private slashError(name: string, e: unknown): string {
-    const t = this.ctx.i18n.t
-    if (!(e instanceof HermesError) || e.reason !== "unsupported_command") return describeError(e)
-    const where = this.slashCatalog.surface[name]
-    const detail = typeof e.gateway?.data?.detail === "string" ? e.gateway.data.detail : ""
-    const why = where && ["terminal", "composer-voice", "messaging"].includes(where) ? t(`slash.where.${where}`) : t("slash.unsupported")
-    return detail ? `${why}\n${detail}` : why
+  refreshCatalog() {
+    return this.commands.refreshCatalog()
   }
 
   private request(id: string, kind: "prefill" | "model", text = "") {
@@ -1408,357 +1337,19 @@ export class Agent {
     if (this.uiRequest?.rev === rev) this.uiRequest = null
   }
 
-  /** Команды, которые выполняет окно (Hermes для сессии gateway их не выполняет). */
-  private async runLocal(id: string, command: string, plan: Extract<SlashPlan, { kind: "local" }>) {
-    const t = this.ctx.i18n.t
-    const cwd = this.row(id)?.cwd
-    switch (plan.action) {
-      case "new":
-        if (plan.arg) await this.create({ cwd, title: plan.arg })
-        else this.newDraft(cwd)
-        return
-      case "stop": {
-        await this.interrupt(id)
-        // Как у Hermes: /stop останавливает и фоновые процессы этой сессии (кнопка «Остановить»: только ход).
-        try {
-          const r = await this.hermes.request<{ killed?: number }>("process.stop", { session_id: id })
-          if (r.killed) this.notice(id, `${command}\n${t("slash.killed", { count: r.killed })}`)
-        } catch {
-          // Старый Hermes без process.stop: ход всё равно остановлен.
-        }
-        return
-      }
-      case "compress":
-        return this.compress(id, command, plan.arg)
-      case "branch":
-        return this.branch(id, command, plan.arg)
-      case "undo":
-      case "retry":
-        return this.rewind(id, command, plan.action, plan.arg)
-      case "steer":
-        return this.steer(id, command, plan.arg)
-      case "btw":
-      case "bg":
-        return this.side(id, command, plan.action, plan.arg)
-      case "rollback":
-        return this.rollback(id, command, plan.arg)
-      case "agents":
-        return this.agents(id, command)
-      case "model": {
-        if (!plan.arg) return this.request(id, "model")
-        const m = /^(.*?)(?:\s+--provider[\s=]+(\S+))?\s*$/.exec(plan.arg)
-        return this.setModel(id, (m?.[1] ?? plan.arg).trim(), m?.[2] ?? "")
-      }
-      case "sessions":
-        this.setQuery(plan.arg)
-        // Поиск в секции «Сессии»: туда же переходит фокус.
-        setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid=hermes-search]")?.focus(), 0)
-        return
-      case "queue": {
-        const word = plan.arg.split(/\s+/)[0]?.toLowerCase() ?? ""
-        if (!plan.arg || ["list", "edit", "rm", "move", "clear", "add"].includes(word)) {
-          return this.notice(id, `${command}\n${t("slash.queueHint")}`)
-        }
-        return this.sendPrompt(id, plan.arg, plan.arg)
-      }
-      case "profile":
-        if (!this.switchProfile?.(plan.arg)) this.notice(id, `${command}: ${t("slash.noProfile", { name: plan.arg })}`, "error")
-        return
-    }
+  /** Откат к сообщению (кнопка у сообщения): `rerun` заново, `edit` текст в поле ввода. */
+  rewindTo(id: string, itemId: string, mode: "rerun" | "edit") {
+    return this.commands.rewindTo(id, itemId, mode)
   }
 
-  /** Отказ команды: «сессия занята»: что сделать, остальное: как есть. */
-  private commandError(e: unknown): string {
-    if (!(e instanceof HermesError) || e.reason !== "session_busy") return describeError(e)
-    return this.ctx.i18n.t(e.gateway?.data?.field === "compression" ? "slash.busyCompressing" : "slash.busy")
-  }
-
-  private failed(id: string, command: string, e: unknown) {
-    this.notice(id, `${command}: ${this.commandError(e)}`, "error")
-  }
-
-  /**
-   * `/compress [тема | --preview | here N]`: сжать контекст (вызов модели: долго); аргумент разбирает
-   * Hermes. История заново: сжатое уходит в пересказ.
-   */
-  private async compress(id: string, command: string, focus: string) {
-    const t = this.ctx.i18n.t
-    const wait = this.addNotice(id, `${command}\n${t("slash.compressing")}`)
-    let r: Record<string, unknown>
-    try {
-      r = await this.compressRequest(id, focus, () => this.setNotice(id, wait, `${command}\n${t("slash.compressPending")}`))
-    } catch (e) {
-      this.setNotice(id, wait, `${command}: ${this.commandError(e)}`, "error")
-      return
-    }
-    if (str(r.status) === "pending") return this.setNotice(id, wait, `${command}\n${str(r.message) || t("slash.compressPending")}`)
-    // `--preview`: только отчёт, ничего не записано.
-    if (str(r.status) === "preview") return this.setNotice(id, wait, [command, ...(Array.isArray(r.lines) ? r.lines.map(str) : [])].join("\n"))
-    const sum = obj(r.summary)
-    const lines = [str(sum.headline), str(sum.token_line), str(sum.note)].filter(Boolean)
-    if (str(r.status) === "noop") return this.setNotice(id, wait, `${command}\n${lines.join("\n")}`)
-    // Сжатое уходит в пересказ: история: заново (строка «сжимаю…» при этом исчезает).
-    await this.load(id)
-    this.notice(id, `${command}\n${lines.join("\n")}`)
-  }
-
-  /**
-   * Сжатие с повтором: ответа нет в срок или соединение пропало: тот же запрос (тот же
-   * `request_id`) ещё раз. Gateway не сожмёт дважды: повтор ждёт идущее сжатие и возвращает его итог.
-   */
-  private async compressRequest(id: string, focus: string, onWait: () => void): Promise<Record<string, unknown>> {
-    const snap = await this.hermes.request<Record<string, unknown>>("session.resume", { session_id: id, omit_messages: true })
-    const frame = {
-      session_id: id,
-      request_id: crypto.randomUUID(),
-      expected_revision: snap.revision ?? 0,
-      expected_generation: snap.execution_generation ?? null,
-      operation: "compress",
-      payload: focus ? { focus } : {},
-    }
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await this.hermes.request<Record<string, unknown>>("session.mutate", frame, { timeoutMs: COMPRESS_TIMEOUT_MS })
-      } catch (e) {
-        const unknown = e instanceof HermesError && (e.code === "timeout" || e.code === "disconnected")
-        if (!unknown || attempt >= COMPRESS_RETRIES) throw e
-        onWait()
-      }
-    }
-  }
-
-  /** `/branch [название]`: копия разговора новой сессией, в новой вкладке. */
-  private async branch(id: string, command: string, title: string) {
-    try {
-      const r = await this.mutate(id, "branch", title ? { title } : {})
-      const child = str(r.branched_session_id)
-      if (!child) throw new Error("no branched_session_id")
-      // Вложить ветку под родителя сразу, до следующего `projects.tree`.
-      this.branchParent = new Map(this.branchParent).set(child, id)
-      this.notice(id, `${command}\n${this.ctx.i18n.t("slash.branched", { title: title || this.titleOf(id) })}`)
-      this.scheduleList()
-      this.open(child, this.freshHow)
-    } catch (e) {
-      this.failed(id, command, e)
-    }
-  }
-
-  /**
-   * `/undo [N]` и `/retry`: откатить N-й с конца ход пользователя (`session.mutate rewind`) по снимку
-   * Hermes. `/undo` кладёт убранное сообщение в поле ввода, `/retry` отправляет его заново.
-   */
-  private async rewind(id: string, command: string, intent: "undo" | "retry", arg: string) {
-    const t = this.ctx.i18n.t
-    const n = intent === "retry" ? 1 : undoCount(arg)
-    if (n == null) return void this.notice(id, `${command}\n${t("slash.undoUsage")}`)
-    const nothing = t(intent === "retry" ? "slash.retryNothing" : "slash.undoNothing")
-    try {
-      const snap = await this.hermes.request<{ messages?: SnapshotRow[] }>("session.resume", { session_id: id }, { timeoutMs: 60_000 })
-      const target = userTurnFromEnd(Array.isArray(snap.messages) ? snap.messages : [], n)
-      if (!target) return void this.notice(id, `${command}\n${nothing}`)
-      const again = intent === "retry" ? retryText(target.content) : null
-      if (intent === "retry" && again === null) return void this.notice(id, `${command}\n${t("slash.retryUnsupported")}`)
-      if (intent === "retry" && !again) return void this.notice(id, `${command}\n${nothing}`)
-      const r = await this.mutate(id, "rewind", { target_message_id: target.row_id })
-      const count = Number(r.rewound_count ?? 0)
-      if (str(r.status) === "nothing" || count <= 0) return void this.notice(id, `${command}\n${nothing}`)
-      await this.load(id)
-      if (intent === "retry") return this.sendPrompt(id, userDisplayText(again!), again!)
-      const removed = obj(r.target_message)
-      const text = typeof removed.content === "string" ? removed.content : (retryText(removed.content) ?? "")
-      if (text.trim()) this.request(id, "prefill", text)
-      // Файлы /undo не трогает: Hermes называет изменённые за эти ходы и подсказывает /rollback.
-      const hint = await this.undoHint(id, removed)
-      this.notice(id, [command, t("slash.undid", { count }), hint].filter(Boolean).join("\n"))
-    } catch (e) {
-      this.failed(id, command, e)
-    }
-  }
-
-  /**
-   * Откат к сообщению человека (кнопка у сообщения): всё после него уходит из разговора;
-   * `rerun`: сообщение отправляется заново, `edit`: его текст в поле ввода. С ответа агента то же
-   * от ответа агента («Ответить заново»): откат к вопросу, на который он отвечал.
-   */
-  async rewindTo(id: string, itemId: string, mode: "rerun" | "edit") {
-    const t = this.ctx.i18n.t
-    const chat = this.chats.get(id)
-    if (!chat || chat.state.running) return
-    const items = chat.state.items
-    const at = items.findIndex((it) => it.id === itemId)
-    const retry = items[at]?.kind === "assistant"
-    const index = retry ? questionOf(items, at) : at
-    const label = t(retry ? "msg.retry" : mode === "rerun" ? "msg.rewind" : "msg.rewindEdit")
-    if (index < 0 || userOrdinal(items, index) == null) return void this.notice(id, `${label}: ${t("msg.notFound")}`, "error")
-    const ok = await this.ctx.ui.confirm({
-      title: t(retry ? "msg.retryTitle" : "msg.rewindTitle"),
-      description: t(mode === "rerun" ? "msg.rewindBody" : "msg.rewindEditBody"),
-      confirmLabel: t(mode === "rerun" ? "msg.rewindConfirm" : "msg.rewindEditConfirm"),
-      danger: true,
-    })
-    if (!ok || this.chat(id).state.running) return
-    try {
-      const snap = await this.hermes.request<{ messages?: SnapshotRow[] }>("session.resume", { session_id: id }, { timeoutMs: 60_000 })
-      // Окно могло измениться, пока шло подтверждение: искать по свежему списку.
-      const now = this.chat(id).state.items
-      const fresh = now.indexOf(items[index])
-      const target = fresh < 0 ? null : findUserRow(Array.isArray(snap.messages) ? snap.messages : [], now, fresh)
-      if (!target) return void this.notice(id, `${label}: ${t("msg.notFound")}`, "error")
-      const again = retryText(target.content)
-      if (mode === "rerun" && !again) return void this.notice(id, `${label}: ${t("slash.retryUnsupported")}`, "error")
-      const r = await this.mutate(id, "rewind", { target_message_id: target.row_id })
-      if (str(r.status) === "nothing" || Number(r.rewound_count ?? 0) <= 0) return void this.notice(id, `${label}: ${t("msg.notFound")}`, "error")
-      await this.load(id)
-      if (mode === "rerun") return this.sendPrompt(id, userDisplayText(again!), again!)
-      const removed = obj(r.target_message)
-      const text = typeof removed.content === "string" ? removed.content : (retryText(removed.content) ?? again ?? "")
-      if (text.trim()) this.request(id, "prefill", text)
-      const hint = await this.undoHint(id, removed)
-      this.notice(id, [t("msg.rewound", { count: Number(r.rewound_count) }), hint].filter(Boolean).join("\n"))
-    } catch (e) {
-      this.notice(id, `${label}: ${this.commandError(e)}`, "error")
-    }
-  }
-
-  /** Ветка от ответа агента (кнопка у сообщения): разговор до этого ответа новой сессией в новой вкладке. */
-  async branchFrom(id: string, itemId: string) {
-    const t = this.ctx.i18n.t
-    const label = t("msg.branch")
-    try {
-      const snap = await this.hermes.request<{ messages?: SnapshotRow[] }>("session.resume", { session_id: id }, { timeoutMs: 60_000 })
-      const items = this.chat(id).state.items
-      const through = branchThrough(Array.isArray(snap.messages) ? snap.messages : [], items, items.findIndex((it) => it.id === itemId))
-      if (through === undefined) return void this.notice(id, `${label}: ${t("msg.notFound")}`, "error")
-      const r = await this.mutate(id, "branch", through == null ? {} : { through_message_id: through })
-      const child = str(r.branched_session_id)
-      if (!child) throw new Error("no branched_session_id")
-      // Вложить ветку под родителя сразу, до следующего `projects.tree`.
-      this.branchParent = new Map(this.branchParent).set(child, id)
-      this.notice(id, t("slash.branched", { title: this.titleOf(id) }))
-      this.scheduleList()
-      this.open(child, this.freshHow)
-    } catch (e) {
-      this.notice(id, `${label}: ${this.commandError(e)}`, "error")
-    }
-  }
-
-  /** Подсказка Hermes после отката: какие файлы менялись в убранных ходах и как вернуть (`/rollback`). */
-  private async undoHint(id: string, removed: Record<string, unknown>): Promise<string> {
-    if (typeof removed.timestamp !== "number") return ""
-    const listed = await this.hermes
-      .request<{ undo_hint?: { text?: string } | null }>("rollback.list", {
-        session_id: id,
-        undo_since: removed.timestamp,
-        ...(typeof removed.id === "number" ? { undo_message_id: removed.id } : {}),
-      })
-      .catch(() => null)
-    return listed?.undo_hint?.text ?? ""
-  }
-
-  /** `/steer <текст>`: поправка идущему ходу; хода нет, следующим сообщением. */
-  private async steer(id: string, command: string, text: string) {
-    const t = this.ctx.i18n.t
-    if (!text) return void this.notice(id, `${command}\n${t("slash.steerUsage")}`)
-    if (!this.chat(id).state.running) {
-      this.notice(id, `${command}\n${t("slash.steerNext")}`)
-      return this.sendPrompt(id, text, text)
-    }
-    try {
-      const snap = await this.hermes.request<Record<string, unknown>>("session.resume", { session_id: id, omit_messages: true })
-      const r = await this.hermes.request<{ status?: string }>("session.steer", { session_id: id, text, execution_generation: snap.execution_generation ?? 0 })
-      if (r.status === "queued" || r.status === "redirected") return void this.notice(id, `${command}\n${t("slash.steered", { text: preview(text) })}`)
-    } catch (e) {
-      if (!(e instanceof HermesError && e.reason === "stale_generation")) return this.failed(id, command, e)
-    }
-    // Ход кончился раньше, чем поправка дошла: слова следующим сообщением.
-    this.notice(id, `${command}\n${t("slash.steerNext")}`)
-    return this.sendPrompt(id, text, text)
-  }
-
-  /** `/btw <вопрос>` и `/bg <задача>`: отдельный агент; ответ придёт событием и встанет на место строки «отвечаю…». */
-  private async side(id: string, command: string, kind: "btw" | "bg", text: string) {
-    const t = this.ctx.i18n.t
-    if (!text) return void this.notice(id, `${command}\n${t(kind === "btw" ? "slash.btwUsage" : "slash.bgUsage")}`)
-    const key = this.addNotice(id, `${command}\n${t(kind === "btw" ? "slash.btwAsked" : "slash.bgStarted")}`)
-    try {
-      const r = await this.hermes.request<{ task_id?: string }>(kind === "btw" ? "prompt.btw" : "prompt.background", { session_id: id, text })
-      if (r.task_id) this.sideTasks.set(r.task_id, { session: id, notice: key, command, kind })
-    } catch (e) {
-      this.setNotice(id, key, `${command}: ${describeError(e)}`, "error")
-    }
-  }
-
-  /** `/rollback`: точки отката файлов папки сессии: список, разница, восстановление. */
-  private async rollback(id: string, command: string, arg: string) {
-    const t = this.ctx.i18n.t
-    const req = rollbackRequest(arg)
-    if (!req) return void this.notice(id, `${command}\n${t("slash.rollbackUsage")}`)
-    try {
-      const r = obj(await this.hermes.request(req.method, { session_id: id, ...req.params }, { timeoutMs: 120_000 }))
-      if (req.method === "rollback.list") {
-        if (r.enabled === false) return void this.notice(id, `${command}\n${t("slash.checkpointsOff")}`)
-        const rows = Array.isArray(r.checkpoints) ? r.checkpoints.map(obj) : []
-        if (!rows.length) return void this.notice(id, `${command}\n${t("slash.checkpointsEmpty")}`)
-        const list = rows.map((c, i) => `${i + 1}. \`${str(c.hash).slice(0, 8)}\` ${str(c.timestamp)} ${str(c.message)}`.trimEnd())
-        return void this.notice(id, [command, t("slash.checkpointsHeader"), ...list, "", t("slash.checkpointsHint")].join("\n"))
-      }
-      if (req.method === "rollback.diff") {
-        const body = [str(r.stat), str(r.diff)].filter(Boolean).join("\n")
-        return void this.notice(id, `${command}\n${body ? `\`\`\`diff\n${body.replace(/\n$/, "")}\n\`\`\`` : t("slash.noDiff")}`)
-      }
-      if (!r.success) return void this.notice(id, `${command}\n${t("slash.rollbackFailed", { error: str(r.error) || str(r.reason) || "?" })}`, "error")
-      const lines = [t("slash.restored", { hash: str(r.restored_to) }), str(r.reason)]
-      if (r.history_removed) lines.push(t("slash.rewound", { count: r.history_removed }))
-      // Полный откат убирает и ходы разговора: история: заново.
-      if (r.history_removed && !req.params.file_path) await this.load(id)
-      this.notice(id, [command, ...lines.filter(Boolean)].join("\n"))
-    } catch (e) {
-      this.failed(id, command, e)
-    }
-  }
-
-  /** `/agents`: субагенты и фоновые процессы этой сессии. */
-  private async agents(id: string, command: string) {
-    const t = this.ctx.i18n.t
-    try {
-      const [subs, procs] = await Promise.all([
-        this.hermes.request<{ subagents?: unknown[] }>("subagent.list", { session_id: id }),
-        this.hermes.request<{ processes?: unknown[] }>("process.list", { session_id: id }),
-      ])
-      const subagents = (Array.isArray(subs.subagents) ? subs.subagents : []).map(obj)
-      const running = (Array.isArray(procs.processes) ? procs.processes : []).map(obj).filter((p) => !p.status || p.status === "running")
-      if (!subagents.length && !running.length) return void this.notice(id, `${command}\n${t("slash.agentsEmpty")}`)
-      const lines: string[] = [command]
-      if (subagents.length) {
-        lines.push(t("slash.subagents", { count: subagents.length }))
-        for (const a of subagents) {
-          const indent = "  ".repeat(Math.max(0, Number(a.depth ?? 1) - 1))
-          const tools = a.tool_count ? ` · ${t("slash.toolCalls", { count: a.tool_count })}` : ""
-          lines.push(`${indent}- [${str(a.status) || "running"}] ${str(a.goal) || str(a.subagent_id)}${tools}`)
-        }
-      }
-      if (running.length) {
-        lines.push(t("slash.processes", { count: running.length }))
-        for (const p of running) lines.push(`- \`${str(p.command)}\``)
-      }
-      this.notice(id, lines.join("\n"))
-    } catch (e) {
-      this.failed(id, command, e)
-    }
+  /** Ветка от ответа агента (кнопка у сообщения). */
+  branchFrom(id: string, itemId: string) {
+    return this.commands.branchFrom(id, itemId)
   }
 
   /** Команда в форме новой сессии: выполнить без сессии, если можно (`false`: нужна сессия). */
   draftCommand(text: string): boolean {
-    const plan = planSlash(text, this.slashCatalog)
-    if (plan?.kind !== "local") return false
-    if (plan.action === "sessions") {
-      this.setQuery(plan.arg)
-      setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid=hermes-search]")?.focus(), 0)
-      return true
-    }
-    if (plan.action === "profile") return this.switchProfile?.(plan.arg) ?? false
-    // /new и /stop в пустой форме ничего не меняют.
-    return plan.action === "new" || plan.action === "stop"
+    return this.commands.draftCommand(text)
   }
 
   /** Остановить текущий ход. */
@@ -1990,12 +1581,7 @@ export class Agent {
           { text: token.query, ...(id ? { session_id: id } : {}) },
           { timeoutMs: 10_000 },
         )
-        // Внешние функции Hermes desktop: не предлагать; команды следующих этапов с пометкой.
-        const items = toCompletions(r.items).flatMap((item) => {
-          const kind = completionKind(item.display, this.slashCatalog)
-          return kind === "hide" ? [] : kind === "later" ? [{ ...item, meta: `${this.ctx.i18n.t("slash.later.meta")} · ${item.meta}` }] : [item]
-        })
-        return { items, replaceFrom: r.replace_from ?? null }
+        return { items: this.commands.completions(toCompletions(r.items)), replaceFrom: r.replace_from ?? null }
       }
       // `@TODO`: сначала документы библиотеки, затем варианты Hermes (их нет без сессии).
       const [library, items] = await Promise.all([

@@ -5,7 +5,7 @@
  */
 import { HermesError, type HermesMethod } from "@nakama/plugin-api"
 
-import { promptText, type Attachment } from "../chat-model.ts"
+import { promptText, type Attachment, type CompletionItem } from "../chat-model.ts"
 import { branchParents } from "./branches.ts"
 import { applySnapshot, emptyChat, fromTranscript, type ChatState } from "./model.ts"
 import { projectLanes, sessionProjects, toProject, type Lane, type Project } from "./projects-model.ts"
@@ -164,6 +164,14 @@ export async function submitPrompt(
 }
 
 export const describeHermesError = (e: unknown) => (e instanceof HermesError ? (e.reason ?? e.message) : e instanceof Error ? e.message : String(e))
+
+/** Подсказки `complete.slash`/`complete.path` в общем виде. */
+export const toCompletions = (raw: unknown[] | undefined): CompletionItem[] =>
+  (raw ?? []).flatMap((x) => {
+    const r = x && typeof x === "object" ? (x as Record<string, unknown>) : {}
+    const text = typeof r.text === "string" ? r.text : ""
+    return text ? [{ text, display: (typeof r.display === "string" && r.display) || text, meta: typeof r.meta === "string" ? r.meta : "" }] : []
+  })
 
 export const imageMime = (name: string) => {
   const ext = /\.(\w+)$/.exec(name)?.[1]?.toLowerCase() ?? "png"

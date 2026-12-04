@@ -517,8 +517,23 @@ export class AgentsStore implements DriverHost {
     this.changed()
   }
 
-  /** «+» у группы: форма новой сессии с этой папкой (агент: по умолчанию). */
-  newIn(cwd: string) {
+  /** Просьба команды к окну чата (`/undo` кладёт текст в поле, `/model` открывает окно выбора). */
+  uiRequest: { key: string; kind: "prefill" | "model"; text: string; rev: number } | null = null
+  private uiRev = 0
+
+  requestUi(key: string, kind: "prefill" | "model", text = "") {
+    this.uiRequest = { key, kind, text, rev: ++this.uiRev }
+    this.changed()
+  }
+
+  /** Окно выполнило просьбу. */
+  doneRequest(rev: number) {
+    if (this.uiRequest?.rev === rev) this.uiRequest = null
+  }
+
+  /** «+» у группы: форма новой сессии с этой папкой (агент: по умолчанию; `agent`: выбрать в форме). */
+  newIn(cwd: string, agent?: string) {
+    if (agent) this.use(agent)
     this.ctx.settings.set("lastCwd", cwd)
     this.newFormKey++
     this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") })
@@ -890,16 +905,16 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Новая сессия агента в папке; ответ: ключ сессии. */
-  async newSession(agent: string, cwd: string): Promise<string | null> {
+  async newSession(agent: string, cwd: string, title?: string): Promise<string | null> {
     const c = this.conn(agent)
     const driver = this.driverOf(agent)
     try {
-      const r = await driver.create(c, cwd)
+      const r = await driver.create(c, cwd, title)
       const key = sessionKey(agent, r.sessionId)
       const chat = this.chat(key)
       chat.state = r.state
       chat.loaded = true
-      c.sessions = [{ sessionId: r.sessionId, cwd, title: null, updatedAt: Date.now() }, ...c.sessions]
+      c.sessions = [{ sessionId: r.sessionId, cwd, title: title?.trim() || null, updatedAt: Date.now() }, ...c.sessions]
       c.needsLogin = false
       this.changed()
       return key

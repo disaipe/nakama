@@ -106,6 +106,21 @@ export interface DriverHost {
   titleOf(key: string): string
   /** Имя сессии сменилось у агента: обновить вкладку. */
   retitle(key: string): void
+  /** Чат сессии (заводится, если его нет). */
+  chat(key: string): Chat
+  /** История сессии заново (после сжатия, отката). */
+  reopen(key: string): Promise<void>
+  /** Просьба команды к окну чата: текст в поле ввода или окно выбора модели. */
+  requestUi(key: string, kind: "prefill" | "model", text?: string): void
+  /** Поиск по сессиям слева. */
+  setQuery(q: string): void
+  /** Форма новой сессии с папкой (`agent`: выбран в форме). */
+  newIn(cwd: string, agent?: string): void
+  /** Новая сессия агента; ответ: ключ. */
+  newSession(agent: string, cwd: string, title?: string): Promise<string | null>
+  openTab(key: string): void
+  setConfig(key: string, configId: string, value: string): Promise<void>
+  refreshSessions(agent: string): Promise<void>
   changed(): void
   toastError(e: unknown): void
 }
@@ -139,7 +154,7 @@ export interface AgentDriver {
   listSessions(c: AgentConn): Promise<AgentSession[]>
   /** История сессии в `chat.state`. */
   load(c: AgentConn, sid: string, session: AgentSession, chat: Chat): Promise<void>
-  create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }>
+  create(c: AgentConn, cwd: string, title?: string): Promise<{ sessionId: string; state: AcpChat }>
   /** Блоки сообщения; `null`: отправить нельзя (причину драйвер уже показал). */
   prepare(c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null>
   /**

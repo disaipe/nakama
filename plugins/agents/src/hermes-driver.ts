@@ -18,10 +18,12 @@ import {
   modelOptions,
   mutateSession,
   submitPrompt,
+  toCompletions,
   type HermesRequest,
   type ModelProvider,
 } from "@nakama/agent-chat/hermes/client.ts"
 import { addRequest, applyEvent, applySnapshot, emptyChat, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
+import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
 import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
 
@@ -73,7 +75,9 @@ const ms = (t: number) => (t > 0 && t < 1e12 ? t * 1000 : t)
 export class HermesDriver implements AgentDriver {
   readonly ownQueue = true
   private readonly ctx: PluginContext
-  private readonly host: DriverHost & { refreshSessions(agent: string): Promise<void> }
+  private readonly host: DriverHost
+  /** Слэш-команды и действия с сообщениями по агентам (общий код с плагином hermes). */
+  private readonly commandsBy = new Map<string, HermesCommands>()
   private readonly filesBy = new Map<string, AgentFiles>()
   private readonly providers = new Map<string, ModelProvider[]>()
   /** События, пришедшие во время загрузки истории: применяются после снимка. */
@@ -82,7 +86,7 @@ export class HermesDriver implements AgentDriver {
   /** Режим Hermes для сообщения во время хода (`config.get busy`), по сессиям. */
   private readonly busyModes = new Map<string, BusyMode>()
 
-  constructor(ctx: PluginContext, host: DriverHost & { refreshSessions(agent: string): Promise<void> }) {
+  constructor(ctx: PluginContext, host: DriverHost) {
     this.ctx = ctx
     this.host = host
   }
@@ -147,6 +151,59 @@ export class HermesDriver implements AgentDriver {
     this.wire(c)
     c.status = toStatus(c.id, await this.ctx.hermes.connect(this.scope(c.id)))
     void this.loadModels(c.id)
+    void this.commands(c.id).refreshCatalog()
+  }
+
+  /** Команды агента: окно и чат дают ключи `<агент>/<id>`. */
+  commands(agent: string): HermesCommands {
+    let cmds = this.commandsBy.get(agent)
+    if (cmds) return cmds
+    const key = (id: string) => `${agent}/${id}`
+    const host = this.host
+    cmds = new HermesCommands({
+      request: this.request(agent),
+      t: (k, options) => this.ctx.i18n.t(k, options),
+      state: (id) => host.chat(key(id)).state as HermesChat,
+      setState: (id, state) => {
+        host.chat(key(id)).state = state as HermesChat
+        host.changed()
+      },
+      isOpen: (id) => !!host.openChat(key(id)),
+      reload: (id) => host.reopen(key(id)),
+      sendPrompt: async (id, shown, body) => {
+        const chat = host.chat(key(id))
+        const item: UserItem = { kind: "user", id: crypto.randomUUID(), text: shown, time: Date.now() / 1000 }
+        await this.turn(host.conn(agent), id, chat, item, { prompt: [], images: [], files: [], text: body, attachments: [] }, "queue")
+      },
+      interrupt: (id) => interruptSession(this.request(agent), id).catch((e) => host.toastError(e)),
+      titleOf: (id) => host.titleOf(key(id)),
+      cwdOf: (id) => host.cwdOf(key(id)) ?? undefined,
+      confirm: (options) => this.ctx.ui.confirm(options),
+      prefill: (id, text) => host.requestUi(key(id), "prefill", text),
+      pickModel: (id) => host.requestUi(key(id), "model"),
+      setModel: (id, model, provider) => {
+        const slug = provider || this.providers.get(agent)?.find((p) => p.models.includes(model))?.slug || ""
+        return host.setConfig(key(id), "model", slug ? `${slug}/${model}` : model)
+      },
+      search: (query) => {
+        host.setQuery(query)
+        setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid=agents-search]")?.focus(), 0)
+      },
+      newSession: async (cwd, title) => {
+        if (!title) return host.newIn(cwd ?? "", agent)
+        const k = await host.newSession(agent, cwd ?? "", title)
+        if (k) host.openTab(k)
+      },
+      openBranch: (parent, child) => {
+        const c = host.conn(agent)
+        const from = c.sessions.find((x) => x.sessionId === parent)
+        c.sessions = [{ sessionId: child, cwd: from?.cwd ?? "", title: null, updatedAt: Date.now(), parent }, ...c.sessions]
+        host.openTab(key(child))
+        void host.refreshSessions(agent)
+      },
+    })
+    this.commandsBy.set(agent, cmds)
+    return cmds
   }
 
   async stop(agent: string): Promise<void> {
@@ -207,8 +264,11 @@ export class HermesDriver implements AgentDriver {
     }
   }
 
-  async create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }> {
-    const r = await this.request(c.id)<Record<string, unknown>>("session.create", cwd.trim() ? { cwd: cwd.trim() } : {}, { timeoutMs: 60_000 })
+  async create(c: AgentConn, cwd: string, title?: string): Promise<{ sessionId: string; state: AcpChat }> {
+    const params: Record<string, unknown> = {}
+    if (cwd.trim()) params.cwd = cwd.trim()
+    if (title?.trim()) params.title = title.trim()
+    const r = await this.request(c.id)<Record<string, unknown>>("session.create", params, { timeoutMs: 60_000 })
     const sessionId = typeof r.session_id === "string" ? r.session_id : ""
     if (!sessionId) throw new Error("no session id")
     return { sessionId, state: this.withConfig(c.id, { ...emptyAcpChat(), ...applySnapshot(emptyChat(), r) } as HermesChat) }
@@ -227,6 +287,12 @@ export class HermesDriver implements AgentDriver {
    * вложений (и не кнопкой «В очередь»): по настройке `busy` Hermes поправка идущему ходу.
    */
   async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prepared: PreparedPrompt, how?: "queue"): Promise<void> {
+    const text = prepared.text.trim()
+    if (text.startsWith("/") && !prepared.attachments.length && item.text.trim() === text) {
+      const cmds = this.commands(c.id)
+      const plan = cmds.plan(text)
+      if (plan) return cmds.run(sid, text, plan)
+    }
     if (how !== "queue" && !prepared.attachments.length && chat.state.running) {
       const mode = await this.readBusyMode(c.id, sid)
       if (mode !== "queue" && (await this.correct(c, sid, chat, mode, prepared.text))) return
@@ -348,23 +414,18 @@ export class HermesDriver implements AgentDriver {
   /** `/команда` Hermes и пути сессии (`complete.slash`, `complete.path`). */
   async complete(c: AgentConn, sid: string, _chat: AcpChat, _cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
     const request = this.request(c.id)
-    const items = (raw: unknown[] | undefined): CompletionItem[] =>
-      (raw ?? []).flatMap((x) => {
-        const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>
-        const text = typeof r.text === "string" ? r.text : ""
-        return text ? [{ text, display: (typeof r.display === "string" && r.display) || text, meta: typeof r.meta === "string" ? r.meta : "" }] : []
-      })
     try {
       if (token.kind === "slash") {
         const r = await request<{ items?: unknown[]; replace_from?: number | null }>("complete.slash", { text: token.query, session_id: sid }, { timeoutMs: 10_000 })
-        return { items: items(r.items), replaceFrom: r.replace_from ?? null }
+        return { items: this.commands(c.id).completions(toCompletions(r.items)), replaceFrom: r.replace_from ?? null }
       }
       const r = await request<{ items?: unknown[] }>("complete.path", { session_id: sid, word: token.query }, { timeoutMs: 10_000 })
-      return { items: items(r.items), replaceFrom: null }
+      return { items: toCompletions(r.items), replaceFrom: null }
     } catch {
       return { items: [], replaceFrom: null }
     }
   }
+
 
   /**
    * Ответ на вопрос Hermes: каноническим методом (`approval.respond`, `clarify.respond`), если у
@@ -463,6 +524,7 @@ export class HermesDriver implements AgentDriver {
     const key = `${c.id}/${sid}`
     const buffer = this.buffers.get(key)
     if (buffer) return void buffer.push(e)
+    this.commands(c.id).sideDone(sid, e)
     const chat = this.host.openChat(key)
     if (chat) chat.state = this.withConfig(c.id, applyEvent(chat.state as HermesChat, e) as HermesChat)
     if (e.type === "session.info" && typeof e.payload.running === "boolean") {

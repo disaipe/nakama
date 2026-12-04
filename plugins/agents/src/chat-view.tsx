@@ -281,6 +281,15 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
   const level = state.configOptions.find((o) => o.category === "thought_level")
   const rest = state.configOptions.filter((o) => o !== model && o !== level)
   const close = useCallback(() => setAnchor(null), [])
+  // `/model` без аргумента: то же окно выбора у кнопки модели.
+  const button = useRef<HTMLButtonElement>(null)
+  const request = store.uiRequest
+  const ask = request?.key === sid && request.kind === "model" ? request : null
+  useEffect(() => {
+    if (!ask) return
+    store.doneRequest(ask.rev)
+    if (button.current) setAnchor(button.current)
+  }, [store, ask])
   const modelName = model ? (model.options.find((o) => o.value === model.currentValue)?.name ?? model.currentValue) : null
   const levelName = level ? (level.options.find((o) => o.value === level.currentValue)?.name ?? level.currentValue) : null
   return (
@@ -288,6 +297,7 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {model ? (
           <button
+            ref={button}
             type="button"
             data-config={model.id}
             data-testid="agents-model-button"
@@ -645,6 +655,17 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const { answers, last } = turnEnds(items)
   // Черновик и вложения переживают переключение вкладок и перезапуск.
   const [draft, setDraft] = useChatDraft(ctx, sid)
+  // Команда вернула текст для поля ввода (`/undo`, «Изменить»).
+  const request = store.uiRequest
+  const prefill = request?.key === sid && request.kind === "prefill" ? request : null
+  const [prefillRev, setPrefillRev] = useState(0)
+  if (prefill && prefill.rev !== prefillRev) {
+    setPrefillRev(prefill.rev)
+    setDraft(prefill.text)
+  }
+  useEffect(() => {
+    if (prefill) store.doneRequest(prefill.rev)
+  }, [store, prefill])
   const attachments = store.attachmentsOf(sid)
   const blocked = !!conn?.needsLogin || !connected || chat.loading
   const send = (how?: "queue") => {

@@ -17,7 +17,7 @@ function sources(dir: URL = SRC): string[] {
 }
 
 /**
- * Ключи, которые компоненты пакета переводят: `t("…")`, третий аргумент `copyText` и начала
+ * Ключи, которые компоненты пакета переводят: `t("…")` (и ветки условия в `t(…)`), третий аргумент `copyText` и начала
  * составных ключей `` t(`note.${kind}`) ``.
  */
 function usedKeys(): { keys: Set<string>; prefixes: Set<string> } {
@@ -25,6 +25,8 @@ function usedKeys(): { keys: Set<string>; prefixes: Set<string> } {
   const prefixes = new Set<string>()
   for (const text of sources()) {
     for (const m of text.matchAll(/\bt\(\s*"([^"]+)"/g)) keys.add(m[1]!)
+    // Ключ из условия: `t(retry ? "msg.retry" : "msg.rewind")`.
+    for (const m of text.matchAll(/\bt\(([^()]*\?[^()]*)\)/g)) for (const k of m[1]!.matchAll(/"([a-z]+\.[A-Za-z.-]+)"/g)) keys.add(k[1]!)
     for (const m of text.matchAll(/\bt\(\s*`([^`$]+)\$\{/g)) prefixes.add(m[1]!)
     for (const m of text.matchAll(/copyText\([^,]+,[^,]+,\s*"([^"]+)"/g)) keys.add(m[1]!)
   }
