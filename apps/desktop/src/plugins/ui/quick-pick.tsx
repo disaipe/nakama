@@ -108,8 +108,13 @@ function QuickPickDialog({ state }: { state: QuickPickState }) {
                   ) : (
                     <span className="size-4 shrink-0" />
                   )}
-                  <span className="min-w-0 truncate">{item.label}</span>
-                  {item.description && <span className="ml-auto min-w-0 shrink truncate pl-2 text-xs text-muted-foreground">{item.description}</span>}
+                  {/* Название не сжимается (до 60% строки), длинное описание уступает место и видно в подсказке. */}
+                  <span className="max-w-[60%] shrink-0 truncate">{item.label}</span>
+                  {item.description && (
+                    <span className="ml-auto min-w-0 truncate pl-2 text-xs text-muted-foreground" title={item.description}>
+                      {item.description}
+                    </span>
+                  )}
                 </div>
               </div>
             )
