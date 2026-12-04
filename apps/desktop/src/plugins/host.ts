@@ -643,19 +643,21 @@ async function approveProfile(pluginId: string, pluginName: string, profileId: s
   if (!p) return false
   const t = i18n.t
   const details = [
-    `${t("terminal.command")}: ${[p.command, ...p.args].map(shellWord).join(" ")}`,
-    `${t("terminal.folder")}: ${p.cwd || t("terminal.defaultFolder")}`,
+    { label: t("terminal.command"), value: [p.command, ...p.args].map(shellWord).join(" "), mono: true },
+    { label: t("terminal.folder"), value: p.cwd || t("terminal.defaultFolder"), mono: !!p.cwd },
     ...(Object.keys(p.env).length
-      ? [`${t("terminal.env")}:`, ...Object.entries(p.env).map(([k, v]) => `  ${k}=${shellWord(v)}`)]
+      ? [{ label: t("terminal.env"), value: Object.entries(p.env).map(([k, v]) => `${k}=${shellWord(v)}`).join("\n"), mono: true }]
       : []),
-  ].join("\n")
+  ]
   const ok = await new Promise<boolean>((resolve) => {
     confirmDialog.get()?.resolve(false)
     confirmDialog.set({
       pluginId,
       options: {
         title: t("terminal.approveTitle"),
-        description: t("terminal.approveDescription", { plugin: pluginName, name: p.name, details }),
+        description: t("terminal.approveIntro", { plugin: pluginName, name: p.name }),
+        details,
+        note: t("terminal.approveNote"),
         confirmLabel: t("terminal.run"),
       },
       resolve,

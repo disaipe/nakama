@@ -306,13 +306,14 @@ impl AgentsState {
         id: &str,
         tag: &str,
         env_file: Option<String>,
+        progress: &dyn Fn(catalog::Progress),
     ) -> Result<AgentInfo> {
         let src = catalog::source(id)?;
         let existing = self.registry.by_source(plugin, id);
         if let Some(r) = &existing {
             self.check_idle(plugin, &r.id)?;
         }
-        let (node, entry) = self.catalog.install(id, tag)?;
+        let (node, entry) = self.catalog.install(id, tag, progress)?;
         if let Some(r) = &existing {
             self.disconnect(plugin, Some(&r.id));
         }
@@ -738,10 +739,13 @@ pub async fn agents_install(
     id: String,
     tag: String,
     env_file: Option<String>,
+    events: Channel<catalog::Progress>,
 ) -> Result<AgentInfo> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<AgentsState>()
-            .install(&plugin, &id, &tag, env_file)
+            .install(&plugin, &id, &tag, env_file, &|p| {
+                let _ = events.send(p);
+            })
     })
     .await
     .map_err(join_err)?

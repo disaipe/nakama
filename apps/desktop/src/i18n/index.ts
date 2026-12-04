@@ -14,6 +14,9 @@ export const LANGUAGES = [
 ] as const
 export type Language = (typeof LANGUAGES)[number]["code"]
 
+/** Подписи строк таблицы диалога подтверждения (`ConfirmOptions.details`). */
+export type DetailKey = keyof (typeof en)["dialog"]["detail"]
+
 const STORAGE_KEY = "nakama.language"
 const isLanguage = (v: string | null): v is Language => LANGUAGES.some((l) => l.code === v)
 

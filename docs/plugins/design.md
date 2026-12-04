@@ -76,6 +76,7 @@
 | Итог действия, ошибка операции, «скопировано» | `ctx.ui.toast(text, { kind, description, action })`: справа сверху; `success` для итогов, `error` (8 с) для сбоев |
 | Ситуация, требующая решения пользователя (конфликт версий, файл удалён, ошибка сохранения с «Повторить») | плашка внутри страницы: `rounded-lg border px-3 py-2 text-sm`, `border-destructive/40 text-destructive` или `border-warning/50 bg-warning/10` (значок: `text-warning`), кнопки `size="sm"` |
 | Удаление и необратимое | `await ctx.ui.confirm({ title, description, danger: true })` |
+| Подтверждение с подробностями (что запустится, скачается, удалится) | `ctx.ui.confirm({ title, description, details: [{ label, value, mono }], note })`: короткое вступление, таблица «подпись: значение» (пути, команды и суммы `mono`), предупреждение со значком |
 | Ход сохранения | короткий статус в панели инструментов (`text-xs text-muted-foreground`) |
 
 Toast исчезает, поэтому всё, что требует выбора, только плашкой.

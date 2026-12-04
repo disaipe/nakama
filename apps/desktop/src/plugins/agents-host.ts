@@ -9,14 +9,16 @@ import {
   type AgentErrorCode,
   type AgentEvent,
   type AgentInfo,
+  type AgentInstallProgress,
   type AgentRequest,
   type AgentStatus,
+  type ConfirmDetail,
   type ConfirmOptions,
   type Dispose,
   type PluginAgents,
 } from "@nakama/plugin-api"
 
-import i18n from "@/i18n"
+import i18n, { type DetailKey } from "@/i18n"
 
 const CODES: readonly AgentErrorCode[] = ["not_found", "not_approved", "declined", "denied", "invalid", "agent", "timeout", "disconnected", "busy", "unsupported", "io"]
 
@@ -49,6 +51,8 @@ type RawInfo = Omit<AgentInfo, "source"> & { fingerprint: string | null; source?
 const strip = ({ fingerprint: _f, source, ...info }: RawInfo): AgentInfo => ({ ...info, source: source ?? null })
 
 const kilobytes = (n: number) => `${Math.max(1, Math.round(n / 1024))} KB`
+
+export const detail = (key: DetailKey, value: string, mono = false): ConfirmDetail => ({ label: i18n.t(`dialog.detail.${key}`), value, mono })
 
 /** Как показать запуск в диалоге одобрения: аргументы с пробелами в кавычках. */
 export function commandLine(program: string, args: readonly string[]): string {
@@ -104,12 +108,12 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     if (!info.program || !info.fingerprint) throw new AgentError("not_found", `program not found: ${info.command}`)
     const ok = await confirm(id, {
       title: i18n.t("agents.approveTitle", { name: info.name }),
-      description: i18n.t(info.envFile ? "agents.approveDescriptionEnv" : "agents.approveDescription", {
-        plugin: name,
-        name: info.name,
-        command: commandLine(info.program, info.args),
-        envFile: info.envFile,
-      }),
+      description: i18n.t("agents.approveIntro", { plugin: name, name: info.name }),
+      details: [
+        detail("run", commandLine(info.program, info.args), true),
+        ...(info.envFile ? [detail("envFile", info.envFile, true)] : []),
+      ],
+      note: i18n.t(info.envFile ? "agents.approveNoteEnv" : "agents.approveNote"),
       confirmLabel: i18n.t("agents.approveRun"),
     })
     if (ok) await call("agents_approve", { plugin: id, agent, fingerprint: info.fingerprint })
@@ -184,36 +188,37 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
       const update = !!entry.installed
       const ok = await confirm(id, {
         title: i18n.t(update ? "agents.updateTitle" : "agents.installTitle", { name: entry.name, version: latest.version }),
-        description:
+        description: i18n.t(update ? "agents.updateIntro" : "agents.installIntro", { plugin: name }),
+        details:
           entry.kind === "npm"
-            ? i18n.t("agents.installDescriptionNpm", {
-                plugin: name,
-                action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
-                package: entry.repository,
-                version: latest.version,
-                archive: latest.archiveName,
-                integrity: latest.integrity ?? "",
-                dir: entry.dir,
-                command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
-                envFile: envFile || i18n.t("agents.noEnvFile"),
-              })
-            : i18n.t("agents.installDescription", {
-                plugin: name,
-                action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
-                repository: entry.repository,
-                tag: latest.tag,
-                version: latest.upstreamCommit ? `${latest.version} (upstream ${latest.upstreamCommit.slice(0, 7)})` : latest.version,
-                archive: `${latest.archiveName}, ${kilobytes(latest.size)}`,
-                sha256: latest.sha256,
-                dir: entry.dir,
-                command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
-                envFile: envFile || i18n.t("agents.noEnvFile"),
-              }),
+            ? [
+                detail("source", `npmjs.com/package/${entry.repository}`),
+                detail("version", latest.version),
+                detail("archive", latest.size ? `${latest.archiveName}, ${kilobytes(latest.size)}` : latest.archiveName, true),
+                detail("sha512", latest.integrity ?? "", true),
+                detail("folder", entry.dir, true),
+                detail("run", commandLine(program, [`${entry.dir}/${latest.entry}`]), true),
+                detail("envFile", envFile || i18n.t("agents.noEnvFile"), !!envFile),
+              ]
+            : [
+                detail("source", `github.com/${entry.repository}`),
+                detail("release", latest.tag, true),
+                detail("version", latest.upstreamCommit ? `${latest.version} (upstream ${latest.upstreamCommit.slice(0, 7)})` : latest.version),
+                detail("archive", `${latest.archiveName}, ${kilobytes(latest.size)}`, true),
+                detail("sha256", latest.sha256, true),
+                detail("folder", entry.dir, true),
+                detail("run", commandLine(program, [`${entry.dir}/${latest.entry}`]), true),
+                detail("envFile", envFile || i18n.t("agents.noEnvFile"), !!envFile),
+              ],
+        note: i18n.t(entry.kind === "npm" ? "agents.installNoteNpm" : "agents.installNote"),
         confirmLabel: i18n.t(update ? "agents.update" : "agents.install"),
       })
       if (!ok) throw new AgentError("declined", "the user declined the installation")
+      const events = new Channel<AgentInstallProgress>()
+      const onProgress = options?.onProgress
+      if (onProgress) events.onmessage = guard(onProgress)
       return strip(
-        await call<RawInfo>("agents_install", { plugin: id, id: catalogId, tag: latest.tag, envFile: options?.envFile ?? null }),
+        await call<RawInfo>("agents_install", { plugin: id, id: catalogId, tag: latest.tag, envFile: options?.envFile ?? null, events }),
       )
     },
     uninstall: async (catalogId) => {
@@ -221,7 +226,9 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
       if (!entry) throw new AgentError("not_found", `no agent ${catalogId} in the catalog`)
       const ok = await confirm(id, {
         title: i18n.t("agents.uninstallTitle", { name: entry.name }),
-        description: i18n.t("agents.uninstallDescription", { name: entry.name, dir: entry.dir }),
+        description: i18n.t("agents.uninstallIntro"),
+        details: [detail("folder", entry.dir, true)],
+        note: i18n.t("agents.uninstallNote"),
         confirmLabel: i18n.t("agents.uninstall"),
         danger: true,
       })

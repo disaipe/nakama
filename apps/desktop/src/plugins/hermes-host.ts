@@ -19,6 +19,7 @@ import {
 } from "@nakama/plugin-api"
 
 import i18n from "@/i18n"
+import { detail } from "./agents-host"
 import { Store } from "@/lib/store"
 
 const CODES: readonly HermesErrorCode[] = ["not_found", "not_approved", "declined", "sign_in", "denied", "invalid", "gateway", "timeout", "disconnected", "io"]
@@ -173,15 +174,17 @@ export function createHermes({ id, name, track, guard, confirm }: Deps): PluginH
   const approve = async (connection: string): Promise<boolean> => {
     if (connection !== "local") {
       const c = await connectionInfo(connection)
-      const where = c.kind === "ssh" ? c.host : c.kind === "url" ? `${c.url} (${c.username})` : ""
+      const program = c.kind === "ssh" ? c.program || "hermes" : ""
       const ok = await confirm(id, {
         title: i18n.t("hermes.approveRemoteTitle"),
-        description: i18n.t(c.kind === "ssh" ? "hermes.approveSshDescription" : "hermes.approveUrlDescription", {
-          plugin: name,
-          name: c.name,
-          where,
-          program: c.kind === "ssh" ? c.program || "hermes" : "",
-        }),
+        description: i18n.t(c.kind === "ssh" ? "hermes.approveSshIntro" : "hermes.approveUrlIntro", { plugin: name }),
+        details:
+          c.kind === "ssh"
+            ? [detail("connection", c.name), detail("host", c.host, true), detail("command", `${program} gateway attach`, true)]
+            : c.kind === "url"
+              ? [detail("connection", c.name), detail("address", c.url, true), detail("user", c.username)]
+              : [detail("connection", c.name)],
+        note: i18n.t(c.kind === "ssh" ? "hermes.approveSshNote" : "hermes.approveUrlNote", { program }),
         confirmLabel: i18n.t("hermes.approveRun"),
       })
       if (ok) await call("hermes_approve_connection", { id: connection, fingerprint: c.fingerprint })
@@ -191,7 +194,9 @@ export function createHermes({ id, name, track, guard, confirm }: Deps): PluginH
     if (!info.path || !info.fingerprint) throw new HermesError("not_found", "Hermes is not installed (no hermes program)")
     const ok = await confirm(id, {
       title: i18n.t("hermes.approveTitle"),
-      description: i18n.t("hermes.approveDescription", { plugin: name, path: info.path }),
+      description: i18n.t("hermes.approveIntro", { plugin: name }),
+      details: [detail("command", `${info.path} gateway attach`, true)],
+      note: i18n.t("hermes.approveNote"),
       confirmLabel: i18n.t("hermes.approveRun"),
     })
     if (ok) await call("hermes_approve", { fingerprint: info.fingerprint })

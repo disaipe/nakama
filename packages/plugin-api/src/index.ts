@@ -1657,10 +1657,23 @@ export interface PluginHermes {
   openFile(path: string): Promise<void>
 }
 
+/** Строка таблицы диалога подтверждения: подпись и значение. */
+export interface ConfirmDetail {
+  label: string
+  /** Переводы строк сохраняются. */
+  value: string
+  /** Моноширинный шрифт: пути, команды, суммы. */
+  mono?: boolean
+}
+
 export interface ConfirmOptions {
   title: string
   /** Переводы строк сохраняются (список файлов); длинное описание прокручивается. */
   description?: string
+  /** Таблица «подпись: значение» под описанием: что именно запустится, скачается или удалится. */
+  details?: ConfirmDetail[]
+  /** Предупреждение под таблицей (права, когда спросят снова), со значком. */
+  note?: string
   confirmLabel?: string
   cancelLabel?: string
   /** Кнопка подтверждения красная (удаление). */
@@ -1809,6 +1822,17 @@ export interface AgentRelease {
   upstreamCommit: string | null
 }
 
+/**
+ * Ход установки агента каталога (`install({ onProgress })`). `stage`: `download` (`done` из `total`
+ * байт архива), `verify` (сумма), `unpack`, `deps` (зависимости npm: `done` байт в папке пакета;
+ * общего объёма npm не сообщает, `total` нет).
+ */
+export interface AgentInstallProgress {
+  stage: "download" | "verify" | "unpack" | "deps"
+  done?: number
+  total?: number
+}
+
 /** Агент каталога ядра: последний релиз, установленная версия, нужные программы. */
 export interface AgentCatalogEntry {
   id: string
@@ -1939,11 +1963,12 @@ export interface PluginAgents {
   catalog(options?: { refresh?: boolean }): Promise<AgentCatalogEntry[]>
   /**
    * Поставить или обновить агента каталога до последнего релиза: диалог ядра (источник, версия,
-   * `sha256`, команда запуска), затем скачивание с проверкой суммы. Запись агента одобрена
+   * `sha256`, команда запуска), затем скачивание с проверкой суммы; `onProgress` получает ход
+   * установки (этап и байты) для полосы прогресса. Запись агента одобрена
    * вместе с установкой; работающий процесс прежней версии закрывается. Отказ:
    * `AgentError("declined")`, агент посреди хода: `AgentError("busy")`.
    */
-  install(catalogId: string, options?: { envFile?: string }): Promise<AgentInfo>
+  install(catalogId: string, options?: { envFile?: string; onProgress?: (p: AgentInstallProgress) => void }): Promise<AgentInfo>
   /** Удалить агента каталога (диалог ядра): запись, процесс и папку установки. Разговоры остаются у агента. */
   uninstall(catalogId: string): Promise<void>
 }

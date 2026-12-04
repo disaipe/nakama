@@ -1,5 +1,7 @@
+import { Fragment } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "cn"
+import { ShieldAlertIcon } from "lucide-react"
 import type { MenuItem } from "@nakama/plugin-api"
 
 import {
@@ -172,9 +174,11 @@ function PluginConfirm() {
     state?.resolve(ok)
   }
   const o = state?.options
+  const details = o?.details?.length ? o.details : null
   return (
     <AlertDialog open={!!state} onOpenChange={(open) => !open && close(false)}>
-      <AlertDialogContent data-testid="plugin-confirm">
+      {/* С таблицей диалог шире: пути, команды и суммы читаются строкой, а не столбиком. */}
+      <AlertDialogContent data-testid="plugin-confirm" className={cn(details && "data-[size=default]:sm:max-w-xl")}>
         <AlertDialogHeader>
           <AlertDialogTitle>{o?.title}</AlertDialogTitle>
           {/* Переводы строк в описании сохраняются (список файлов и т. п.); длинное прокручивается.
@@ -183,6 +187,29 @@ function PluginConfirm() {
             <AlertDialogDescription className="max-h-60 overflow-y-auto pr-2 whitespace-pre-line wrap-anywhere">{o.description}</AlertDialogDescription>
           )}
         </AlertDialogHeader>
+        {(details || o?.note) && (
+          <div className="-mr-2 flex max-h-[50vh] min-w-0 flex-col gap-3 overflow-y-auto pr-2">
+            {details && (
+              <dl
+                data-testid="plugin-confirm-details"
+                className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm"
+              >
+                {details.map((d, i) => (
+                  <Fragment key={i}>
+                    <dt className="whitespace-nowrap text-muted-foreground">{d.label}</dt>
+                    <dd className={cn("min-w-0 whitespace-pre-wrap wrap-anywhere", d.mono && "font-mono text-xs")}>{d.value}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            )}
+            {o?.note && (
+              <p data-testid="plugin-confirm-note" className="flex gap-2 text-sm text-muted-foreground">
+                <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
+                <span className="whitespace-pre-line">{o.note}</span>
+              </p>
+            )}
+          </div>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="plugin-confirm-cancel" onClick={() => close(false)}>
             {o?.cancelLabel ?? t("dialog.cancel")}

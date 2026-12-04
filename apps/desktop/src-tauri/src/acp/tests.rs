@@ -452,16 +452,19 @@ fn fake_catalog(
     fs::create_dir_all(&bin).unwrap();
     catalog::Catalog::new(
         dir.join("agents"),
-        Box::new(move |url, _max| {
+        Box::new(move |url, _max, on| {
             if url.contains("api.github.com") {
                 *api_calls.lock().unwrap() += 1;
             }
-            files
+            let body = files
                 .lock()
                 .unwrap()
                 .get(url)
                 .cloned()
-                .ok_or_else(|| AgentError::new(ErrorCode::Io, format!("{url}: HTTP 404")))
+                .ok_or_else(|| AgentError::new(ErrorCode::Io, format!("{url}: HTTP 404")))?;
+            on(body.len() as u64 / 2, Some(body.len() as u64));
+            on(body.len() as u64, Some(body.len() as u64));
+            Ok(body)
         }),
         Box::new(|_| Some("22.20.0".into())),
         Box::new(move |name| match name {
@@ -517,7 +520,7 @@ fn catalog_install_update_and_uninstall() {
     // Установка только того релиза, что видел пользователь.
     assert_eq!(
         state
-            .install("agents", "pi", "nakama-old", None)
+            .install("agents", "pi", "nakama-old", None, &|_| {})
             .unwrap_err()
             .code,
         ErrorCode::Invalid
@@ -528,6 +531,7 @@ fn catalog_install_update_and_uninstall() {
             "pi",
             "nakama-a-1",
             Some("~/.config/agent/env".into()),
+            &|_| {},
         )
         .unwrap();
     assert!(info.approved, "установка одобряет запуск");
@@ -553,7 +557,9 @@ fn catalog_install_update_and_uninstall() {
     publish(&files, "nakama-a-2", &v2);
     let pi = &state.catalog("agents", true)[0];
     assert!(pi.update);
-    let updated = state.install("agents", "pi", "nakama-a-2", None).unwrap();
+    let updated = state
+        .install("agents", "pi", "nakama-a-2", None, &|_| {})
+        .unwrap();
     assert_eq!(updated.record.id, info.record.id);
     assert_eq!(updated.record.env_file, "");
     assert!(updated.approved);
@@ -585,7 +591,7 @@ fn catalog_install_update_and_uninstall() {
     state.catalog("agents", true);
     assert_eq!(
         state
-            .install("agents", "pi", "nakama-a-3", None)
+            .install("agents", "pi", "nakama-a-3", None, &|_| {})
             .unwrap_err()
             .code,
         ErrorCode::Invalid
@@ -623,7 +629,7 @@ fn catalog_without_pi_or_network() {
     assert!(pi.requirements.iter().any(|r| r.name == "pi" && !r.ok));
     assert_eq!(
         state
-            .install("agents", "pi", "nakama-a-1", None)
+            .install("agents", "pi", "nakama-a-1", None, &|_| {})
             .unwrap_err()
             .code,
         ErrorCode::NotFound
@@ -662,7 +668,9 @@ fn catalog_installs_npm_package_with_dependencies() {
     let mut cat = fake_catalog(dir, files.clone(), Arc::new(Mutex::new(0)), true);
     let ran = Arc::new(Mutex::new(Vec::new()));
     let r = ran.clone();
-    cat.npm_install = Box::new(move |npm, node, pkg| {
+    cat.npm_install = Box::new(move |npm, node, pkg, on| {
+        on(0);
+        on(4096);
         r.lock()
             .unwrap()
             .push((npm.to_path_buf(), node.to_path_buf(), pkg.to_path_buf()));
@@ -678,7 +686,23 @@ fn catalog_installs_npm_package_with_dependencies() {
     assert_eq!(claude.kind, "npm");
     assert_eq!(claude.latest.as_ref().unwrap().tag, "0.114.0");
     assert!(claude.ready, "{:?}", claude.requirements);
-    let info = state.install("agents", "claude", "0.114.0", None).unwrap();
+    let events = Mutex::new(Vec::new());
+    let info = state
+        .install("agents", "claude", "0.114.0", None, &|p| {
+            events.lock().unwrap().push(p)
+        })
+        .unwrap();
+    // Ход установки: загрузка до конца архива, проверка, распаковка, зависимости npm.
+    let events = events.into_inner().unwrap();
+    let stages: Vec<_> = events.iter().map(|p| p.stage).collect();
+    assert_eq!(
+        stages,
+        ["download", "download", "verify", "unpack", "deps", "deps"],
+        "{events:?}"
+    );
+    assert_eq!(events[1].done, events[1].total);
+    assert_eq!(events[1].total, Some(archive.len() as u64));
+    assert_eq!((events[5].done, events[5].total), (Some(4096), None));
     let entry = dir.join("agents/claude/package/dist/index.js");
     assert_eq!(info.record.args, vec![entry.display().to_string()]);
     assert_eq!(info.record.name, "Claude Code");
@@ -696,7 +720,7 @@ fn catalog_installs_npm_package_with_dependencies() {
     state.uninstall("agents", "claude").unwrap();
     assert_eq!(
         state
-            .install("agents", "claude", "0.114.0", None)
+            .install("agents", "claude", "0.114.0", None, &|_| {})
             .unwrap_err()
             .code,
         ErrorCode::Invalid

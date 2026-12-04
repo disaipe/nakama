@@ -206,14 +206,41 @@ struct Cache {
     errors: BTreeMap<String, String>,
 }
 
-/// Скачивание по адресу (в тестах подменяется): тело ответа не больше `max` байт.
-pub type Fetch = Box<dyn Fn(&str, u64) -> Result<Vec<u8>> + Send + Sync>;
+/// Скачивание по адресу (в тестах подменяется): тело ответа не больше `max` байт; третий
+/// аргумент получает ход загрузки (скачано байт, размер из `Content-Length`).
+pub type Fetch = Box<dyn Fn(&str, u64, &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>> + Send + Sync>;
 /// Версия программы (`node --version`), подменяется в тестах.
 pub type VersionOf = Box<dyn Fn(&Path) -> Option<String> + Send + Sync>;
 /// Поиск программы по имени (`PATH`, затем `~/.local/bin`), подменяется в тестах.
 pub type Find = Box<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
-/// Установка зависимостей пакета: (`npm`, `node`, папка пакета), подменяется в тестах.
-pub type NpmInstall = Box<dyn Fn(&Path, &Path, &Path) -> Result<()> + Send + Sync>;
+/// Установка зависимостей пакета: (`npm`, `node`, папка пакета, ход: байт в папке пакета),
+/// подменяется в тестах.
+pub type NpmInstall = Box<dyn Fn(&Path, &Path, &Path, &dyn Fn(u64)) -> Result<()> + Send + Sync>;
+
+/// Ход установки для плагина. `stage`: `download` (`done` из `total` байт архива), `verify`,
+/// `unpack`, `deps` (зависимости npm: `done` байт в папке пакета, общего объёма npm не сообщает).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub stage: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+}
+
+impl Progress {
+    fn stage(stage: &'static str) -> Self {
+        Self {
+            stage,
+            done: None,
+            total: None,
+        }
+    }
+}
+
+/// Не чаще раза в 100 мс (кроме последнего события загрузки): канал в окно не засыпается.
+const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 pub struct Catalog {
     dir: PathBuf,
@@ -247,7 +274,7 @@ pub fn source(id: &str) -> Result<&'static Source> {
 }
 
 /// HTTPS GET с ограничением размера (GitHub требует User-Agent).
-pub fn http_fetch(url: &str, max: u64) -> Result<Vec<u8>> {
+pub fn http_fetch(url: &str, max: u64, on: &dyn Fn(u64, Option<u64>)) -> Result<Vec<u8>> {
     if !url.starts_with("https://") {
         return Err(invalid("only https downloads are allowed"));
     }
@@ -267,10 +294,20 @@ pub fn http_fetch(url: &str, max: u64) -> Result<Vec<u8>> {
     if !resp.status().is_success() {
         return Err(io(format!("{url}: HTTP {}", resp.status())));
     }
+    let total = resp.content_length();
     let mut body = Vec::new();
-    resp.take(max + 1)
-        .read_to_end(&mut body)
-        .map_err(|e| io(format!("{url}: {e}")))?;
+    let mut reader = resp.take(max + 1);
+    let mut buf = vec![0u8; 64 << 10];
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| io(format!("{url}: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&buf[..n]);
+        on(body.len() as u64, total);
+    }
     if body.len() as u64 > max {
         return Err(io(format!("{url}: larger than {max} bytes")));
     }
@@ -430,7 +467,7 @@ pub fn verify(release: &Release, bytes: &[u8]) -> Result<()> {
 
 /// `npm install --omit=dev --ignore-scripts` в папке пакета: зависимости из реестра (npm сверяет
 /// их суммы), скрипты установки не запускаются; `node` первым в `PATH` (npm запускается им).
-fn npm_install(npm: &Path, node: &Path, dir: &Path) -> Result<()> {
+fn npm_install(npm: &Path, node: &Path, dir: &Path, on: &dyn Fn(u64)) -> Result<()> {
     let mut path = node
         .parent()
         .map(|d| d.as_os_str().to_owned())
@@ -466,10 +503,16 @@ fn npm_install(npm: &Path, node: &Path, dir: &Path) -> Result<()> {
         text
     });
     let started = std::time::Instant::now();
+    let mut ticks = 0u32;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(io)? {
             break status;
         }
+        // Раз в секунду объём папки пакета: npm не сообщает общий объём, а растущее число видно.
+        if ticks.is_multiple_of(5) {
+            on(dir_size(dir));
+        }
+        ticks += 1;
         if started.elapsed() > NPM_TIMEOUT {
             let _ = child.kill();
             let _ = child.wait();
@@ -533,6 +576,26 @@ pub fn unpack(archive: &[u8], dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Объём файлов папки (ссылки не раскрываются).
+fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() {
+                stack.push(e.path());
+            } else {
+                total += m.len();
+            }
+        }
+    }
+    total
+}
+
 impl Catalog {
     pub fn new(dir: PathBuf, fetch: Fetch, version_of: VersionOf, find: Find) -> Self {
         let cache = fs::read_to_string(dir.join("catalog.json"))
@@ -587,13 +650,14 @@ impl Catalog {
             } => (repository, manifest),
             Origin::Npm { package } => {
                 let url = format!("{NPM_REGISTRY}{package}/latest");
-                let meta: Value =
-                    serde_json::from_slice(&(self.fetch)(&url, MAX_API)?).map_err(io)?;
+                let meta: Value = serde_json::from_slice(&(self.fetch)(&url, MAX_API, &|_, _| {})?)
+                    .map_err(io)?;
                 return parse_npm(&meta);
             }
         };
         let api = format!("https://api.github.com/repos/{repository}/releases/latest");
-        let release: Value = serde_json::from_slice(&(self.fetch)(&api, MAX_API)?).map_err(io)?;
+        let release: Value =
+            serde_json::from_slice(&(self.fetch)(&api, MAX_API, &|_, _| {})?).map_err(io)?;
         let manifest_url = release
             .get("assets")
             .and_then(Value::as_array)
@@ -604,7 +668,8 @@ impl Catalog {
             .ok_or_else(|| invalid(format!("the release has no {manifest_name}")))?
             .to_string();
         let manifest: Value =
-            serde_json::from_slice(&(self.fetch)(&manifest_url, MAX_MANIFEST)?).map_err(io)?;
+            serde_json::from_slice(&(self.fetch)(&manifest_url, MAX_MANIFEST, &|_, _| {})?)
+                .map_err(io)?;
         parse_release(&release, &manifest)
     }
 
@@ -710,8 +775,13 @@ impl Catalog {
     }
 
     /// Скачать и поставить релиз `tag` (тот, что видел пользователь): папка агента целиком
-    /// заменяется. Возвращает программу (`node`) и путь точки входа.
-    pub fn install(&self, id: &str, tag: &str) -> Result<(PathBuf, PathBuf)> {
+    /// заменяется. Возвращает программу (`node`) и путь точки входа; `progress` получает ход.
+    pub fn install(
+        &self,
+        id: &str,
+        tag: &str,
+        progress: &dyn Fn(Progress),
+    ) -> Result<(PathBuf, PathBuf)> {
         let _one = self
             .installing
             .try_lock()
@@ -737,7 +807,20 @@ impl Catalog {
         if release.size > MAX_ARCHIVE {
             return Err(invalid("the archive is too large"));
         }
-        let bytes = (self.fetch)(&release.archive_url, MAX_ARCHIVE)?;
+        let last = std::cell::Cell::new(None::<std::time::Instant>);
+        let bytes = (self.fetch)(&release.archive_url, MAX_ARCHIVE, &|done, total| {
+            let total = total.or(Some(release.size)).filter(|t| *t > 0);
+            let end = total == Some(done);
+            if end || last.get().is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
+                last.set(Some(std::time::Instant::now()));
+                progress(Progress {
+                    stage: "download",
+                    done: Some(done),
+                    total,
+                });
+            }
+        })?;
+        progress(Progress::stage("verify"));
         verify(&release, &bytes)?;
         let npm = match src.origin {
             Origin::Npm { .. } => Some(
@@ -754,12 +837,20 @@ impl Catalog {
         let _ = fs::remove_dir_all(&old);
         fs::create_dir_all(&fresh).map_err(io)?;
         let done = (|| {
+            progress(Progress::stage("unpack"));
             unpack(&bytes, &fresh)?;
             if !fresh.join(&release.entry).is_file() {
                 return Err(invalid(format!("archive has no {}", release.entry)));
             }
             if let Some(npm) = &npm {
-                (self.npm_install)(npm, &node, &fresh.join("package"))?;
+                let pkg = fresh.join("package");
+                (self.npm_install)(npm, &node, &pkg, &|done| {
+                    progress(Progress {
+                        stage: "deps",
+                        done: Some(done),
+                        total: None,
+                    })
+                })?;
             }
             let meta = Installed {
                 tag: release.tag.clone(),
