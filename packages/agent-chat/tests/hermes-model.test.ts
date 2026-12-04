@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { HermesEvent } from "@nakama/plugin-api"
-import { addUserInput, prependHistory, type AssistantItem, type ToolItem, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { addRequest, approvalFields, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState } from "../src/model.ts"
+import { addUserInput, prependHistory, type AssistantItem, type ToolItem, type UserItem } from "../src/chat-model.ts"
+import { addRequest, approvalFields, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState } from "../src/hermes/model.ts"
 
 let seq = 0
 const ev = (type: string, payload: Record<string, unknown> = {}, extra: Partial<HermesEvent> = {}): HermesEvent => ({

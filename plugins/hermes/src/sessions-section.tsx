@@ -56,7 +56,7 @@ import {
   type Lane,
   type Project,
 } from "./projects-model.ts"
-import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "./project-look.tsx"
+import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "@nakama/agent-chat/hermes/project-look.tsx"
 import { HERMES_SOURCE, knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "./sources.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 

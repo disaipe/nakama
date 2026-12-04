@@ -1,24 +1,29 @@
 /**
  * Значки агентов: настоящие логотипы агентов каталога (по `source` записи), у своих команд буква имени.
- * pi: `favicon.svg` сайта pi.dev (github.com/earendil-works/pi-website, MIT); Claude Code: значок
- * из Simple Icons (CC0) в цвете бренда #D97757. Логотипы принадлежат их владельцам.
+ * Hermes: значок репозитория hermes-agent (MIT, `hermes-logo.ts`). pi: `favicon.svg` сайта pi.dev (github.com/earendil-works/pi-website, MIT); Claude Code: значок
+ * из Simple Icons (CC0) в цвете бренда. Логотипы принадлежат их владельцам.
  */
 import type { ReactNode } from "react"
 import { cn } from "cn"
 
+import { HERMES_LOGO } from "./hermes-logo.ts"
 import { agentGlyph } from "./store.ts"
+
+/** Цвета логотипов: данные брендов, а не тема (логотип одинаков в светлой и тёмной теме). */
+// theme-colors: data
+const BRAND = { piBack: "#09090b", piFore: "#ffffff", claude: "#D97757" }
 
 /** Логотип pi: белая «pi» на тёмном скруглённом квадрате (как значок вкладки pi.dev). */
 function PiLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 800 800" className={className} aria-hidden="true">
-      <rect width="800" height="800" rx="120" fill="#09090b" />
+      <rect width="800" height="800" rx="120" fill={BRAND.piBack} />
       <path
-        fill="#fff"
+        fill={BRAND.piFore}
         fillRule="evenodd"
         d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"
       />
-      <path fill="#fff" d="M517.36 400H634.72V634.72H517.36Z" />
+      <path fill={BRAND.piFore} d="M517.36 400H634.72V634.72H517.36Z" />
     </svg>
   )
 }
@@ -28,16 +33,22 @@ function ClaudeCodeLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
       <path
-        fill="#D97757"
+        fill={BRAND.claude}
         d="M21 10.5h3v3h-3v3h-1.5v3H18v-3h-1.5v3H15v-3H9v3H7.5v-3H6v3H4.5v-3H3v-3H0v-3h3v-6h18Zm-15 0h1.5v-3H6Zm10.5 0H18v-3h-1.5z"
       />
     </svg>
   )
 }
 
+/** Значок Hermes Agent (картинкой: исходный SVG слишком тяжёл). */
+function HermesLogo({ className }: { className?: string }) {
+  return <img src={HERMES_LOGO} alt="" className={cn("rounded-[22%]", className)} draggable={false} />
+}
+
 const LOGOS: Record<string, (p: { className?: string }) => ReactNode> = {
   pi: PiLogo,
   claude: ClaudeCodeLogo,
+  hermes: HermesLogo,
 }
 
 /**

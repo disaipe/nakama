@@ -95,6 +95,8 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         viewItems={viewItems}
         filtered={hidden.length > 0}
         rowBadge={badge}
+        grouping={store.treeGrouping()}
+        sources={store.knownSources()}
         notice={notice}
         emptyText={t("list.empty")}
         actions={{

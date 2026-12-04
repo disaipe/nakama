@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { branchParents, branchStems, nestBranches } from "../src/branches.ts"
+import { branchParents, branchStems, nestBranches } from "../src/hermes/branches.ts"
 
 const s = (id: string, lastActive: number, pinned = false) => ({ id, lastActive, pinned })
 const ids = (list: { id: string }[]) => list.map((x) => x.id)

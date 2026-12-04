@@ -8,7 +8,21 @@ import type { AgentInfo, AgentStatus } from "@nakama/plugin-api"
 
 import type { AcpChat, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
 import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
+import type { TreeProject } from "@nakama/agent-chat/session-tree.ts"
+
+/** Сессия из списка агента; у Hermes и источник, ветка, закрепление и ход. */
+export interface AgentSession extends AcpSession {
+  /** Внешний источник (`cron`, `telegram`…); у сессий самого агента нет. */
+  source?: string
+  /** Родитель ветки. */
+  parent?: string
+  /** Закреплена у самого агента (Hermes). */
+  pinned?: boolean
+  /** Идёт ход (по списку агента, без открытого чата). */
+  running?: boolean
+}
 
 /** Вопрос агента о разрешении (`session/request_permission`): варианты агента. */
 export interface Permission {
@@ -41,7 +55,7 @@ export interface Chat {
 /** Сообщение, отправленное во время хода: ждёт в плагине и уходит агенту следующим ходом. */
 export interface QueuedPrompt {
   item: UserItem
-  prompt: object[]
+  prompt: PreparedPrompt
 }
 
 /** Подключение к одному агенту и его сессии. */
@@ -53,7 +67,9 @@ export class AgentConn {
   connecting = false
   /** Агент просит войти (решение 13 плана): отправка недоступна, плашка над полем ввода. */
   needsLogin = false
-  sessions: AcpSession[] = []
+  sessions: AgentSession[] = []
+  /** Проекты агента (Hermes): имена и вид групп дерева для папок этой машины. */
+  projects: TreeProject[] = []
   sessionsLoading = false
   sessionsError: string | null = null
   /** Идущее чтение списка сессий: открытие сессии ждёт его, а не запускает второе. */
@@ -74,6 +90,7 @@ export class AgentConn {
     this.connectError = null
     this.needsLogin = false
     this.sessions = []
+    this.projects = []
     this.sessionsError = null
   }
 }
@@ -98,27 +115,35 @@ export interface PreparedPrompt {
   prompt: object[]
   images: string[]
   files: string[]
+  /** Текст и вложения как есть (драйвер отправляет их сам во время хода). */
+  text: string
+  attachments: Attachment[]
 }
 
 export interface AgentDriver {
-  /** Файлы ответа (картинки, текст, открыть программой): только там, где их разрешает ядро. */
-  readonly files: AgentFiles
-  pickFiles(title: string): Promise<string[]>
-  clipboardImage(): Promise<string | null>
-  clipboardFiles(): Promise<string[]>
-  openFile(path: string): Promise<void>
+  /**
+   * Очередь сообщений держит сам агент (Hermes: сообщение во время хода уходит сразу и ждёт у
+   * него; ход виден по событиям). Иначе очередь у плагина и ход длится, пока идёт `turn`.
+   */
+  readonly ownQueue: boolean
+  /** Файлы ответа (картинки, текст, открыть программой): только там, где их разрешает ядро. Один объект на агента. */
+  files(agent: string): AgentFiles
+  /** Скрепка и буфер обмена поля ввода (выбранное читает ядро для этого агента). */
+  picker(agent: string): Pick<ComposerHost, "pickFiles" | "clipboardImage" | "clipboardFiles">
+  openFile(agent: string, path: string): Promise<void>
 
   /** Запуск или подключение (не одобрен: диалог ядра); статус пишется в `c.status`. */
   start(c: AgentConn): Promise<void>
   stop(agent: string): Promise<void>
-  listSessions(c: AgentConn): Promise<AcpSession[]>
+  /** Список сессий (и проекты агента в `c.projects`). */
+  listSessions(c: AgentConn): Promise<AgentSession[]>
   /** История сессии в `chat.state`. */
-  load(c: AgentConn, sid: string, session: AcpSession, chat: Chat): Promise<void>
+  load(c: AgentConn, sid: string, session: AgentSession, chat: Chat): Promise<void>
   create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }>
   /** Блоки сообщения; `null`: отправить нельзя (причину драйвер уже показал). */
   prepare(c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null>
-  /** Ход до конца: сообщение `item` в ленту, ответ агента в `chat.state`. */
-  turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prompt: object[]): Promise<void>
+  /** Сообщение `item` в ленту и ход: у `ownQueue` до приёма агентом, иначе до конца хода. */
+  turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prompt: PreparedPrompt): Promise<void>
   cancel(c: AgentConn, sid: string): Promise<void>
   /** Настройка сессии (модель, уровень, режим); ответ: как применить ответ агента к чату (события во время запроса не теряются). */
   setConfig(c: AgentConn, sid: string, configId: string, value: string): Promise<(chat: AcpChat) => AcpChat>
@@ -126,7 +151,7 @@ export interface AgentDriver {
   canFork(c: AgentConn): boolean
   /** Ветка всей сессии: id новой сессии. */
   fork(c: AgentConn, sid: string, cwd: string): Promise<string>
-  complete(c: AgentConn, chat: AcpChat, cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }>
+  complete(c: AgentConn, sid: string, chat: AcpChat, cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }>
   answerPermission(c: AgentConn, requestId: string, optionId: string | null): Promise<void>
   answerForm(c: AgentConn, form: Form, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean>
   loginMethods(agent: string): { id: string; name: string; command: string }[]

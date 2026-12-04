@@ -37,7 +37,8 @@ const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v
 const sessionKey = (agent: string, sid: string) => `${agent}/${sid}`
 
 export class AcpDriver implements AgentDriver {
-  readonly files: AgentFiles
+  readonly ownQueue = false
+  private readonly acpFiles: AgentFiles
   private readonly ctx: PluginContext
   private readonly host: DriverHost
 
@@ -46,7 +47,7 @@ export class AcpDriver implements AgentDriver {
     this.host = host
     // Файлы агента читает ядро: картинки, выбранные пользователем, и всё только внутри папок
     // сессий агентов плагина (`ctx.agents.readImage/readText/openFile`).
-    this.files = {
+    this.acpFiles = {
       key: "agents",
       remote: false,
       readImage: async (path) => (path.startsWith("data:") ? path : ctx.agents.readImage(path)),
@@ -62,19 +63,21 @@ export class AcpDriver implements AgentDriver {
     }
   }
 
-  pickFiles(title: string) {
-    return this.ctx.agents.pickFiles({ title })
+  files(): AgentFiles {
+    return this.acpFiles
   }
 
-  clipboardImage() {
-    return this.ctx.agents.clipboardImage()
+  private readonly pickers = {
+    pickFiles: (title: string) => this.ctx.agents.pickFiles({ title }),
+    clipboardImage: () => this.ctx.agents.clipboardImage(),
+    clipboardFiles: () => this.ctx.agents.clipboardFiles(),
   }
 
-  clipboardFiles() {
-    return this.ctx.agents.clipboardFiles()
+  picker() {
+    return this.pickers
   }
 
-  openFile(path: string) {
+  openFile(_agent: string, path: string) {
     return this.ctx.agents.openFile(path)
   }
 
@@ -143,11 +146,12 @@ export class AcpDriver implements AgentDriver {
       }
     }
     const prompt = promptBlocks(text, parts, caps)
-    return prompt.length ? { prompt, images, files } : null
+    return prompt.length ? { prompt, images, files, text, attachments } : null
   }
 
   /** Ход: сообщение в ленту, `session/prompt` до конца хода (ACP держит ответ весь ход). */
-  async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prompt: object[]): Promise<void> {
+  async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prepared: PreparedPrompt): Promise<void> {
+    const prompt = prepared.prompt
     chat.state = startTurn({ ...chat.state, items: [...chat.state.items, item] })
     this.host.changed()
     try {
@@ -185,7 +189,7 @@ export class AcpDriver implements AgentDriver {
   }
 
   /** `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
-  async complete(_c: AgentConn, chat: AcpChat, cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
+  async complete(_c: AgentConn, _sid: string, chat: AcpChat, cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
     const none = { items: [], replaceFrom: null }
     if (token.kind === "slash") return slashCompletions(chat.commands, token)
     const q = pathQuery(token)

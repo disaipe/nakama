@@ -84,18 +84,8 @@ export function parseResource(resource: string): { connection: string; profile: 
 export const isDraft = (resource: string) => parseResource(resource).id.startsWith(DRAFT)
 export const SPACE = "agent"
 
-export interface SessionRow {
-  id: string
-  title: string
-  preview: string
-  source: string
-  running: boolean
-  pinned: boolean
-  messages: number
-  lastActive: number
-  cwd: string
-  model: string
-}
+export { mergeSessions, toRow, type SessionRow } from "@nakama/agent-chat/hermes/client.ts"
+import { mergeSessions, toRow, type SessionRow } from "@nakama/agent-chat/hermes/client.ts"
 
 /** Вложение и вариант автодополнения: общие с полем ввода пакета (`complete.slash` / `complete.path`). */
 import type { Attachment, CompletionItem } from "@nakama/agent-chat/chat-model.ts"
@@ -137,34 +127,6 @@ const TREE_SESSIONS = 1000
 
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {})
-
-export function toRow(raw: unknown): SessionRow | null {
-  const r = obj(raw)
-  const id = str(r.session_id) || str(r.id)
-  if (!id) return null
-  return {
-    id,
-    title: str(r.title),
-    preview: str(r.preview),
-    source: str(r.source),
-    running: r.running === true,
-    pinned: r.pinned === true,
-    messages: typeof r.message_count === "number" ? r.message_count : 0,
-    // `last_active_at`: `session.list`, `last_active`: строки `projects.tree`.
-    lastActive: typeof r.last_active_at === "number" ? r.last_active_at : typeof r.last_active === "number" ? r.last_active : typeof r.started_at === "number" ? r.started_at : 0,
-    cwd: str(r.cwd) || str(r.workspace),
-    model: str(r.model),
-  }
-}
-
-/** Живые и сохранённые сессии одним списком: без повторов, пустые только открытые; закреплённые сверху. */
-export function mergeSessions(live: SessionRow[], stored: SessionRow[], keep: Set<string>): SessionRow[] {
-  const byId = new Map<string, SessionRow>()
-  for (const row of [...stored, ...live]) byId.set(row.id, row)
-  return [...byId.values()]
-    .filter((r) => r.messages > 0 || r.title || keep.has(r.id))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive)
-}
 
 const NO_ATTACHMENTS: Attachment[] = []
 

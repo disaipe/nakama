@@ -1,0 +1,374 @@
+/**
+ * Драйвер Hermes: подключения Hermes из ядра (`ctx.hermes`) агентами плагина. Протокол gateway,
+ * события переводит `@nakama/agent-chat/hermes/model.ts` (тот же код, что у плагина hermes) в общую
+ * модель чата; запросы: `@nakama/agent-chat/hermes/client.ts`. Очередь сообщений держит сам Hermes.
+ */
+import type { AgentInfo, AgentStatus, HermesEvent, HermesStatus, PluginContext } from "@nakama/plugin-api"
+
+import { emptyAcpChat, type AcpChat, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
+import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
+import type { AgentFiles } from "@nakama/agent-chat/files.ts"
+import {
+  describeHermesError,
+  imageMime,
+  interruptSession,
+  listSessions,
+  loadChat,
+  modelOptions,
+  mutateSession,
+  submitPrompt,
+  type HermesRequest,
+  type ModelProvider,
+} from "@nakama/agent-chat/hermes/client.ts"
+import { applyEvent, applySnapshot, emptyChat, settleInput, type ChatState } from "@nakama/agent-chat/hermes/model.ts"
+import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
+
+import type { AgentConn, AgentDriver, AgentSession, Chat, DriverHost, Form, PreparedPrompt } from "./driver.ts"
+
+/** id агента подключения Hermes: `hermes-<подключение>` (`hermes-local`: этот компьютер). */
+export const HERMES_PREFIX = "hermes-"
+export const isHermes = (agent: string | null | undefined) => !!agent?.startsWith(HERMES_PREFIX)
+const connectionOf = (agent: string) => agent.slice(HERMES_PREFIX.length)
+
+/** Чат Hermes: общая модель и поля драйвера Hermes (последнее событие, допуски). */
+type HermesChat = AcpChat & ChatState
+
+/** Уровни рассуждений Hermes (`VALID_REASONING_EFFORTS`). */
+const REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const
+
+/** Склейка обновлений списка: события сессий приходят пачками. */
+const LIST_DEBOUNCE_MS = 400
+
+const STATE: Record<HermesStatus["state"], AgentStatus["state"]> = {
+  connecting: "starting",
+  reconnecting: "starting",
+  connected: "connected",
+  failed: "failed",
+  closed: "closed",
+}
+
+/** Состояние подключения Hermes в виде состояния агента плагина. */
+function toStatus(agent: string, s: HermesStatus): AgentStatus {
+  return {
+    agent,
+    state: STATE[s.state],
+    reason: s.reason,
+    protocolVersion: null,
+    agentInfo: { name: "hermes-agent", version: s.version ?? undefined },
+    capabilities: null,
+    authMethods: null,
+    envCount: null,
+    busy: false,
+  }
+}
+
+/** Время Hermes (секунды Unix) в миллисекундах, как у списков ACP. */
+const ms = (t: number) => (t > 0 && t < 1e12 ? t * 1000 : t)
+
+export class HermesDriver implements AgentDriver {
+  readonly ownQueue = true
+  private readonly ctx: PluginContext
+  private readonly host: DriverHost & { refreshSessions(agent: string): Promise<void> }
+  private readonly filesBy = new Map<string, AgentFiles>()
+  private readonly providers = new Map<string, ModelProvider[]>()
+  /** События, пришедшие во время загрузки истории: применяются после снимка. */
+  private readonly buffers = new Map<string, HermesEvent[]>()
+  private readonly listTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  constructor(ctx: PluginContext, host: DriverHost & { refreshSessions(agent: string): Promise<void> }) {
+    this.ctx = ctx
+    this.host = host
+  }
+
+  /**
+   * Подключения Hermes агентами (пока только этот компьютер; удалённые и профили: следующие шаги).
+   * Hermes, которого пользователь ещё не одобрил в nakama, не появляется: иначе запуск плагина
+   * сам открыл бы диалог одобрения (одобрение из карточки Hermes: шаг 5).
+   */
+  async agents(): Promise<AgentInfo[]> {
+    if (!this.ctx.hermes) return []
+    const program = await this.ctx.hermes.program().catch(() => null)
+    if (!program?.approved || !program.path) return []
+    const list = await this.ctx.hermes.connections().catch(() => [])
+    return list
+      .filter((c) => c.kind === "local")
+      .map((c) => ({ id: `${HERMES_PREFIX}${c.id}`, name: "Hermes", command: "hermes", args: [], envFile: "", program: "hermes", approved: true, source: "hermes" }))
+  }
+
+  private scope(agent: string) {
+    return { connection: connectionOf(agent), profile: null }
+  }
+
+  private request(agent: string): HermesRequest {
+    const scope = this.scope(agent)
+    return (method, params, options) => this.ctx.hermes.request(method, params, { ...scope, ...options })
+  }
+
+  files(agent: string): AgentFiles {
+    let f = this.filesBy.get(agent)
+    if (!f) {
+      const scope = this.scope(agent)
+      f = {
+        key: `hermes\0${scope.connection}`,
+        remote: scope.connection !== "local",
+        readImage: (path) => (path.startsWith("data:") ? Promise.resolve(path) : this.ctx.hermes.readImage(path, scope)),
+        readPreview: (path) => this.ctx.hermes.readPreview(path, scope),
+        // Плагин передаёт ключ сессии `<агент>/<id>`, Hermes ждёт свой id.
+        readText: (path, session) => this.ctx.hermes.readText(path, { ...scope, session: session.slice(session.indexOf("/") + 1) }),
+        openExternal: (path) => this.ctx.hermes.openFile(path),
+      }
+      this.filesBy.set(agent, f)
+    }
+    return f
+  }
+
+  private readonly pickers: Pick<ComposerHost, "pickFiles" | "clipboardImage" | "clipboardFiles"> = {
+    pickFiles: (title) => this.ctx.hermes.pickFiles({ title }),
+    clipboardImage: () => this.ctx.hermes.clipboardImage(),
+    clipboardFiles: () => this.ctx.hermes.clipboardFiles(),
+  }
+
+  picker() {
+    return this.pickers
+  }
+
+  openFile(_agent: string, path: string) {
+    return this.ctx.hermes.openFile(path)
+  }
+
+  async start(c: AgentConn): Promise<void> {
+    this.wire(c)
+    c.status = toStatus(c.id, await this.ctx.hermes.connect(this.scope(c.id)))
+    void this.loadModels(c.id)
+  }
+
+  async stop(agent: string): Promise<void> {
+    await this.ctx.hermes.disconnect(this.scope(agent)).catch(() => {})
+  }
+
+  /** Модели провайдеров с ключами (окно модели); после загрузки: настройки открытых чатов. */
+  private async loadModels(agent: string) {
+    try {
+      const r = await modelOptions(this.request(agent), null)
+      this.providers.set(agent, r.providers)
+      this.host.changed()
+    } catch {
+      // Нет моделей: в окне только текущая модель сессии.
+    }
+  }
+
+  async listSessions(c: AgentConn): Promise<AgentSession[]> {
+    // Открытые сессии видны, даже пока пустые или ещё не попали в список gateway.
+    const open = c.sessions.filter((x) => this.host.openChat(`${c.id}/${x.sessionId}`))
+    const l = await listSessions(this.request(c.id), new Set(open.map((x) => x.sessionId)))
+    c.projects = l.projects
+      .filter((p) => !p.archived)
+      .map((p) => ({
+        key: p.id,
+        name: p.name,
+        color: p.color,
+        icon: p.icon,
+        path: p.primaryPath ?? p.folders[0]?.path ?? "",
+        folders: p.folders.map((f) => f.path),
+        lanes: l.lanes.get(p.id) ?? [],
+      }))
+    const listed = new Set(l.sessions.map((r) => r.id))
+    const rows = l.sessions.map((r) => {
+      const source = sourceKey(r.source)
+      const s: AgentSession = { sessionId: r.id, cwd: r.cwd, title: r.title || r.preview || null, updatedAt: ms(r.lastActive) }
+      if (source !== HERMES_SOURCE) s.source = source
+      const parent = l.branchParent.get(r.id)
+      if (parent) s.parent = parent
+      if (r.pinned) s.pinned = true
+      if (r.running) s.running = true
+      return s
+    })
+    return [...open.filter((x) => !listed.has(x.sessionId)), ...rows]
+  }
+
+  async load(c: AgentConn, sid: string, _session: AgentSession, chat: Chat): Promise<void> {
+    const key = `${c.id}/${sid}`
+    this.buffers.set(key, [])
+    try {
+      const r = await loadChat(this.request(c.id), sid)
+      let state = { ...emptyAcpChat(), ...r.state } as HermesChat
+      for (const e of this.buffers.get(key) ?? []) state = applyEvent(state, e) as HermesChat
+      chat.state = this.withConfig(c.id, state)
+    } finally {
+      this.buffers.delete(key)
+    }
+  }
+
+  async create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }> {
+    const r = await this.request(c.id)<Record<string, unknown>>("session.create", cwd.trim() ? { cwd: cwd.trim() } : {}, { timeoutMs: 60_000 })
+    const sessionId = typeof r.session_id === "string" ? r.session_id : ""
+    if (!sessionId) throw new Error("no session id")
+    return { sessionId, state: this.withConfig(c.id, { ...emptyAcpChat(), ...applySnapshot(emptyChat(), r) } as HermesChat) }
+  }
+
+  /** Вложения уходят во время хода; в пузыре: картинки байтами или путём, файлы именами. */
+  async prepare(_c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null> {
+    if (!text.trim() && !attachments.length) return null
+    const images = attachments.filter((a) => a.kind === "image").map((a) => (a.base64 ? `data:${imageMime(a.name)};base64,${a.base64}` : (a.path ?? ""))).filter(Boolean)
+    const files = attachments.filter((a) => a.kind !== "image").map((a) => a.name)
+    return { prompt: [], images, files, text, attachments }
+  }
+
+  /** Пузырь в ленту и `prompt.submit`: ход и очередь Hermes видны по событиям. */
+  async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prepared: PreparedPrompt): Promise<void> {
+    const inputId = item.inputId ?? crypto.randomUUID()
+    chat.state = { ...chat.state, items: [...chat.state.items, { ...item, inputId }] }
+    this.host.changed()
+    try {
+      const r = await submitPrompt(this.request(c.id), sid, inputId, prepared.text, prepared.attachments, this.ctx.i18n.t("composer.imagePrompt"))
+      chat.state = settleInput(chat.state as HermesChat, inputId, r) as HermesChat
+    } catch (e) {
+      chat.state = settleInput(chat.state as HermesChat, inputId, { error: describeHermesError(e) }) as HermesChat
+    }
+    this.host.changed()
+  }
+
+  async cancel(c: AgentConn, sid: string): Promise<void> {
+    await interruptSession(this.request(c.id), sid)
+  }
+
+  /** Модель (`провайдер/модель`; дорогую gateway просит подтвердить) или уровень рассуждений. */
+  async setConfig(c: AgentConn, sid: string, configId: string, value: string): Promise<(chat: AcpChat) => AcpChat> {
+    const request = this.request(c.id)
+    if (configId === "reasoning") {
+      const r = await mutateSession(request, sid, "reasoning", { effort: value || null })
+      const reasoning = typeof r.effort === "string" ? r.effort : null
+      return (s) => this.withConfig(c.id, { ...s, reasoning } as HermesChat)
+    }
+    const slash = value.indexOf("/")
+    const route = slash > 0 ? { provider: value.slice(0, slash), model: value.slice(slash + 1) } : { model: value }
+    let r = await mutateSession(request, sid, "model", route)
+    if (r.status === "confirmation_required" && typeof r.confirm === "string") {
+      const t = this.ctx.i18n.t
+      const ok = await this.ctx.ui.confirm({
+        title: t("hermes.modelConfirmTitle", { model: route.model }),
+        description: (typeof r.confirm_message === "string" && r.confirm_message) || t("hermes.modelConfirm"),
+        confirmLabel: t("hermes.modelConfirmOk"),
+      })
+      if (!ok) return (s) => s
+      r = await mutateSession(request, sid, "model", { ...route, confirm: r.confirm })
+    }
+    const model = (typeof r.model === "string" && r.model) || route.model
+    const provider = (typeof r.provider === "string" && r.provider) || ("provider" in route ? route.provider : null)
+    return (s) => this.withConfig(c.id, { ...s, model, provider } as HermesChat)
+  }
+
+  async deleteSession(c: AgentConn, sid: string): Promise<void> {
+    await mutateSession(this.request(c.id), sid, "delete", {})
+  }
+
+  canFork(): boolean {
+    return false
+  }
+
+  async fork(): Promise<string> {
+    throw new Error("unsupported")
+  }
+
+  /** `/команда` Hermes и пути сессии (`complete.slash`, `complete.path`). */
+  async complete(c: AgentConn, sid: string, _chat: AcpChat, _cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
+    const request = this.request(c.id)
+    const items = (raw: unknown[] | undefined): CompletionItem[] =>
+      (raw ?? []).flatMap((x) => {
+        const r = (x && typeof x === "object" ? x : {}) as Record<string, unknown>
+        const text = typeof r.text === "string" ? r.text : ""
+        return text ? [{ text, display: (typeof r.display === "string" && r.display) || text, meta: typeof r.meta === "string" ? r.meta : "" }] : []
+      })
+    try {
+      if (token.kind === "slash") {
+        const r = await request<{ items?: unknown[]; replace_from?: number | null }>("complete.slash", { text: token.query, session_id: sid }, { timeoutMs: 10_000 })
+        return { items: items(r.items), replaceFrom: r.replace_from ?? null }
+      }
+      const r = await request<{ items?: unknown[] }>("complete.path", { session_id: sid, word: token.query }, { timeoutMs: 10_000 })
+      return { items: items(r.items), replaceFrom: null }
+    } catch {
+      return { items: [], replaceFrom: null }
+    }
+  }
+
+  // Вопросы Hermes (approval, clarify) в общем чате: шаг 3 плана.
+  async answerPermission(): Promise<void> {}
+
+  async answerForm(_c: AgentConn, _form: Form): Promise<boolean> {
+    return false
+  }
+
+  loginMethods(): { id: string; name: string; command: string }[] {
+    return []
+  }
+
+  async login(): Promise<void> {}
+
+  checkAuth(): boolean {
+    return false
+  }
+
+  /** Настройки сессии для общего чата: модель (`провайдер/модель`) и уровень рассуждений. */
+  private withConfig(agent: string, s: HermesChat): HermesChat {
+    const providers = this.providers.get(agent) ?? []
+    const current = s.model ? (s.provider ? `${s.provider}/${s.model}` : (providers.find((p) => p.models.includes(s.model!))?.slug ?? "") + `/${s.model}`) : ""
+    const options = providers.flatMap((p) => p.models.map((m) => ({ value: `${p.slug}/${m}`, name: m, description: null })))
+    if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, name: s.model ?? current, description: null })
+    const model: AcpConfigOption = { id: "model", name: "Model", category: "model", currentValue: current, options }
+    const reasoning: AcpConfigOption = {
+      id: "reasoning",
+      name: "Reasoning",
+      category: "thought_level",
+      currentValue: s.reasoning ?? "",
+      options: REASONING_EFFORTS.map((v) => ({ value: v, name: v, description: null })),
+    }
+    return { ...s, configOptions: current ? [model, reasoning] : [] }
+  }
+
+  private wire(c: AgentConn) {
+    if (c.wired) return
+    c.wired = true
+    const scope = this.scope(c.id)
+    this.ctx.hermes.onStatus((s) => {
+      const was = c.status?.state
+      c.status = toStatus(c.id, s)
+      if (c.status.state === "connected" && was !== "connected") void this.host.refreshSessions(c.id)
+      this.host.changed()
+    }, scope)
+    this.ctx.hermes.onEvent((e) => this.onEvent(c, e), scope)
+  }
+
+  private scheduleList(agent: string) {
+    if (this.listTimers.has(agent)) return
+    this.listTimers.set(
+      agent,
+      setTimeout(() => {
+        this.listTimers.delete(agent)
+        void this.host.refreshSessions(agent)
+      }, LIST_DEBOUNCE_MS),
+    )
+  }
+
+  private onEvent(c: AgentConn, e: HermesEvent) {
+    if (e.type === "sessions.changed") return this.scheduleList(c.id)
+    const sid = e.session_id
+    if (!sid) return
+    const key = `${c.id}/${sid}`
+    const buffer = this.buffers.get(key)
+    if (buffer) return void buffer.push(e)
+    const chat = this.host.openChat(key)
+    if (chat) chat.state = this.withConfig(c.id, applyEvent(chat.state as HermesChat, e) as HermesChat)
+    if (e.type === "session.info" && typeof e.payload.running === "boolean") {
+      const running = e.payload.running
+      c.sessions = c.sessions.map((s) => (s.sessionId === sid ? { ...s, running } : s))
+    }
+    if (chat && (e.type === "session.title" || e.type === "session.info")) {
+      const title = chat.state.title
+      if (title) c.sessions = c.sessions.map((s) => (s.sessionId === sid && s.title !== title ? { ...s, title } : s))
+      this.host.retitle(key)
+    }
+    if (e.type === "message.complete") this.scheduleList(c.id)
+    this.host.changed()
+  }
+}

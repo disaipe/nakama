@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { busyMode, commandTurnText, completionKind, preview, retryText, rollbackRequest, undoCount, userTurnFromEnd, userDisplayText, parseCatalog, parseDispatch, planSlash, splitSlash } from "../src/slash.ts"
+import { busyMode, commandTurnText, completionKind, preview, retryText, rollbackRequest, undoCount, userTurnFromEnd, userDisplayText, parseCatalog, parseDispatch, planSlash, splitSlash } from "../src/hermes/slash.ts"
 
 // Кусок настоящего `commands.catalog` (Hermes пользователя).
 const catalog = parseCatalog({

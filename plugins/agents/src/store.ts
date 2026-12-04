@@ -5,7 +5,7 @@
  */
 import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext } from "@nakama/plugin-api"
 
-import { emptyAcpChat, setConfigValue, type AcpSession } from "@nakama/agent-chat/acp-chat.ts"
+import { emptyAcpChat, setConfigValue } from "@nakama/agent-chat/acp-chat.ts"
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
@@ -13,10 +13,11 @@ import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
 import { resolveSessionPath, viewKind } from "@nakama/agent-chat/path-links.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
-import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
+import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGrouping, type TreeProject, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
 import { AcpDriver } from "./acp-driver.ts"
-import { AgentConn, type AgentDriver, type Chat, type DriverHost } from "./driver.ts"
+import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt } from "./driver.ts"
+import { HermesDriver, isHermes } from "./hermes-driver.ts"
 
 export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
 
@@ -75,11 +76,14 @@ export interface AgentTreeSession extends TreeSession {
  * Строки дерева слева: своё имя и закрепление из настроек плагина (в ACP их нет) поверх списка
  * агента; время для «нового ответа»: последнее изменение сессии.
  */
-export function treeRows(agent: string, sessions: readonly AcpSession[], meta: SessionMetaMap): AgentTreeSession[] {
+export function treeRows(agent: string, sessions: readonly AgentSession[], meta: SessionMetaMap): AgentTreeSession[] {
   return sessions.map((s) => {
     const id = sessionKey(agent, s.sessionId)
     const m = meta[id]
-    return { id, agent, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned, lastActive: s.updatedAt ?? 0 }
+    const row: AgentTreeSession = { id, agent, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned || !!s.pinned, lastActive: s.updatedAt ?? 0 }
+    if (s.source) row.source = s.source
+    if (s.parent) row.parent = sessionKey(agent, s.parent)
+    return row
   })
 }
 
@@ -115,9 +119,10 @@ export class AgentsStore implements DriverHost {
   readonly conns = new Map<string, AgentConn>()
   /** Чаты по ключу сессии (`sessionKey`). */
   readonly chats = new Map<string, Chat>()
-  readonly files: AgentFiles
-  /** Поле ввода общего чата: команды агента, `@путь` по папке сессии, файлы и буфер обмена ядра. */
-  readonly composerHost: ComposerHost
+  /** Поле ввода общего чата по агентам: команды, `@путь`, файлы и буфер обмена ядра (один объект на агента). */
+  private readonly composerHosts = new Map<string, ComposerHost>()
+  /** Сессии, отмеченные во вкладках как идущие (у драйверов со своей очередью ход виден по событиям). */
+  private busyTabs = new Set<string>()
   /** Вложения поля ввода по сессиям (переживают переключение вкладок). */
   private attachments = new Map<string, Attachment[]>()
   /** Файлы и команды из ответа по сессиям (`mediaHost`). */
@@ -136,23 +141,35 @@ export class AgentsStore implements DriverHost {
   private listeners = new Set<() => void>()
   private readonly ctx: PluginContext
   private readonly driver: AcpDriver
+  private readonly hermes: HermesDriver
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
     this.view = new TreeSettings(ctx.settings, () => this.changed())
     this.driver = new AcpDriver(ctx, this)
-    this.files = this.driver.files
-    this.composerHost = {
-      complete: (key, token) => this.complete(key, token),
-      pickFiles: (title) => this.driver.pickFiles(title),
-      clipboardImage: () => this.driver.clipboardImage(),
-      clipboardFiles: () => this.driver.clipboardFiles(),
-    }
+    this.hermes = new HermesDriver(ctx, this)
   }
 
-  /** Драйвер агента (пока у всех агентов ACP). */
-  private driverOf(_agent: string): AgentDriver {
-    return this.driver
+  /** Драйвер агента: подключение Hermes или агент ACP. */
+  private driverOf(agent: string): AgentDriver {
+    return isHermes(agent) ? this.hermes : this.driver
+  }
+
+  /** Файлы ответа сессии: читает ядро для её агента. */
+  filesOf(key: string): AgentFiles {
+    const agent = this.agentOf(key) ?? ""
+    return this.driverOf(agent).files(agent)
+  }
+
+  /** Поле ввода сессии (один объект на агента: он в зависимостях эффектов поля). */
+  composerHostOf(key: string): ComposerHost {
+    const agent = this.agentOf(key) ?? this.active?.id ?? ""
+    let host = this.composerHosts.get(agent)
+    if (!host) {
+      host = { complete: (k, token) => this.complete(k, token), ...this.driverOf(agent).picker(agent) }
+      this.composerHosts.set(agent, host)
+    }
+    return host
   }
 
   /** Процесс агента (создаётся при первом обращении). */
@@ -182,7 +199,7 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Сессия из списка её агента. */
-  private session(key: string): AcpSession | null {
+  private session(key: string): AgentSession | null {
     const k = splitKey(key)
     if (!k) return null
     return this.conns.get(k.agent)?.sessions.find((s) => s.sessionId === k.sid) ?? null
@@ -221,19 +238,19 @@ export class AgentsStore implements DriverHost {
       return full
     }
     host = {
-      files: this.files,
+      files: this.filesOf(key),
       resolvePath: resolve,
       viewPath: (ref) =>
         void resolve(ref.path).then((path) => {
           if (!path) return
-          if (viewKind(path) === "external") void this.openFile(path)
+          if (viewKind(path) === "external") void this.openFile(path, key)
           else this.ctx.pages.openFile(path, { ...(ref.line ? { line: ref.line } : {}), ...(ref.endLine ? { endLine: ref.endLine } : {}), side: true })
         }),
       openMedia: (path) => {
-        if (viewKind(path) === "external") void this.openFile(path)
+        if (viewKind(path) === "external") void this.openFile(path, key)
         else this.ctx.pages.openFile(path, { side: true })
       },
-      openFile: (path) => void this.openFile(path),
+      openFile: (path) => void this.openFile(path, key),
       toTerminal: terminal ? (command, options) => void this.toTerminal(key, command, options) : undefined,
     }
     this.mediaHosts.set(cacheKey, host)
@@ -241,9 +258,10 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Файл из папки сессии программой по умолчанию (ядро: только внутри папок сессий, не исполняемые). */
-  async openFile(path: string): Promise<void> {
+  async openFile(path: string, key: string): Promise<void> {
+    const agent = this.agentOf(key) ?? ""
     try {
-      await this.driver.openFile(path)
+      await this.driverOf(agent).openFile(agent, path)
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.openFile"), { kind: "error", description: `${path}\n${e instanceof Error ? e.message : String(e)}` })
     }
@@ -290,9 +308,9 @@ export class AgentsStore implements DriverHost {
 
   /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
   async complete(key: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
-    const c = key ? this.connOf(key) : null
-    if (!key || !c) return { items: [], replaceFrom: null }
-    return this.driverOf(c.id).complete(c, this.chat(key).state, this.cwdOf(key), token)
+    const k = key ? splitKey(key) : null
+    if (!key || !k) return { items: [], replaceFrom: null }
+    return this.driverOf(k.agent).complete(this.conn(k.agent), k.sid, this.chat(key).state, this.cwdOf(key), token)
   }
 
   subscribe = (fn: () => void) => {
@@ -339,7 +357,16 @@ export class AgentsStore implements DriverHost {
       this.syncTimer = null
       this.syncMarks()
       this.syncBadge()
+      this.syncBusy()
     }, 100)
+  }
+
+  /** Вкладки сессий с ходом у драйверов со своей очередью (Hermes): по состоянию чата из событий. */
+  private syncBusy() {
+    const busy = new Set([...this.chats].filter(([key, c]) => c.state.running && this.driverOf(this.agentOf(key) ?? "").ownQueue).map(([key]) => key))
+    for (const key of busy) if (!this.busyTabs.has(key)) this.setBusy(key, true)
+    for (const key of this.busyTabs) if (!busy.has(key)) this.setBusy(key, false)
+    this.busyTabs = busy
   }
 
   /** Агенты, скрытые фильтром «Вида» (их сессий не видно и в поиске). */
@@ -369,10 +396,28 @@ export class AgentsStore implements DriverHost {
    */
   treeSessions(active: string | null = null): AgentTreeSession[] {
     const hidden = this.hiddenAgents()
+    const sources = this.view.hiddenSources()
     return this.agents.flatMap((a) => {
       const rows = treeRows(a.id, this.conns.get(a.id)?.sessions ?? [], this.meta)
-      return hidden.includes(a.id) ? rows.filter((r) => r.id === active) : rows
+      return rows.filter((r) => r.id === active || (!hidden.includes(a.id) && !(r.source && sources.includes(r.source))))
     })
+  }
+
+  /** Внешние источники сессий всех агентов (и скрытые): «Вид» → «Источники». */
+  knownSources(): string[] {
+    const all = new Set<string>()
+    for (const c of this.conns.values()) for (const s of c.sessions) if (s.source) all.add(s.source)
+    return [...all].sort()
+  }
+
+  /**
+   * Группы дерева: проекты Hermes этого компьютера (их папки собирают сессии любого агента),
+   * источники и полосы worktree по настройкам «Вида».
+   */
+  treeGrouping(): TreeGrouping {
+    const projects = new Map<string, TreeProject>()
+    for (const a of this.agents) if (isHermes(a.id)) for (const p of this.conns.get(a.id)?.projects ?? []) projects.set(p.key, p)
+    return { projects: [...projects.values()], splitSources: this.view.splitSources(), byLane: this.view.byLane() }
   }
 
   private get meta(): SessionMetaMap {
@@ -402,8 +447,8 @@ export class AgentsStore implements DriverHost {
   statusOf(key: string): SessionStatus {
     const chat = this.chats.get(key)
     return sessionStatus({
-      waiting: !!(chat?.permissions.length || chat?.forms.length),
-      running: !!chat?.state.running,
+      waiting: !!(chat?.permissions.length || chat?.forms.length || chat?.state.questions.length),
+      running: !!chat?.state.running || (!chat && !!this.session(key)?.running),
       unread: isUnread(this.marks, key, this.lastActive(key)),
     })
   }
@@ -501,7 +546,8 @@ export class AgentsStore implements DriverHost {
   /** Записи агентов из ядра; процессы удалённых записей забываются. */
   async loadAgents(): Promise<void> {
     try {
-      this.agents = await this.ctx.agents.list()
+      const [acp, hermes] = await Promise.all([this.ctx.agents.list(), this.hermes.agents()])
+      this.agents = [...acp, ...hermes]
       for (const id of [...this.conns.keys()]) if (!this.agents.some((a) => a.id === id)) this.drop(id)
       this.migrate()
     } catch (e) {
@@ -836,10 +882,19 @@ export class AgentsStore implements DriverHost {
     const chat = this.chat(key)
     const c = this.connOf(key)
     if (!c) return
-    const ready = await this.driverOf(c.id).prepare(c, text, attachments)
+    const driver = this.driverOf(c.id)
+    const ready = await driver.prepare(c, text, attachments)
     if (!ready) return
-    const { prompt, images, files } = ready
-    const item = { ...(addUserInput(chat.state, text, localId("in"), files, images).items.at(-1) as UserItem) }
+    const prompt = ready
+    const item = { ...(addUserInput(chat.state, text, localId("in"), ready.files, ready.images).items.at(-1) as UserItem) }
+    // Очередь у самого агента: сообщение уходит сразу, ход и очередь видны по событиям.
+    if (driver.ownQueue) {
+      const k = splitKey(key)
+      if (k) await driver.turn(c, k.sid, chat, item, prompt)
+      c.sessions = c.sessions.map((x) => (x.sessionId === k?.sid ? { ...x, updatedAt: Date.now() } : x))
+      this.changed()
+      return
+    }
     if (chat.state.running || chat.queue.length) {
       chat.queue = [...chat.queue, { item: { ...item, queued: true }, prompt }]
       this.changed()
@@ -856,7 +911,7 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Ход: сообщение в ленту, `session/prompt` до конца хода, затем следующее из очереди. */
-  private async run(key: string, item: UserItem, prompt: object[]): Promise<void> {
+  private async run(key: string, item: UserItem, prompt: PreparedPrompt): Promise<void> {
     const k = splitKey(key)
     if (!k) return
     const c = this.conn(k.agent)

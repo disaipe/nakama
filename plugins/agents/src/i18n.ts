@@ -146,6 +146,10 @@ export const translations: Translations = {
     "errors.openFile": "Could not open the file",
     "errors.resolvePath": "Could not find where the file is",
     "errors.branch": "Could not branch the session",
+    "composer.imagePrompt": "What do you see in this image?",
+    "hermes.modelConfirmTitle": "Switch to {{model}}?",
+    "hermes.modelConfirm": "Hermes asks to confirm this model switch.",
+    "hermes.modelConfirmOk": "Switch",
     "picker.reasoning": "Reasoning",
   },
   ru: {
@@ -296,6 +300,10 @@ export const translations: Translations = {
     "errors.openFile": "Не удалось открыть файл",
     "errors.resolvePath": "Не удалось найти, где лежит файл",
     "errors.branch": "Не удалось создать ветку сессии",
+    "composer.imagePrompt": "Что на этой картинке?",
+    "hermes.modelConfirmTitle": "Переключиться на {{model}}?",
+    "hermes.modelConfirm": "Hermes просит подтвердить смену модели.",
+    "hermes.modelConfirmOk": "Переключить",
     "picker.reasoning": "Рассуждение",
   },
 }

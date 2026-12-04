@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { groupKey, groupSessions, toggleHidden, laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, projectForCwd, sessionProjects, shiftProject, toProject } from "../src/projects-model.ts"
+import { groupKey, groupSessions, toggleHidden, laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, projectForCwd, sessionProjects, shiftProject, toProject } from "../src/hermes/projects-model.ts"
 
 const nakama = toProject({
   id: "p1",

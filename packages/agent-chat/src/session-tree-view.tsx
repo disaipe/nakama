@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
-import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { createElement, useEffect, useRef, useState, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { sidebarPx, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import {
   ChevronRightIcon,
+  ClockIcon,
   CopyIcon,
+  EyeOffIcon,
+  FolderGit2Icon,
+  GitBranchIcon,
+  RadioTowerIcon,
   EyeIcon,
   FolderIcon,
   ListFilterIcon,
@@ -19,8 +24,24 @@ import {
 } from "lucide-react"
 
 import { copyText } from "./clipboard.ts"
+import { branchStems, type BranchStem } from "./hermes/branches.ts"
+import { projectIcon } from "./hermes/project-look.tsx"
+import type { Lane } from "./hermes/projects-model.ts"
+import { sourceLabel, toggleSource } from "./hermes/sources.ts"
 import type { SessionStatus } from "./session-status.ts"
-import { folderGroups, folderName, loudest, previewLimit, previewSessions, SESSIONS_SHOWN, type TreeSession, type TreeSettings } from "./session-tree.ts"
+import {
+  folderGroups,
+  folderName,
+  groupLanes,
+  loudest,
+  previewLimit,
+  previewSessions,
+  SESSIONS_SHOWN,
+  type TreeGroup,
+  type TreeGrouping,
+  type TreeSession,
+  type TreeSettings,
+} from "./session-tree.ts"
 import { Input } from "./ui/input.tsx"
 
 const row =
@@ -71,6 +92,10 @@ export interface SessionTreeProps<S extends TreeSession> {
   filtered?: boolean
   /** Значок в строке сессии (агент): справа, перед точкой состояния. */
   rowBadge?: (s: S) => ReactNode
+  /** Проекты, источники и полосы worktree (у Hermes); без них: группы по папкам. */
+  grouping?: TreeGrouping
+  /** Все известные внешние источники (и скрытые): фильтр «Вида» → «Источники». */
+  sources?: string[]
 }
 
 /**
@@ -81,14 +106,32 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
   const { ctx, testPrefix, view, actions } = p
   const t = useT(ctx)
   const searching = !!p.query.trim()
-  const groups = folderGroups(p.sessions, p.query)
+  const groups = folderGroups(p.sessions, p.query, p.grouping)
   const collapsed = new Set(view.collapsed())
   const expanded = new Set(view.expanded())
   const mode = view.shown()
   const showAll = searching || mode === "all"
+  const hiddenSources = view.hiddenSources()
+  const sources = p.sources ?? []
+  const lanes = p.grouping?.projects.some((x) => x.lanes.length > 1)
   const viewMenu = (e: MouseEvent) =>
     ctx.ui.contextMenu(e, [
       ...(p.viewItems?.length ? [...p.viewItems, { type: "separator" } as MenuItem] : []),
+      ...(sources.length
+        ? ([
+            {
+              label: t("tree.view.sources"),
+              icon: RadioTowerIcon,
+              items: [
+                ...sources.map((src) => ({ label: sourceLabel(src), checked: !hiddenSources.includes(src), onSelect: () => view.setHiddenSources(toggleSource(hiddenSources, src)) })),
+                { type: "separator" },
+                { label: t("tree.view.sources.all"), icon: EyeIcon, disabled: hiddenSources.length === 0, onSelect: () => view.setHiddenSources([]) },
+              ],
+            },
+            { label: t("tree.view.splitSources"), checked: view.splitSources(), onSelect: () => view.setSplitSources(!view.splitSources()) },
+          ] as MenuItem[])
+        : []),
+      ...(lanes ? [{ label: t("tree.view.byWorktree"), checked: view.byLane(), onSelect: () => view.setByLane(!view.byLane()) }] : []),
       {
         label: t("tree.view.sessions"),
         icon: EyeIcon,
@@ -130,20 +173,60 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
             const preview = previewSessions(g.sessions, (s) => s.id === p.active || p.isOpen(s.id) || p.statusOf(s) !== "idle", previewLimit(mode))
             const rows = full ? g.sessions : preview.shown
             const hiddenStatus = open ? "idle" : loudest(g.sessions.map((s) => p.statusOf(s)))
+            const parents = new Map(p.sessions.flatMap((s) => (s.parent ? [[s.id, s.parent] as [string, string]] : [])))
+            const parts = groupLanes(g, rows, p.grouping)
+            const laneCounts = parts ? new Map((groupLanes(g, g.sessions, p.grouping) ?? []).map((x) => [x.lane?.id ?? "", x.sessions.length])) : null
+            const item = (s: S, stem: BranchStem | null, deep: boolean) => (
+              <li key={s.id}>
+                {p.renaming === s.id ? (
+                  <InlineRename ctx={ctx} initial={s.title} className={deep ? "pl-10" : "pl-6"} attr={{ "data-tree-rename": s.id }} onDone={(v) => actions.rename(s.id, v)} />
+                ) : (
+                  <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} stem={stem} deep={deep} />
+                )}
+              </li>
+            )
+            const list = (list: S[], deep: boolean) => {
+              const stems = branchStems(list, parents)
+              return list.map((s) => item(s, stems.get(s.id) ?? null, deep))
+            }
             return (
               <li key={g.key}>
-                <GroupHeader ctx={ctx} cwd={g.cwd} groupKey={g.key} count={g.sessions.length} open={open} hiddenStatus={hiddenStatus} onToggle={() => view.toggle(g.key)} onNew={() => actions.newIn(g.cwd)} />
+                <GroupHeader
+                  ctx={ctx}
+                  group={g}
+                  count={g.sessions.length}
+                  open={open}
+                  hiddenStatus={hiddenStatus}
+                  onToggle={() => view.toggle(g.key)}
+                  onNew={() => actions.newIn(g.cwd)}
+                  onHide={() => g.source && view.setHiddenSources(toggleSource(hiddenSources, g.source))}
+                />
                 {open && (
                   <ul className="flex flex-col gap-0.5">
-                    {rows.map((s) => (
-                      <li key={s.id}>
-                        {p.renaming === s.id ? (
-                          <InlineRename ctx={ctx} initial={s.title} className="pl-6" attr={{ "data-tree-rename": s.id }} onDone={(v) => actions.rename(s.id, v)} />
-                        ) : (
-                          <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} />
-                        )}
-                      </li>
-                    ))}
+                    {parts
+                      ? parts.map((part) => {
+                          const laneKey = part.lane ? `lane:${g.key}:${part.lane.id}` : ""
+                          const laneOpen = !part.lane || searching || !collapsed.has(laneKey)
+                          const laneHidden = laneOpen ? "idle" : loudest(part.sessions.map((s) => p.statusOf(s)), true)
+                          return (
+                            <li key={part.lane?.id ?? ""}>
+                              {part.lane && (
+                                <LaneHeader
+                                  ctx={ctx}
+                                  lane={part.lane}
+                                  laneKey={laneKey}
+                                  count={laneCounts?.get(part.lane.id) ?? 0}
+                                  open={laneOpen}
+                                  hiddenStatus={laneHidden}
+                                  onToggle={() => view.toggle(laneKey)}
+                                  onNew={() => actions.newIn(part.lane!.path)}
+                                />
+                              )}
+                              {laneOpen && <ul className="flex flex-col gap-0.5">{list(part.sessions, !!part.lane)}</ul>}
+                            </li>
+                          )
+                        })
+                      : list(rows, false)}
                     {!showAll && preview.hidden > 0 && (
                       <li>
                         <button type="button" className={cn(row, "pl-6 text-xs text-muted-foreground")} data-tree-more={g.key} onClick={() => view.setExpanded(g.key, !full)}>
@@ -218,6 +301,8 @@ function SessionItem<S extends TreeSession>({
   status,
   actions,
   badge,
+  stem = null,
+  deep = false,
 }: {
   ctx: PluginContext
   s: S
@@ -225,6 +310,10 @@ function SessionItem<S extends TreeSession>({
   status: SessionStatus
   actions: SessionTreeActions
   badge?: ReactNode
+  /** Отметка ветки под родителем. */
+  stem?: BranchStem | null
+  /** Внутри полосы worktree: отступ глубже. */
+  deep?: boolean
 }) {
   const t = useT(ctx)
   const menu = (e: MouseEvent): MenuItem[] => {
@@ -255,10 +344,11 @@ function SessionItem<S extends TreeSession>({
   return (
     <button
       type="button"
-      className={cn(row, "pl-6", active && activeRow)}
+      className={cn(row, deep ? "pl-10" : "pl-6", active && activeRow)}
       data-tree-session={s.id}
       data-active={active || undefined}
       data-status={status}
+      data-tree-branch={stem ? `${stem.depth}:${stem.last ? "last" : "mid"}` : undefined}
       onClick={() => actions.open(s.id)}
       onAuxClick={(e) => {
         if (e.button === 1) actions.open(s.id, "new")
@@ -267,6 +357,15 @@ function SessionItem<S extends TreeSession>({
       onKeyDown={onKey}
       onContextMenu={(e) => ctx.ui.contextMenu(e, menu(e))}
     >
+      {stem && (
+        <span
+          aria-hidden
+          className="-mr-1 shrink-0 font-mono text-[calc(var(--spacing)*2.75)] leading-none text-muted-foreground"
+          style={{ marginLeft: sidebarPx((Math.min(stem.depth, 4) - 1) * 12) }}
+        >
+          {stem.last ? "└─" : "├─"}
+        </span>
+      )}
       <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || t("tree.untitled")}</span>
       {badge}
       {/* Справа, на месте точки состояния: ход идёт, то крутилка, иначе точка (ждёт, новый ответ). */}
@@ -276,36 +375,62 @@ function SessionItem<S extends TreeSession>({
   )
 }
 
-/** Заголовок группы-папки: свернуть/развернуть, «+»: новая сессия в папке, меню: копировать путь. */
-function GroupHeader({
+/** Значок группы: проект (значок и цвет из Hermes), источник (часы у Cron), папка. */
+function GroupIcon<S extends TreeSession>({ group }: { group: TreeGroup<S> }) {
+  if (group.source) {
+    const Icon = group.source === "cron" ? ClockIcon : RadioTowerIcon
+    return <Icon className="size-3.5 shrink-0" />
+  }
+  // Значок из таблицы значков Hermes (не новый компонент на каждый показ).
+  const icon = ((group.project && projectIcon(group.project.icon)) || FolderIcon) as unknown as ComponentType<Record<string, unknown>>
+  return createElement(icon, {
+    className: "size-3.5 shrink-0",
+    style: group.project?.color ? { color: group.project.color } : undefined,
+    "data-tree-project-icon": group.project ? (group.project.icon ?? "folder") : undefined,
+  })
+}
+
+/** Заголовок группы: свернуть/развернуть, «+»: новая сессия в папке группы, меню: новая сессия, путь. Источник: меню «Скрыть». */
+function GroupHeader<S extends TreeSession>({
   ctx,
-  cwd,
-  groupKey,
+  group,
   count,
   open,
   hiddenStatus,
   onToggle,
   onNew,
+  onHide,
 }: {
   ctx: PluginContext
-  cwd: string
-  groupKey: string
+  group: TreeGroup<S>
   count: number
   open: boolean
   hiddenStatus: SessionStatus
   onToggle: () => void
   onNew: () => void
+  /** Скрыть источник группы (фильтр «Вида»). */
+  onHide: () => void
 }) {
   const t = useT(ctx)
+  const cwd = group.cwd
+  const label = group.project?.name ?? (group.source ? sourceLabel(group.source) : folderName(cwd) || t("tree.noFolder"))
   return (
-    <div className="group/project relative" data-tree-group={groupKey} data-cwd={cwd}>
+    <div
+      className="group/project relative"
+      data-tree-group={group.key}
+      data-cwd={cwd || undefined}
+      data-tree-project={group.project?.key}
+      data-tree-source={group.source}
+    >
       <button
         type="button"
-        className={cn(row, "pr-7 text-xs font-medium text-muted-foreground")}
+        className={cn(row, cwd && "pr-7", "text-xs font-medium text-muted-foreground")}
         aria-expanded={open}
         onClick={onToggle}
         onContextMenu={(e) => {
           e.preventDefault()
+          if (group.source) return ctx.ui.contextMenu(e, [{ label: t("tree.hideSource", { source: label }), icon: EyeOffIcon, onSelect: onHide }])
+          if (!cwd) return
           ctx.ui.contextMenu(e, [
             { label: t("tree.newInFolder"), icon: PlusIcon, onSelect: onNew },
             { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, cwd, "pathCopied") },
@@ -313,17 +438,81 @@ function GroupHeader({
         }}
       >
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
-        <FolderIcon className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{folderName(cwd)}</span>
+        <GroupIcon group={group} />
+        <span className="min-w-0 flex-1 truncate">{label}</span>
         <StatusDot ctx={ctx} status={hiddenStatus} attr={{ "data-tree-group-status": hiddenStatus }} />
         <span className="shrink-0 tabular-nums opacity-70">{count}</span>
+      </button>
+      {cwd && (
+        <Tip content={t("tree.newInFolder")}>
+          <button
+            type="button"
+            className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/project:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
+            aria-label={t("tree.newInFolder")}
+            data-tree-group-new={cwd}
+            onClick={onNew}
+          >
+            <PlusIcon className="size-3.5" />
+          </button>
+        </Tip>
+      )}
+    </div>
+  )
+}
+
+/** Заголовок полосы проекта (основной каталог или worktree): свернуть, «+»: новая сессия в её папке. */
+function LaneHeader({
+  ctx,
+  lane,
+  laneKey,
+  count,
+  open,
+  hiddenStatus,
+  onToggle,
+  onNew,
+}: {
+  ctx: PluginContext
+  lane: Lane
+  laneKey: string
+  count: number
+  open: boolean
+  hiddenStatus: SessionStatus
+  onToggle: () => void
+  onNew: () => void
+}) {
+  const t = useT(ctx)
+  const Icon = lane.main ? GitBranchIcon : FolderGit2Icon
+  return (
+    <div className="group/lane relative" data-tree-lane={lane.path} data-tree-group={laneKey}>
+      <button
+        type="button"
+        className={cn(row, "pr-7 pl-6 text-xs text-muted-foreground")}
+        aria-expanded={open}
+        onClick={onToggle}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          ctx.ui.contextMenu(e, [
+            { label: t("tree.newInFolder"), icon: PlusIcon, onSelect: onNew },
+            { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, lane.path, "pathCopied") },
+          ])
+        }}
+      >
+        <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+        <Icon className="size-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{lane.label}</span>
+        {hiddenStatus === "working" ? (
+          <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : (
+          <StatusDot ctx={ctx} status={hiddenStatus} attr={{ "data-tree-group-status": hiddenStatus }} />
+        )}
+        {count > 0 && <span className="shrink-0 tabular-nums opacity-70">{count}</span>}
       </button>
       <Tip content={t("tree.newInFolder")}>
         <button
           type="button"
-          className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/project:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
+          className="absolute top-1/2 right-1 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground group-hover/lane:block hover:bg-sidebar-accent hover:text-foreground focus-visible:block"
           aria-label={t("tree.newInFolder")}
-          data-tree-group-new={cwd}
+          data-tree-group-new={lane.path}
           onClick={onNew}
         >
           <PlusIcon className="size-3.5" />

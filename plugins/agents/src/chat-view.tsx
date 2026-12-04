@@ -208,7 +208,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
       </label>
       <Composer
         ctx={ctx}
-        host={store.composerHost}
+        host={store.composerHostOf(`${agent?.id ?? ""}/`)}
         sessionId={null}
         value={text}
         onChange={setText}
@@ -339,17 +339,17 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
 }
 
 /** Картинки ответа или результата инструмента (`data:` из блоков `image`): щелчок: во весь экран. */
-function Images({ ctx, store, images }: { ctx: PluginContext; store: AgentsStore; images: string[] }) {
+function Images({ ctx, store, sid, images }: { ctx: PluginContext; store: AgentsStore; sid: string; images: string[] }) {
   return (
     <div className="flex flex-wrap gap-2" data-testid="agents-images">
       {images.map((src, i) => (
-        <MessageImage key={i} ctx={ctx} src={src} files={store.files} />
+        <MessageImage key={i} ctx={ctx} src={src} files={store.filesOf(sid)} />
       ))}
     </div>
   )
 }
 
-function UserBubble({ ctx, store, item, onUnqueue }: { ctx: PluginContext; store: AgentsStore; item: UserItem; onUnqueue?: () => void }) {
+function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; store: AgentsStore; sid: string; item: UserItem; onUnqueue?: () => void }) {
   const t = useT(ctx)
   return (
     <div data-hermes-item="user" data-queued={item.queued || undefined} className="group/msg flex flex-col items-end gap-1">
@@ -365,7 +365,7 @@ function UserBubble({ ctx, store, item, onUnqueue }: { ctx: PluginContext; store
         {item.images?.length ? (
           <div className={cn("flex flex-wrap justify-end gap-1.5", item.text && "mt-1.5")} data-testid="agents-user-images">
             {item.images.map((src, i) => (
-              <MessageImage key={`${i}-${src.slice(0, 80)}`} ctx={ctx} src={src} files={store.files} />
+              <MessageImage key={`${i}-${src.slice(0, 80)}`} ctx={ctx} src={src} files={store.filesOf(sid)} />
             ))}
           </div>
         ) : null}
@@ -459,7 +459,7 @@ function AssistantBlock({
           <Markdown ctx={ctx} text={item.text} media={item.streaming ? undefined : media} />
         </div>
       )}
-      {!!item.images?.length && <Images ctx={ctx} store={store} images={item.images} />}
+      {!!item.images?.length && <Images ctx={ctx} store={store} sid={sid} images={item.images} />}
       <div className="flex items-center gap-2">
         {item.outcome === "cancelled" && <span className="text-xs text-muted-foreground">{t("chat.cancelled")}</span>}
         {item.outcome && item.outcome !== "cancelled" && <span className="text-xs text-muted-foreground">{item.outcome}</span>}
@@ -503,14 +503,14 @@ const ItemView = memo(function ItemView({
 }) {
   switch (item.kind) {
     case "user":
-      return <UserBubble ctx={ctx} store={store} item={item} />
+      return <UserBubble ctx={ctx} store={store} sid={sid} item={item} />
     case "assistant":
       return <AssistantBlock ctx={ctx} store={store} sid={sid} item={item} reasoning={reasoning} answer={answer} last={last} busy={busy} />
     case "tool":
       return (
         <div className="flex min-w-0 flex-col gap-1.5">
           <ToolCard ctx={ctx} item={item} />
-          {!!item.images?.length && <Images ctx={ctx} store={store} images={item.images} />}
+          {!!item.images?.length && <Images ctx={ctx} store={store} sid={sid} images={item.images} />}
         </div>
       )
     case "notice":
@@ -685,7 +685,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         footer={
           <>
             {chat.queue.map(({ item }) => (
-              <UserBubble key={item.id} ctx={ctx} store={store} item={item} onUnqueue={() => store.unqueue(sid, item.id)} />
+              <UserBubble key={item.id} ctx={ctx} store={store} sid={sid} item={item} onUnqueue={() => store.unqueue(sid, item.id)} />
             ))}
             {chat.permissions.map((p) => (
               <PermissionCard key={p.requestId} ctx={ctx} store={store} sid={sid} p={p} />
@@ -702,7 +702,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         <WorkStack ctx={ctx} id={sid} running={s.running} status={turnStatus(s)} />
         <Composer
           ctx={ctx}
-          host={store.composerHost}
+          host={store.composerHostOf(sid)}
           sessionId={sid}
           value={draft}
           onChange={setDraft}

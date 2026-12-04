@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "../src/sources.ts"
+import { knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "../src/hermes/sources.ts"
 
 test("источник: окно, терминал и пустой это Hermes; остальные по имени", () => {
   for (const s of ["gui", "desktop", "local", "cli", "tui", "", "Desktop"]) assert.equal(sourceKey(s), "hermes", s)
