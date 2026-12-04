@@ -1,58 +1,115 @@
 //! Установка агентов из своего каталога (решение 12 плана `docs/plans/agent-chat.md`).
 //!
-//! Источник: встроенный список `SOURCES`, у каждого агента: репозиторий GitHub, релизы которого
-//! собирает наш workflow (для pi: форк `disaipe/pi-acp`, `nakama/README.md` в нём). В релизе
-//! `pi-acp.json` (версия, коммиты, архив, `sha256`, точка входа, нужный Node) и архив `.tar.gz`.
+//! Источник: встроенный список `SOURCES`, у агента одно из двух происхождений:
+//! - `GitHub`: репозиторий, релизы которого собирает наш workflow (для pi: форк `disaipe/pi-acp`,
+//!   `nakama/README.md` в нём). В релизе `pi-acp.json` (версия, коммиты, архив, `sha256`, точка
+//!   входа, нужный Node) и архив `.tar.gz` одним файлом без зависимостей;
+//! - `Npm`: пакет реестра npm (Claude Code: `@agentclientprotocol/claude-agent-acp`), последняя
+//!   версия из `registry.npmjs.org/<пакет>/latest`: архив с `integrity` (`sha512`), `bin`, `engines`.
+//!
 //! Последний релиз читается не чаще раза в `CHECK_EVERY` (или по кнопке) и кэшируется в
 //! `<app_data>/agents/catalog.json`; без сети: последний известный.
 //!
-//! Установка: архив скачивает ядро, сверяет размер и `sha256` до распаковки, распаковывает
-//! (только файлы и папки, без ссылок и выхода за папку) рядом и меняет папку агента
-//! `<app_data>/agents/<id>/` целиком; хранится только текущая версия. Запуск: найденный `node`
-//! и точка входа из архива; запись реестра с `source` одобряется вместе с диалогом установки.
+//! Установка: архив скачивает ядро, сверяет `sha256` (или `sha512` npm) до распаковки,
+//! распаковывает (только файлы и папки, без ссылок и выхода за папку) рядом; пакету npm затем
+//! `npm install --omit=dev --ignore-scripts` в его папке (зависимости из реестра, npm сверяет их
+//! суммы; скрипты установки не запускаются). Папка агента `<app_data>/agents/<id>/` меняется
+//! целиком; хранится только текущая версия. Запуск: найденный `node` и точка входа; запись
+//! реестра с `source` одобряется вместе с диалогом установки.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha512};
 
 use super::registry::{home, resolve};
 use super::{AgentError, ErrorCode, Result};
 use crate::files::write_atomic;
+
+/// Откуда берётся агент каталога.
+pub enum Origin {
+    /// Релизы GitHub: `repository` (`owner/repo`), описание версии `manifest` в релизе.
+    GitHub {
+        repository: &'static str,
+        manifest: &'static str,
+    },
+    /// Пакет реестра npm (`@scope/name`).
+    Npm { package: &'static str },
+}
 
 /// Агент каталога.
 pub struct Source {
     pub id: &'static str,
     pub name: &'static str,
     pub description: &'static str,
-    /// `owner/repo` на GitHub: релизы с описанием версии и архивом.
-    pub repository: &'static str,
-    /// Описание версии в релизе.
-    pub manifest: &'static str,
-    /// Программы, которые нужны агенту и ставятся отдельно (pi для pi-acp).
+    pub origin: Origin,
+    /// Программы, которые нужны агенту и ставятся отдельно (pi для pi-acp, npm для пакетов npm).
     pub requires: &'static [&'static str],
 }
 
-pub const SOURCES: &[Source] = &[Source {
-    id: "pi",
-    name: "pi",
-    description: "pi coding agent through the ACP adapter pi-acp (nakama build)",
-    repository: "disaipe/pi-acp",
-    manifest: "pi-acp.json",
-    requires: &["pi"],
-}];
+pub const SOURCES: &[Source] = &[
+    Source {
+        id: "pi",
+        name: "pi",
+        description: "pi coding agent through the ACP adapter pi-acp (nakama build)",
+        origin: Origin::GitHub {
+            repository: "disaipe/pi-acp",
+            manifest: "pi-acp.json",
+        },
+        requires: &["pi"],
+    },
+    Source {
+        id: "claude",
+        name: "Claude Code",
+        description: "Claude Code through the official ACP adapter claude-agent-acp",
+        origin: Origin::Npm {
+            package: "@agentclientprotocol/claude-agent-acp",
+        },
+        requires: &["npm"],
+    },
+];
+
+impl Source {
+    /// Подпись источника: `owner/repo` или имя пакета npm.
+    pub fn repository(&self) -> &'static str {
+        match self.origin {
+            Origin::GitHub { repository, .. } => repository,
+            Origin::Npm { package } => package,
+        }
+    }
+
+    /// Страница источника для пользователя.
+    pub fn url(&self) -> String {
+        match self.origin {
+            Origin::GitHub { repository, .. } => format!("https://github.com/{repository}"),
+            Origin::Npm { package } => format!("https://www.npmjs.com/package/{package}"),
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self.origin {
+            Origin::GitHub { .. } => "github",
+            Origin::Npm { .. } => "npm",
+        }
+    }
+}
 
 /// Обновления проверяются не чаще (кнопка «Проверить обновления»: сразу).
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 3600);
 const MAX_MANIFEST: u64 = 64 << 10;
 const MAX_API: u64 = 1 << 20;
 const MAX_ARCHIVE: u64 = 64 << 20;
+/// Установка зависимостей пакета npm дольше не ждётся.
+const NPM_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const NPM_REGISTRY: &str = "https://registry.npmjs.org/";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Последний релиз источника.
@@ -65,8 +122,13 @@ pub struct Release {
     pub published_at: Option<String>,
     pub archive_name: String,
     pub archive_url: String,
+    /// Размер архива; у пакета npm неизвестен заранее (0).
     pub size: u64,
+    /// `sha256` архива GitHub; у пакета npm пусто (сумма в `integrity`).
     pub sha256: String,
+    /// `integrity` пакета npm (`sha512-<base64>`).
+    #[serde(default)]
+    pub integrity: Option<String>,
     /// Точка входа внутри архива (`pi-acp/index.js`).
     pub entry: String,
     /// Требование к Node (`>=22.19.0`).
@@ -85,6 +147,8 @@ pub struct Installed {
     pub tag: String,
     pub version: String,
     pub sha256: String,
+    #[serde(default)]
+    pub integrity: Option<String>,
     pub entry: String,
     pub installed_at: u64,
 }
@@ -108,7 +172,12 @@ pub struct Entry {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// `owner/repo` на GitHub или имя пакета npm.
     pub repository: String,
+    /// `github` или `npm`.
+    pub kind: String,
+    /// Страница источника.
+    pub url: String,
     pub latest: Option<Release>,
     /// Когда релизы проверены последний раз (мс от эпохи).
     pub checked_at: Option<u64>,
@@ -143,6 +212,8 @@ pub type Fetch = Box<dyn Fn(&str, u64) -> Result<Vec<u8>> + Send + Sync>;
 pub type VersionOf = Box<dyn Fn(&Path) -> Option<String> + Send + Sync>;
 /// Поиск программы по имени (`PATH`, затем `~/.local/bin`), подменяется в тестах.
 pub type Find = Box<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
+/// Установка зависимостей пакета: (`npm`, `node`, папка пакета), подменяется в тестах.
+pub type NpmInstall = Box<dyn Fn(&Path, &Path, &Path) -> Result<()> + Send + Sync>;
 
 pub struct Catalog {
     dir: PathBuf,
@@ -150,6 +221,7 @@ pub struct Catalog {
     fetch: Fetch,
     version_of: VersionOf,
     find: Find,
+    pub(crate) npm_install: NpmInstall,
     /// Одна установка за раз.
     installing: Mutex<()>,
 }
@@ -260,6 +332,7 @@ pub fn parse_release(release: &Value, manifest: &Value) -> Result<Release> {
         archive_url: url.to_string(),
         size,
         sha256: sha256.to_ascii_lowercase(),
+        integrity: None,
         entry: entry.to_string(),
         node: str_field(manifest, "node").map(str::to_string),
         tested_with: str_field(manifest, "testedWithPi").map(str::to_string),
@@ -268,6 +341,158 @@ pub fn parse_release(release: &Value, manifest: &Value) -> Result<Release> {
             .and_then(Value::as_str)
             .map(str::to_string),
     })
+}
+
+/// Последняя версия пакета npm (`<registry>/<пакет>/latest`) → `Release`. Точка входа: `bin`
+/// пакета внутри архива (`package/…`), архив только из `registry.npmjs.org`.
+pub fn parse_npm(meta: &Value) -> Result<Release> {
+    let bad = |m: &str| invalid(format!("bad npm package: {m}"));
+    let version = str_field(meta, "version").ok_or_else(|| bad("no version"))?;
+    let tarball = meta
+        .pointer("/dist/tarball")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("no tarball"))?;
+    if !tarball.starts_with(NPM_REGISTRY) || tarball.contains("/../") {
+        return Err(bad("the tarball is not on registry.npmjs.org"));
+    }
+    let integrity = meta
+        .pointer("/dist/integrity")
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad("no integrity"))?;
+    if sha512_of_integrity(integrity).is_none() {
+        return Err(bad("integrity is not sha512"));
+    }
+    let bin = match meta.get("bin") {
+        Some(Value::String(b)) => Some(b.as_str()),
+        Some(Value::Object(m)) => m.values().find_map(Value::as_str),
+        _ => None,
+    }
+    .ok_or_else(|| bad("no bin"))?;
+    let entry = format!("package/{}", bin.trim_start_matches("./"));
+    if !safe_relative(&entry) {
+        return Err(bad("bad bin"));
+    }
+    Ok(Release {
+        tag: version.to_string(),
+        version: version.to_string(),
+        published_at: None,
+        archive_name: tarball
+            .rsplit('/')
+            .next()
+            .unwrap_or("package.tgz")
+            .to_string(),
+        archive_url: tarball.to_string(),
+        size: 0,
+        sha256: String::new(),
+        integrity: Some(integrity.to_string()),
+        entry,
+        node: meta
+            .pointer("/engines/node")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        tested_with: None,
+        upstream_commit: None,
+    })
+}
+
+/// `sha512-<base64>` → 64 байта суммы.
+fn sha512_of_integrity(integrity: &str) -> Option<Vec<u8>> {
+    let b64 = integrity.strip_prefix("sha512-")?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    (bytes.len() == 64).then_some(bytes)
+}
+
+/// Архив сверяется с суммой релиза до распаковки: `integrity` npm или размер и `sha256`.
+pub fn verify(release: &Release, bytes: &[u8]) -> Result<()> {
+    if let Some(integrity) = &release.integrity {
+        let want = sha512_of_integrity(integrity).ok_or_else(|| invalid("bad integrity"))?;
+        if Sha512::digest(bytes).as_slice() != want.as_slice() {
+            return Err(invalid(format!("archive sha512 differs from {integrity}")));
+        }
+        return Ok(());
+    }
+    if bytes.len() as u64 != release.size {
+        return Err(invalid(format!(
+            "archive size {} instead of {}",
+            bytes.len(),
+            release.size
+        )));
+    }
+    let sum = sync_proto::content_hash(bytes);
+    if sum != release.sha256 {
+        return Err(invalid(format!(
+            "archive sha256 {sum} instead of {}",
+            release.sha256
+        )));
+    }
+    Ok(())
+}
+
+/// `npm install --omit=dev --ignore-scripts` в папке пакета: зависимости из реестра (npm сверяет
+/// их суммы), скрипты установки не запускаются; `node` первым в `PATH` (npm запускается им).
+fn npm_install(npm: &Path, node: &Path, dir: &Path) -> Result<()> {
+    let mut path = node
+        .parent()
+        .map(|d| d.as_os_str().to_owned())
+        .unwrap_or_default();
+    if let Some(old) = std::env::var_os("PATH") {
+        path.push(":");
+        path.push(old);
+    }
+    let mut child = Command::new(npm)
+        .args([
+            "install",
+            "--omit=dev",
+            "--ignore-scripts",
+            "--no-audit",
+            "--no-fund",
+            "--no-package-lock",
+            "--loglevel=error",
+        ])
+        .current_dir(dir)
+        .env("PATH", path)
+        .env("NO_UPDATE_NOTIFIER", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| io(format!("npm: {e}")))?;
+    let mut stderr = child.stderr.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(s) = stderr.as_mut() {
+            let _ = s.read_to_string(&mut text);
+        }
+        text
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(io)? {
+            break status;
+        }
+        if started.elapsed() > NPM_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io("npm install did not finish in time"));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let text = reader.join().unwrap_or_default();
+    if !status.success() {
+        let tail: String = text
+            .chars()
+            .rev()
+            .take(1500)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        return Err(io(format!(
+            "npm install failed ({status}): {}",
+            tail.trim()
+        )));
+    }
+    Ok(())
 }
 
 /// Версия подходит под требование (`>=22.19.0`); непонятное требование не мешает.
@@ -320,6 +545,7 @@ impl Catalog {
             fetch,
             version_of,
             find,
+            npm_install: Box::new(npm_install),
             installing: Mutex::new(()),
         }
     }
@@ -352,21 +578,30 @@ impl Catalog {
         }
     }
 
-    /// Последний релиз источника из GitHub.
+    /// Последний релиз источника: GitHub или реестр npm.
     fn fetch_release(&self, src: &Source) -> Result<Release> {
-        let api = format!(
-            "https://api.github.com/repos/{}/releases/latest",
-            src.repository
-        );
+        let (repository, manifest_name) = match src.origin {
+            Origin::GitHub {
+                repository,
+                manifest,
+            } => (repository, manifest),
+            Origin::Npm { package } => {
+                let url = format!("{NPM_REGISTRY}{package}/latest");
+                let meta: Value =
+                    serde_json::from_slice(&(self.fetch)(&url, MAX_API)?).map_err(io)?;
+                return parse_npm(&meta);
+            }
+        };
+        let api = format!("https://api.github.com/repos/{repository}/releases/latest");
         let release: Value = serde_json::from_slice(&(self.fetch)(&api, MAX_API)?).map_err(io)?;
         let manifest_url = release
             .get("assets")
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .find(|a| str_field(a, "name") == Some(src.manifest))
+            .find(|a| str_field(a, "name") == Some(manifest_name))
             .and_then(|a| str_field(a, "browser_download_url"))
-            .ok_or_else(|| invalid(format!("the release has no {}", src.manifest)))?
+            .ok_or_else(|| invalid(format!("the release has no {manifest_name}")))?
             .to_string();
         let manifest: Value =
             serde_json::from_slice(&(self.fetch)(&manifest_url, MAX_MANIFEST)?).map_err(io)?;
@@ -456,7 +691,9 @@ impl Catalog {
                     id: src.id.into(),
                     name: src.name.into(),
                     description: src.description.into(),
-                    repository: src.repository.into(),
+                    repository: src.repository().into(),
+                    kind: src.kind().into(),
+                    url: src.url(),
                     checked_at: cache.checked_at.get(src.id).copied(),
                     error: cache.errors.get(src.id).cloned(),
                     dir: self.agent_dir(src.id).display().to_string(),
@@ -501,20 +738,14 @@ impl Catalog {
             return Err(invalid("the archive is too large"));
         }
         let bytes = (self.fetch)(&release.archive_url, MAX_ARCHIVE)?;
-        if bytes.len() as u64 != release.size {
-            return Err(invalid(format!(
-                "archive size {} instead of {}",
-                bytes.len(),
-                release.size
-            )));
-        }
-        let sum = sync_proto::content_hash(&bytes);
-        if sum != release.sha256 {
-            return Err(invalid(format!(
-                "archive sha256 {sum} instead of {}",
-                release.sha256
-            )));
-        }
+        verify(&release, &bytes)?;
+        let npm = match src.origin {
+            Origin::Npm { .. } => Some(
+                (self.find)("npm")
+                    .ok_or_else(|| AgentError::new(ErrorCode::NotFound, "npm is missing"))?,
+            ),
+            Origin::GitHub { .. } => None,
+        };
         fs::create_dir_all(&self.dir).map_err(io)?;
         let target = self.agent_dir(id);
         let fresh = self.dir.join(format!("{id}.new"));
@@ -527,10 +758,14 @@ impl Catalog {
             if !fresh.join(&release.entry).is_file() {
                 return Err(invalid(format!("archive has no {}", release.entry)));
             }
+            if let Some(npm) = &npm {
+                (self.npm_install)(npm, &node, &fresh.join("package"))?;
+            }
             let meta = Installed {
                 tag: release.tag.clone(),
                 version: release.version.clone(),
                 sha256: release.sha256.clone(),
+                integrity: release.integrity.clone(),
                 entry: release.entry.clone(),
                 installed_at: now_ms(),
             };
@@ -636,6 +871,43 @@ pub(crate) mod tests {
             m[key] = value;
             assert!(parse_release(&release, &m).is_err(), "{key}");
         }
+    }
+
+    pub fn npm_meta(version: &str, archive: &[u8]) -> Value {
+        let integrity = format!(
+            "sha512-{}",
+            base64::engine::general_purpose::STANDARD.encode(Sha512::digest(archive))
+        );
+        json!({
+            "name": "@agentclientprotocol/claude-agent-acp", "version": version,
+            "bin": {"claude-agent-acp": "dist/index.js"}, "engines": {"node": ">=22"},
+            "dist": {"integrity": integrity, "tarball": format!("{NPM_REGISTRY}@agentclientprotocol/claude-agent-acp/-/claude-agent-acp-{version}.tgz")}
+        })
+    }
+
+    #[test]
+    fn npm_package_is_checked() {
+        let meta = npm_meta("0.114.0", b"x");
+        let r = parse_npm(&meta).unwrap();
+        assert_eq!(r.tag, "0.114.0");
+        assert_eq!(r.entry, "package/dist/index.js");
+        assert_eq!(r.node.as_deref(), Some(">=22"));
+        assert!(r.sha256.is_empty() && r.size == 0);
+        verify(&r, b"x").unwrap();
+        assert!(verify(&r, b"y").is_err(), "другая сумма");
+        for (pointer, value) in [
+            ("/dist/tarball", json!("https://example.com/a.tgz")),
+            ("/dist/integrity", json!("sha1-abc")),
+            ("/bin", json!("../evil.js")),
+            ("/bin", json!(null)),
+        ] {
+            let mut m = meta.clone();
+            *m.pointer_mut(pointer).unwrap() = value;
+            assert!(parse_npm(&m).is_err(), "{pointer}");
+        }
+        let mut m = meta.clone();
+        m["bin"] = json!("./cli.js");
+        assert_eq!(parse_npm(&m).unwrap().entry, "package/cli.js");
     }
 
     #[test]

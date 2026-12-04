@@ -467,6 +467,7 @@ fn fake_catalog(
         Box::new(move |name| match name {
             "node" => Some(PathBuf::from("/bin/sh")),
             "pi" if with_pi => Some(bin.join("pi")),
+            "npm" => Some(bin.join("npm")),
             _ => None,
         }),
     )
@@ -632,6 +633,75 @@ fn catalog_without_pi_or_network() {
     let pi = &state.catalog("agents", true)[0];
     assert_eq!(pi.latest.as_ref().unwrap().tag, "nakama-a-1");
     assert!(pi.error.is_some());
+}
+
+#[test]
+fn catalog_installs_npm_package_with_dependencies() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let files = Arc::new(Mutex::new(HashMap::new()));
+    let archive = catalog::tests::targz(
+        &[
+            ("package/dist/index.js", "claude"),
+            ("package/package.json", "{}"),
+        ],
+        None,
+    );
+    let meta = catalog::tests::npm_meta("0.114.0", &archive);
+    {
+        let mut f = files.lock().unwrap();
+        f.insert(
+            "https://registry.npmjs.org/@agentclientprotocol/claude-agent-acp/latest".into(),
+            meta.to_string().into_bytes(),
+        );
+        f.insert(
+            meta["dist"]["tarball"].as_str().unwrap().into(),
+            archive.clone(),
+        );
+    }
+    let mut cat = fake_catalog(dir, files.clone(), Arc::new(Mutex::new(0)), true);
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    let r = ran.clone();
+    cat.npm_install = Box::new(move |npm, node, pkg| {
+        r.lock()
+            .unwrap()
+            .push((npm.to_path_buf(), node.to_path_buf(), pkg.to_path_buf()));
+        fs::create_dir_all(pkg.join("node_modules/dep")).unwrap();
+        Ok(())
+    });
+    let state = AgentsState::with_catalog(Registry::load(dir.join("acp.json")), cat);
+    let claude = state
+        .catalog("agents", true)
+        .into_iter()
+        .find(|e| e.id == "claude")
+        .unwrap();
+    assert_eq!(claude.kind, "npm");
+    assert_eq!(claude.latest.as_ref().unwrap().tag, "0.114.0");
+    assert!(claude.ready, "{:?}", claude.requirements);
+    let info = state.install("agents", "claude", "0.114.0", None).unwrap();
+    let entry = dir.join("agents/claude/package/dist/index.js");
+    assert_eq!(info.record.args, vec![entry.display().to_string()]);
+    assert_eq!(info.record.name, "Claude Code");
+    assert!(dir.join("agents/claude/package/node_modules/dep").is_dir());
+    let ran = ran.lock().unwrap();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].0, dir.join("bin/npm"));
+    assert!(ran[0].2.ends_with("claude.new/package"), "{:?}", ran[0].2);
+
+    // Архив с другой суммой не ставится.
+    files.lock().unwrap().insert(
+        meta["dist"]["tarball"].as_str().unwrap().into(),
+        b"other".to_vec(),
+    );
+    state.uninstall("agents", "claude").unwrap();
+    assert_eq!(
+        state
+            .install("agents", "claude", "0.114.0", None)
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    assert!(!dir.join("agents/claude").exists());
 }
 
 /// Настоящий агент (например, локальная сборка `pi-acp`): `initialize`, новая сессия во

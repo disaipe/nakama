@@ -49,6 +49,8 @@ notify-rust = "~4.12"
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
 semver = "1"
+# Сумма sha512 пакета npm (`integrity`).
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

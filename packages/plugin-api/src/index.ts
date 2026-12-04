@@ -1794,8 +1794,12 @@ export interface AgentRelease {
   publishedAt: string | null
   archiveName: string
   archiveUrl: string
+  /** Размер архива; у пакета npm заранее неизвестен (0). */
   size: number
+  /** `sha256` архива релиза GitHub; у пакета npm пусто. */
   sha256: string
+  /** `integrity` пакета npm (`sha512-…`). */
+  integrity: string | null
   /** Точка входа внутри архива. */
   entry: string
   /** Требование к Node (`>=22.19.0`). */
@@ -1810,14 +1814,18 @@ export interface AgentCatalogEntry {
   id: string
   name: string
   description: string
-  /** `owner/repo` на GitHub. */
+  /** `owner/repo` на GitHub или имя пакета npm. */
   repository: string
+  /** Происхождение: релизы GitHub или пакет npm (зависимости ставит `npm install --ignore-scripts`). */
+  kind: "github" | "npm"
+  /** Страница источника. */
+  url: string
   latest: AgentRelease | null
   /** Когда релизы проверены последний раз (мс от эпохи). */
   checkedAt: number | null
   /** Последняя проверка не удалась (показан последний известный релиз). */
   error: string | null
-  installed: { tag: string; version: string; sha256: string; entry: string; installedAt: number } | null
+  installed: { tag: string; version: string; sha256: string; integrity: string | null; entry: string; installedAt: number } | null
   /** Папка установки и программа запуска (`node`). */
   dir: string
   program: string | null

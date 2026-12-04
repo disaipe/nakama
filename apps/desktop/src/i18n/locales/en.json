@@ -177,6 +177,7 @@
     "installTitle": "Install the agent “{{name}}”?",
     "updateTitle": "Update the agent “{{name}}” to {{version}}?",
     "installDescription": "The plugin “{{plugin}}” asks to {{action}} an agent. nakama will download this program and run it with your rights: it can run commands and change files in the session folders.\n\nSource: github.com/{{repository}}, release {{tag}}\nVersion: {{version}}\nArchive: {{archive}}\nsha256: {{sha256}}\nInto: {{dir}}\nRun: {{command}}\nEnvironment file: {{envFile}}\n\nThe archive is checked against sha256 before unpacking. Running this program will be allowed without a separate question.",
+    "installDescriptionNpm": "The plugin “{{plugin}}” asks to {{action}} an agent. nakama will download this npm package, install its dependencies and run it with your rights: it can run commands and change files in the session folders.\n\nSource: npmjs.com/package/{{package}}\nVersion: {{version}}\nArchive: {{archive}}\nsha512: {{integrity}}\nInto: {{dir}}\nRun: {{command}}\nEnvironment file: {{envFile}}\n\nThe archive is checked against sha512 before unpacking. Then npm installs the dependencies from registry.npmjs.org (npm checks their sums; install scripts are not run). Running this program will be allowed without a separate question.",
     "noEnvFile": "none",
     "install": "Install",
     "update": "Update",

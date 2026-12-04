@@ -184,18 +184,31 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
       const update = !!entry.installed
       const ok = await confirm(id, {
         title: i18n.t(update ? "agents.updateTitle" : "agents.installTitle", { name: entry.name, version: latest.version }),
-        description: i18n.t("agents.installDescription", {
-          plugin: name,
-          action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
-          repository: entry.repository,
-          tag: latest.tag,
-          version: latest.upstreamCommit ? `${latest.version} (upstream ${latest.upstreamCommit.slice(0, 7)})` : latest.version,
-          archive: `${latest.archiveName}, ${kilobytes(latest.size)}`,
-          sha256: latest.sha256,
-          dir: entry.dir,
-          command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
-          envFile: envFile || i18n.t("agents.noEnvFile"),
-        }),
+        description:
+          entry.kind === "npm"
+            ? i18n.t("agents.installDescriptionNpm", {
+                plugin: name,
+                action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
+                package: entry.repository,
+                version: latest.version,
+                archive: latest.archiveName,
+                integrity: latest.integrity ?? "",
+                dir: entry.dir,
+                command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
+                envFile: envFile || i18n.t("agents.noEnvFile"),
+              })
+            : i18n.t("agents.installDescription", {
+                plugin: name,
+                action: i18n.t(update ? "agents.actionUpdate" : "agents.actionInstall"),
+                repository: entry.repository,
+                tag: latest.tag,
+                version: latest.upstreamCommit ? `${latest.version} (upstream ${latest.upstreamCommit.slice(0, 7)})` : latest.version,
+                archive: `${latest.archiveName}, ${kilobytes(latest.size)}`,
+                sha256: latest.sha256,
+                dir: entry.dir,
+                command: commandLine(program, [`${entry.dir}/${latest.entry}`]),
+                envFile: envFile || i18n.t("agents.noEnvFile"),
+              }),
         confirmLabel: i18n.t(update ? "agents.update" : "agents.install"),
       })
       if (!ok) throw new AgentError("declined", "the user declined the installation")
