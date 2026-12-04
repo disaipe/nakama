@@ -26,7 +26,8 @@ import {
   parseSessions,
   setConfigValue,
   startTurn,
-  terminalLogin,
+  authState,
+  terminalLogins,
   type AcpChat,
   type AcpForm,
   type AcpSession,
@@ -807,6 +808,15 @@ export class AgentsStore {
       this.changed()
     })
     this.ctx.agents.onEvent(agent, (e) => {
+      // Агент сам сообщает, есть ли вход (claude-agent-acp): плашка «нужен вход» сразу, без хода.
+      const auth = authState(e.method, e.params)
+      if (auth !== null) {
+        if (c.needsLogin !== !auth) {
+          c.needsLogin = !auth
+          this.changed()
+        }
+        return
+      }
       if (e.method !== "session/update") return
       const sid = typeof e.params.sessionId === "string" ? e.params.sessionId : null
       if (!sid) return
@@ -878,16 +888,20 @@ export class AgentsStore {
     return true
   }
 
-  /** Команда входа агента в терминале (способ `terminal` из `initialize`); `null`: нет способа или терминала. */
-  loginCommand(agent: string): string | null {
+  /**
+   * Способы входа агента в терминале (`terminal` из `initialize`: у pi один, у Claude Code подписка
+   * и консоль Anthropic); пусто: нет способа или нет плагина «Терминал».
+   */
+  loginMethods(agent: string): { id: string; name: string; command: string }[] {
     const a = this.info(agent)
-    if (!a?.program || !this.ctx.commands.has(TERMINAL_INSERT)) return null
-    return terminalLogin(this.conns.get(agent)?.status?.authMethods, a.program, a.args)
+    if (!a?.program || !this.ctx.commands.has(TERMINAL_INSERT)) return []
+    return terminalLogins(this.conns.get(agent)?.status?.authMethods, a.program, a.args)
   }
 
-  /** Вход: команда агента во встроенном терминале; после входа: «Перезапустить агента». */
-  async login(agent: string): Promise<void> {
-    const command = this.loginCommand(agent)
+  /** Вход: команда агента во встроенном терминале (`method`: id способа, иначе первый); затем «Перезапустить агента». */
+  async login(agent: string, method?: string): Promise<void> {
+    const methods = this.loginMethods(agent)
+    const command = (methods.find((m) => m.id === method) ?? methods[0])?.command
     if (!command) return
     try {
       await this.ctx.commands.execute(TERMINAL_INSERT, command, { run: true })

@@ -1,6 +1,6 @@
 # Agents
 
-Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `pi-acp` adapter first, others later. All agents of the «Agents» page run at the same time on this computer, each as a process kept by nakama; their sessions are in one list.
+Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `pi-acp` adapter and Claude Code through `claude-agent-acp`, others later. All agents of the «Agents» page run at the same time on this computer, each as a process kept by nakama; their sessions are in one list.
 
 ## Features
 
@@ -23,7 +23,7 @@ Chat with AI agents that speak the Agent Client Protocol (ACP): pi through the `
   - **Attachments**: the paperclip: files in the system dialog (several at once), Ctrl+V: a picture from the clipboard or files copied in the file manager. Attachments are shown above the field, the cross removes one. Pictures (png, jpg, gif, webp; up to 20 MB) go to the model if the agent accepts pictures, other files go to the agent as links (`resource_link`, the agent reads the file itself). Only files chosen in the dialog or copied by you can be attached by path.
   - **Draft**: the unsent text of each session (and of the new session form) survives switching tabs and restarting nakama.
   - **While the agent works**: a line above the field «Working · → tool»; a message sent meanwhile waits in the queue and goes to the agent when the turn ends (a bubble «queued» under the chat, the cross removes it; it moves into the chat when its turn starts). «Stop» (the square in place of «Send» while the field is empty) or Esc stops the turn; with typed text that place holds «Queue the message».
-- **The agent is not ready** (no model or key): a notice above the chat with «Sign in in the terminal» (the agent's own sign-in, in pi: `/login`, in the built-in terminal), «Agents» and «Restart the agent».
+- **The agent is not ready** (no model or key): a notice above the chat with «Sign in in the terminal» (the agent's own sign-in, in pi: `/login`, in the built-in terminal; Claude Code has two: «Sign in: Claude Subscription» and «Sign in: Anthropic Console»), «Agents» and «Restart the agent». Claude Code tells right away that it has no sign-in, before the first message.
 - **The agent asks** (a pi extension asks for text, a choice or a confirmation; the agent asks for permission): a card at the end of the chat with the fields, «Send» and «Decline» (or the agent's options).
 
 ## The «Agents» page
@@ -32,6 +32,7 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 
 - **pi** (the `pi-acp` adapter, nakama build from `disaipe/pi-acp`): «Install» shows a nakama dialog with the release, its `sha256`, the folder and the command; nakama downloads the archive, checks the sum and installs it into its data folder. «Update to …» appears when a newer release exists (checked when the space opens, at most every 6 hours, or with «Check for updates»); only the current version is kept. «Remove» removes the installation; conversations stay with pi.
 - pi itself and Node.js (version from the release) are installed separately: the card tells what is missing.
+- **Claude Code** (the official ACP adapter `@agentclientprotocol/claude-agent-acp` from npm): «Install» shows a nakama dialog with the package version and its `sha512`; nakama downloads the package, checks the sum, then `npm install --omit=dev --ignore-scripts` installs its dependencies (about 475 MB: Claude Code itself comes with them). Node.js and npm are needed. Sign in with a Claude subscription or the Anthropic Console in the terminal, or put `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` into the environment file of the card. The permission mode (Manual, Accept edits, Plan, Auto, Bypass permissions) and the other session settings of Claude are buttons above the chat.
 - **Environment file** of each agent: `KEY=VALUE` lines with its keys and tokens (for example, `ANTHROPIC_OAUTH_TOKEN`); nakama reads it on every start, the plugin does not see the values.
 - **Own command**: an agent that is not in the list (program, arguments, environment file). Its first start asks for permission in a nakama dialog; any change asks again.
 - **All agents run at once**: each card shows its own state («running, sessions: N», «sign-in needed»…) and «Restart»; restarting one agent does not touch the chats of the others. A tab remembers the agent of its session.
@@ -45,7 +46,7 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 
 - **Pictures from the agent** (a screenshot, an image file the agent read): under the reply or the tool card; a click opens the picture over the whole window.
 
-Not yet: the ACP catalog (Claude Code, Codex and others), the agent's plan, «Retry» and rewinding to a message (ACP has no rewind).
+Not yet: other agents of the ACP catalog (Codex and others), the agent's plan, «Retry» and rewinding to a message (ACP has no rewind).
 
 ## Development
 

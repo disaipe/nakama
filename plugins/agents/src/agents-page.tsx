@@ -11,6 +11,7 @@ import { ArrowUpCircleIcon, BotIcon, ExternalLinkIcon, LogInIcon, PlusIcon, Refr
 
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
+import { LoginButtons } from "./chat-view.tsx"
 import { splitArgs, type AgentsStore } from "./store.ts"
 
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
@@ -18,8 +19,8 @@ const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, (
 type T = ReturnType<typeof useT>
 
 /** Агенты каталога и программы с переводом описания и подсказки установки. */
-const KNOWN = ["pi"]
-const KNOWN_PROGRAMS = ["node", "pi"]
+const KNOWN = ["pi", "claude"]
+const KNOWN_PROGRAMS = ["node", "pi", "npm"]
 
 /** Дата и время по-местному: «3 дек., 14:20». */
 const when = (ctx: PluginContext, ms: number | string | null | undefined) => {
@@ -142,7 +143,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-card" data-agent={entry.id} data-state={state}>
       <div className="flex items-start gap-3">
-        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted font-bold">{entry.name === "pi" ? "π" : <BotIcon className="size-4" />}</div>
+        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted font-bold">{entry.id === "pi" ? "π" : entry.id === "claude" ? "C" : <BotIcon className="size-4" />}</div>
         <div className="flex min-w-0 grow flex-col gap-0.5">
           <div className="flex flex-wrap items-baseline gap-2 font-semibold">
             {entry.name}
@@ -156,7 +157,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
           </div>
           <p className="text-sm text-muted-foreground">
             {KNOWN.includes(entry.id) ? t(`agents.catalog.${entry.id}`) : entry.description}{" "}
-            <a className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" href={`https://github.com/${entry.repository}`} target="_blank" rel="noreferrer">
+            <a className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" href={entry.url} target="_blank" rel="noreferrer">
               {entry.repository}
               <ExternalLinkIcon className="size-3" />
             </a>
@@ -206,11 +207,13 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
           <p>
             {busy
               ? t("agents.updateBusy")
-              : t("agents.updateAvailable", {
-                  version: latest.version,
-                  date: when(ctx, latest.publishedAt),
-                  upstream: latest.upstreamCommit?.slice(0, 7) ?? "",
-                })}
+              : latest.upstreamCommit
+                ? t("agents.updateAvailable", {
+                    version: latest.version,
+                    date: when(ctx, latest.publishedAt),
+                    upstream: latest.upstreamCommit.slice(0, 7),
+                  })
+                : t("agents.updateAvailablePlain", { version: latest.version })}
           </p>
         </Plate>
       )}
@@ -220,11 +223,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
             <b className="font-medium">{t("login.needed")}</b> {t("login.hint")}
           </p>
           <div className="flex flex-wrap gap-2">
-            {store.loginCommand(agent.id) && (
-              <Button size="sm" onClick={() => void store.login(agent.id)}>
-                {t("login.terminal")}
-              </Button>
-            )}
+            <LoginButtons ctx={ctx} store={store} agent={agent.id} />
             <Button size="sm" variant="outline" onClick={() => void store.reconnect(agent.id)}>
               {t("login.restart")}
             </Button>
@@ -239,7 +238,7 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
             [
               t("agents.version"),
               <>
-                {entry.installed.version}, {entry.installed.tag}
+                {entry.installed.tag === entry.installed.version ? entry.installed.version : `${entry.installed.version}, ${entry.installed.tag}`}
                 {latest?.testedWith && !entry.update ? `, ${t("agents.testedWith", { version: latest.testedWith })}` : ""}
               </>,
             ],

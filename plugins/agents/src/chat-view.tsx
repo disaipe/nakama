@@ -41,6 +41,18 @@ import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
 
 /** Состояние агента над чатом: не запущен, запускается, упал, нужен вход. */
+/** Кнопки входа в терминале: одна «Войти в терминале» или по кнопке на способ агента. */
+export function LoginButtons({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: string }) {
+  const t = useT(ctx)
+  const methods = store.loginMethods(agent)
+  return methods.map((m, i) => (
+    <Button key={m.id} size="sm" variant={i ? "outline" : "default"} data-testid="agents-login" data-method={m.id} onClick={() => void store.login(agent, m.id)}>
+      <TerminalIcon />
+      {methods.length > 1 ? t("login.method", { name: m.name }) : t("login.terminal")}
+    </Button>
+  ))
+}
+
 export function AgentBanner({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: string | null }) {
   const t = useT(ctx)
   useStore(store)
@@ -54,7 +66,7 @@ export function AgentBanner({ ctx, store, agent }: { ctx: PluginContext; store: 
     </Button>
   )
   if (c && agent && c.needsLogin) {
-    const login = store.loginCommand(agent)
+    const login = store.loginMethods(agent).length > 0
     return (
       <div data-testid="agents-banner" data-kind="login" className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
         <div className="flex items-center gap-2 font-medium">
@@ -63,12 +75,7 @@ export function AgentBanner({ ctx, store, agent }: { ctx: PluginContext; store: 
         </div>
         <p className="text-xs text-muted-foreground">{t("login.hint")}</p>
         <div className="flex flex-wrap gap-2">
-          {login && (
-            <Button size="sm" data-testid="agents-login" onClick={() => void store.login(agent)}>
-              <TerminalIcon />
-              {t("login.terminal")}
-            </Button>
-          )}
+          <LoginButtons ctx={ctx} store={store} agent={agent} />
           {settings}
           <Button size="sm" variant={login ? "outline" : "default"} data-testid="agents-restart" onClick={() => void store.reconnect(agent)}>
             {t("login.restart")}
@@ -216,6 +223,24 @@ const CHAT_PAGE_ID = "chat"
 function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; option: AcpConfigOption; icon?: React.ReactNode; onPick: (value: string) => void }) {
   const t = useT(ctx)
   const current = option.options.find((o) => o.value === option.currentValue)
+  // Выключатель (`on`/`off`, у Claude: «Fast mode», «Ultracode»): имя кнопкой, щелчок переключает.
+  const values = option.options.map((o) => o.value).sort().join(",")
+  if (!icon && values === "off,on") {
+    const on = option.currentValue === "on"
+    return (
+      <button
+        type="button"
+        data-config={option.id}
+        data-on={on || undefined}
+        aria-pressed={on}
+        title={`${option.description ?? option.name}: ${current?.name ?? option.currentValue}`}
+        className={cn("shrink-0 rounded px-1 hover:bg-muted hover:text-foreground", on ? "bg-muted text-foreground" : "text-muted-foreground/70")}
+        onClick={() => onPick(on ? "off" : "on")}
+      >
+        {option.name}
+      </button>
+    )
+  }
   const pick = async () => {
     const r = await ctx.ui.quickPick({
       placeholder: t("config.choose", { name: option.name }),
@@ -232,7 +257,9 @@ function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; optio
       onClick={() => void pick()}
     >
       {icon}
-      <span className="truncate">{current?.name ?? option.currentValue}</span>
+      {/* Без значка подпись с именем настройки: «Off» или «Default» сами по себе непонятны. */}
+      {!icon && <span className="truncate text-muted-foreground/70">{option.name}:</span>}
+      <span className="shrink-0">{current?.name ?? option.currentValue}</span>
       <ChevronDownIcon className="size-3 shrink-0" />
     </button>
   )
