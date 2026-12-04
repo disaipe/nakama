@@ -5,7 +5,9 @@ import { BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { SessionTree } from "@nakama/agent-chat/session-tree-view.tsx"
-import { agentGlyph, CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
+import { AgentIcon } from "./agent-icon.tsx"
+import { agentIconComponent } from "./agent-icon-menu.ts"
+import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
 
 /**
  * Секция «Сессии»: общее дерево пакета (как у hermes): сессии всех агентов, группы по папкам,
@@ -57,7 +59,12 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
             label: t("view.agents"),
             icon: BotIcon,
             items: [
-              ...store.agents.map((a) => ({ label: a.name, checked: !hidden.includes(a.id), onSelect: () => store.setAgentHidden(a.id) })),
+              ...store.agents.map((a) => ({
+                label: a.name,
+                icon: agentIconComponent(a.source, a.name),
+                checked: !hidden.includes(a.id),
+                onSelect: () => store.setAgentHidden(a.id),
+              })),
               { type: "separator" as const },
               { label: t("view.agentsAll"), icon: EyeIcon, disabled: !hidden.length, onSelect: () => store.showAllAgents() },
             ],
@@ -66,15 +73,10 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
       : []
     const badge = (s: AgentTreeSession) => {
       if (!many) return null
-      const name = store.info(s.agent)?.name ?? ""
+      const info = store.info(s.agent)
       return (
-        <span
-          role="img"
-          aria-label={name}
-          data-tree-agent={s.agent}
-          className="grid size-4 shrink-0 place-items-center rounded bg-sidebar-accent text-[calc(var(--spacing)*2.5)] leading-none font-semibold text-muted-foreground"
-        >
-          {agentGlyph(name)}
+        <span data-tree-agent={s.agent} className="inline-grid shrink-0">
+          <AgentIcon source={info?.source} name={info?.name ?? ""} className="size-4" />
         </span>
       )
     }

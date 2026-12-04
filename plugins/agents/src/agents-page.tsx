@@ -7,11 +7,12 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { useT, type AgentCatalogEntry, type AgentInfo, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { ArrowUpCircleIcon, BotIcon, ExternalLinkIcon, LogInIcon, PlusIcon, RefreshCwIcon, TrashIcon, TriangleAlertIcon } from "lucide-react"
+import { ArrowUpCircleIcon, ExternalLinkIcon, LogInIcon, PlusIcon, RefreshCwIcon, TrashIcon, TriangleAlertIcon } from "lucide-react"
 
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { Progress } from "@nakama/agent-chat/ui/progress.tsx"
+import { AgentIcon } from "./agent-icon.tsx"
 import { LoginButtons } from "./chat-view.tsx"
 import { splitArgs, type AgentsStore } from "./store.ts"
 
@@ -175,7 +176,9 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-card" data-agent={entry.id} data-state={state}>
       <div className="flex items-start gap-3">
-        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted font-bold">{entry.id === "pi" ? "π" : entry.id === "claude" ? "C" : <BotIcon className="size-4" />}</div>
+        <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
+          <AgentIcon source={entry.id} name={entry.name} className={entry.id === "pi" ? "size-9" : "size-6"} />
+        </div>
         <div className="flex min-w-0 grow flex-col gap-0.5">
           <div className="flex flex-wrap items-baseline gap-2 font-semibold">
             {entry.name}
@@ -319,7 +322,8 @@ function CustomCard({ ctx, store, agent }: { ctx: PluginContext; store: AgentsSt
   const conn = store.conn(agent.id)
   return (
     <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-custom" data-agent={agent.id}>
-      <div className="flex flex-wrap items-baseline gap-2 font-semibold">
+      <div className="flex flex-wrap items-center gap-2 font-semibold">
+        <AgentIcon source={agent.source} name={agent.name} className="size-6 text-sm" />
         {agent.name}
         <Badge>{t("custom.badge")}</Badge>
         {active && <Badge kind="ok">{t("agents.inChat")}</Badge>}
