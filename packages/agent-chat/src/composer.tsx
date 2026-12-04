@@ -187,14 +187,18 @@ export function Composer({
 
   /**
    * Вставка: картинка (снимок экрана) байтами; файлы, скопированные в файловом менеджере
-   * (`text/uri-list`), путями, которые ядро прочитает из буфера само. Вставка без данных:
-   * картинка, которую WebKitGTK странице не отдал: её читает ядро. Иначе обычный текст.
+   * (`text/uri-list`), путями, которые ядро прочитает из буфера само. Вставка без данных или
+   * только с `text/html` вокруг `<img>`: картинка, которую WebKitGTK странице не отдал, её читает
+   * ядро. Иначе обычный текст.
    */
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const data = e.clipboardData
     const images = [...data.files].filter((f) => f.type.startsWith("image/"))
     const copiedFiles = data.types.includes("text/uri-list") || [...data.files].some((f) => !f.type.startsWith("image/"))
-    if (host.clipboardImage && !copiedFiles && images.length === 0 && !data.getData("text/plain") && !data.types.includes("text/html")) {
+    // «Копировать изображение» в браузере кладёт рядом с картинкой `text/html` с `<img>`: это тоже картинка.
+    const html = data.getData("text/html")
+    const imageOnly = !html || /<img\b/i.test(html)
+    if (host.clipboardImage && !copiedFiles && images.length === 0 && !data.getData("text/plain") && imageOnly) {
       e.preventDefault()
       ctx.log.info("paste without data, types:", [...data.types])
       void host.clipboardImage().then((base64) => {
