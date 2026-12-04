@@ -11,6 +11,7 @@ import { ArrowUpCircleIcon, BotIcon, ExternalLinkIcon, LogInIcon, PlusIcon, Refr
 
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
+import { Progress } from "@nakama/agent-chat/ui/progress.tsx"
 import { LoginButtons } from "./chat-view.tsx"
 import { splitArgs, type AgentsStore } from "./store.ts"
 
@@ -111,6 +112,37 @@ function stateText(t: T, store: AgentsStore, agent: string): string {
   return t("agents.state.stopped")
 }
 
+/** Мегабайты по языку интерфейса: «1,2 МБ». */
+const megabytes = (ctx: PluginContext, n: number) =>
+  (n / (1 << 20)).toLocaleString(ctx.i18n.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** Ход установки: этап, числа и полоса. Загрузка с процентом; у зависимостей npm общего объёма нет, полоса без процента. */
+function InstallProgress({ ctx, store }: { ctx: PluginContext; store: AgentsStore }) {
+  const t = useT(ctx)
+  const p = store.installProgress
+  if (!p) return null
+  const percent = p.stage === "download" && p.total ? Math.floor(((p.done ?? 0) / p.total) * 100) : null
+  const seconds = Math.floor(p.elapsedMs / 1000)
+  const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+  const text =
+    p.stage === "download"
+      ? p.total
+        ? t("agents.progress.download", { done: megabytes(ctx, p.done ?? 0), total: megabytes(ctx, p.total) })
+        : t("agents.progress.downloadPlain", { done: megabytes(ctx, p.done ?? 0) })
+      : p.stage === "deps"
+        ? t("agents.progress.deps", { done: megabytes(ctx, p.done ?? 0), elapsed })
+        : t(`agents.progress.${p.stage}`)
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="agent-progress" data-stage={p.stage} data-percent={percent ?? undefined}>
+      <div className="flex items-baseline justify-between gap-3 text-xs">
+        <span className="min-w-0 truncate text-muted-foreground">{text}</span>
+        {percent !== null && <span className="shrink-0 font-medium tabular-nums">{percent}%</span>}
+      </div>
+      <Progress value={percent} aria-label={text} />
+    </div>
+  )
+}
+
 function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsStore; entry: AgentCatalogEntry }) {
   const t = useT(ctx)
   const agent = store.agents.find((a) => a.id === entry.agentId) ?? null
@@ -164,13 +196,13 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
           </p>
         </div>
         <div className="flex shrink-0 gap-2">
-          {installing && <Spinner className="size-4 self-center" />}
-          {!entry.installed && latest && (
+          {installing && !store.installProgress && <Spinner className="size-4 self-center" />}
+          {!entry.installed && latest && !installing && (
             <Button size="sm" disabled={installing || !!missing.length || !!store.installing} data-testid="agent-install" onClick={() => void store.install(entry.id, envFile)}>
               {t("agents.install")}
             </Button>
           )}
-          {entry.installed && entry.update && latest && (
+          {entry.installed && entry.update && latest && !installing && (
             <Button size="sm" disabled={installing || busy || !!missing.length || !!store.installing} data-testid="agent-update" onClick={() => void store.install(entry.id)}>
               <ArrowUpCircleIcon />
               {t("agents.updateTo", { version: latest.version })}
@@ -178,6 +210,8 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
           )}
         </div>
       </div>
+
+      {installing && <InstallProgress ctx={ctx} store={store} />}
 
       {!entry.installed && !latest && (
         <Plate kind="err" icon={<TriangleAlertIcon />}>

@@ -8,6 +8,7 @@ import {
   AgentError,
   type AgentCatalogEntry,
   type AgentInfo,
+  type AgentInstallProgress,
   type AgentRecord,
   type AgentRequest,
   type AgentStatus,
@@ -206,6 +207,8 @@ export class AgentsStore {
   catalogError: string | null = null
   /** Идёт установка, обновление или удаление агента каталога (его id). */
   installing: string | null = null
+  /** Ход установки `installing` (события ядра) и время начала его этапа; `null`: событий ещё нет. */
+  installProgress: (AgentInstallProgress & { since: number; elapsedMs: number }) | null = null
   /** Процессы агентов (по id записи ядра). */
   readonly conns = new Map<string, AgentConn>()
   /** Чаты по ключу сессии (`sessionKey`). */
@@ -685,8 +688,9 @@ export class AgentsStore {
     this.changed()
     try {
       this.wire(c)
-      c.status = await this.ctx.agents.connect(agent)
+      // Сброс до запуска: агент может сообщить «нет входа» (auth/status_update) раньше, чем connect вернётся.
       c.needsLogin = false
+      c.status = await this.ctx.agents.connect(agent)
       this.changed()
       await this.refreshSessions(agent)
     } catch (e) {
@@ -732,7 +736,14 @@ export class AgentsStore {
     this.installing = catalogId
     this.changed()
     try {
-      const info = await this.ctx.agents.install(catalogId, envFile === undefined ? undefined : { envFile })
+      const onProgress = (p: AgentInstallProgress) => {
+        // Этап идёт с первого его события: время на нём растёт с каждым новым (раз в секунду у npm).
+        const since = this.installProgress?.stage === p.stage ? this.installProgress.since : null
+        const now = Date.now()
+        this.installProgress = { ...p, since: since ?? now, elapsedMs: now - (since ?? now) }
+        this.changed()
+      }
+      const info = await this.ctx.agents.install(catalogId, envFile === undefined ? { onProgress } : { envFile, onProgress })
       await this.loadAgents()
       await this.loadCatalog()
       this.forget(info.id)
@@ -741,6 +752,7 @@ export class AgentsStore {
       if (!(e instanceof AgentError && e.code === "declined")) this.toastError(e)
     } finally {
       this.installing = null
+      this.installProgress = null
       this.changed()
     }
   }
