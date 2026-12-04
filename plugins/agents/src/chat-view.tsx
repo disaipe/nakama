@@ -24,7 +24,7 @@ import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
 import { visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { ContextMeter, MessageTime, Notice, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { ContextMeter, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { Composer } from "@nakama/agent-chat/composer.tsx"
 import { useChatDraft } from "@nakama/agent-chat/draft.ts"
@@ -349,6 +349,9 @@ function Images({ ctx, store, sid, images }: { ctx: PluginContext; store: Agents
   )
 }
 
+/** Подсказка поля во время хода по режиму агента. */
+const BUSY_HINT = { queue: "composer.queueHint", steer: "composer.steerHint", interrupt: "composer.redirectHint" } as const
+
 function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; store: AgentsStore; sid: string; item: UserItem; onUnqueue?: () => void }) {
   const t = useT(ctx)
   return (
@@ -381,7 +384,7 @@ function UserBubble({ ctx, store, sid, item, onUnqueue }: { ctx: PluginContext; 
         ) : null}
       </div>
       {item.queued ? (
-        <QueuedMark ctx={ctx} onCancel={onUnqueue} />
+        <QueuedMark ctx={ctx} onCancel={onUnqueue ?? (item.admissionId ? () => void store.cancelQueued(sid, item) : undefined)} />
       ) : (
         <div className="flex items-center">
           {item.text && (
@@ -461,8 +464,7 @@ function AssistantBlock({
       )}
       {!!item.images?.length && <Images ctx={ctx} store={store} sid={sid} images={item.images} />}
       <div className="flex items-center gap-2">
-        {item.outcome === "cancelled" && <span className="text-xs text-muted-foreground">{t("chat.cancelled")}</span>}
-        {item.outcome && item.outcome !== "cancelled" && <span className="text-xs text-muted-foreground">{item.outcome}</span>}
+        {item.outcome && <OutcomeMark ctx={ctx} outcome={item.outcome} error={item.error} />}
         {!item.streaming && <MessageTime ctx={ctx} time={item.time} />}
         {answer && !item.streaming && item.text && (
           <MessageActions>
@@ -646,10 +648,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const attachments = store.attachmentsOf(sid)
   const blocked = !!conn?.needsLogin || !connected || chat.loading
   const send = (how?: "queue") => {
-    void how // очередь у ACP-агента одна: сообщение во время хода ждёт своего хода у агента
     if (blocked || (!draft.trim() && !attachments.length)) return
     feed.current?.stickToBottom()
-    void store.send(sid, draft.trim(), attachments)
+    void store.send(sid, draft.trim(), attachments, how)
     setDraft("")
     store.setAttachments(sid, [])
   }
@@ -693,6 +694,15 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
             {chat.forms.map((f) => (
               <FormCard key={f.requestId} ctx={ctx} store={store} sid={sid} form={f} />
             ))}
+            {s.questions.map((q) => (
+              <QuestionCard
+                key={q.key}
+                ctx={ctx}
+                q={q}
+                onAnswer={(choice) => void store.answerQuestion(sid, q, { choice })}
+                onClarify={(answers) => void store.answerQuestion(sid, q, { answers })}
+              />
+            ))}
           </>
         }
         wide={wide}
@@ -713,7 +723,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
           running={s.running}
           onStop={() => void store.cancel(sid)}
           autoFocus={focused}
-          placeholder={s.running ? t("composer.queueHint") : t("composer.placeholder")}
+          placeholder={s.running ? t(BUSY_HINT[store.busyMode(sid)]) : t("composer.placeholder")}
           testId="agents-input"
           testPrefix="agents"
         />

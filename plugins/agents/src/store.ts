@@ -6,7 +6,7 @@
 import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, setConfigValue } from "@nakama/agent-chat/acp-chat.ts"
-import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
@@ -783,6 +783,41 @@ export class AgentsStore implements DriverHost {
     await this.driverOf(c.id).answerPermission(c, requestId, optionId)
   }
 
+  /** Сообщение из очереди агента (`ownQueue`): агент убирает его, пузырь уходит. */
+  async cancelQueued(key: string, item: UserItem) {
+    const k = splitKey(key)
+    if (!k) return
+    try {
+      await this.driverOf(k.agent).cancelQueued(this.conn(k.agent), k.sid, item)
+      const chat = this.chats.get(key)
+      if (chat) chat.state = { ...chat.state, items: chat.state.items.filter((it) => it.id !== item.id) }
+      this.changed()
+    } catch (e) {
+      this.toastError(e)
+    }
+  }
+
+  /** Что сделает Enter во время хода сессии (подсказка поля). */
+  busyMode(key: string): "queue" | "steer" | "interrupt" {
+    const k = splitKey(key)
+    return k ? this.driverOf(k.agent).busyMode(k.agent, k.sid) : "queue"
+  }
+
+  /** Ответ на вопрос агента в ленте (Hermes: разрешение команды или clarify); карточка уходит сразу. */
+  async answerQuestion(key: string, q: Question, answer: { choice: string } | { answers: Record<string, string | null> | null }) {
+    const k = splitKey(key)
+    if (!k) return
+    try {
+      await this.driverOf(k.agent).answerQuestion(this.conn(k.agent), k.sid, q, answer)
+    } catch (e) {
+      if (e instanceof AgentError && e.code === "not_found") this.ctx.ui.toast(this.ctx.i18n.t("question.gone"), { kind: "info" })
+      else this.toastError(e)
+    }
+    const chat = this.chats.get(key)
+    if (chat) chat.state = { ...chat.state, questions: chat.state.questions.filter((x) => x.key !== q.key) }
+    this.changed()
+  }
+
   toastError(e: unknown) {
     this.ctx.ui.toast(e instanceof Error ? e.message : String(e), { kind: "error" })
   }
@@ -878,7 +913,7 @@ export class AgentsStore implements DriverHost {
    * Сообщение: текст и вложения (блоки для агента собирает драйвер). Во время хода сообщение ждёт
    * в очереди плагина: до начала его хода у пузыря отметка «в очереди».
    */
-  async send(key: string, text: string, attachments: Attachment[] = []): Promise<void> {
+  async send(key: string, text: string, attachments: Attachment[] = [], how?: "queue"): Promise<void> {
     const chat = this.chat(key)
     const c = this.connOf(key)
     if (!c) return
@@ -890,7 +925,7 @@ export class AgentsStore implements DriverHost {
     // Очередь у самого агента: сообщение уходит сразу, ход и очередь видны по событиям.
     if (driver.ownQueue) {
       const k = splitKey(key)
-      if (k) await driver.turn(c, k.sid, chat, item, prompt)
+      if (k) await driver.turn(c, k.sid, chat, item, prompt, how)
       c.sessions = c.sessions.map((x) => (x.sessionId === k?.sid ? { ...x, updatedAt: Date.now() } : x))
       this.changed()
       return

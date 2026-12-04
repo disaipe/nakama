@@ -2,7 +2,7 @@ import { memo, useState } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, MessageCircleQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
+import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
 
 import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type ClarifyStage, type Item, type Question, type ToolItem } from "./chat-model.ts"
 import { contextMeter, kilo } from "./context-meter.ts"
@@ -422,6 +422,65 @@ function Badge({ char, selected }: { char: string; selected: boolean }) {
       )}
     >
       {char}
+    </span>
+  )
+}
+
+const APPROVAL_ORDER = ["once", "session", "always", "deny"]
+
+/**
+ * Вопрос агента в конце ленты: разрешение на команду (ответы `once`, `session`, `always`, `deny`)
+ * или вопросы clarify. Ответ уходит один раз: кнопки гаснут до ответа агента.
+ */
+export function QuestionCard({ ctx, q, onAnswer, onClarify }: { ctx: PluginContext; q: Question; onAnswer: (value: string) => void; onClarify: (answers: Record<string, string | null> | null) => void }) {
+  const t = useT(ctx)
+  const [sent, setSent] = useState(false)
+  if (q.kind === "clarify") {
+    return (
+      <ClarifyCard
+        ctx={ctx}
+        q={q}
+        sent={sent}
+        onDone={(answers) => {
+          if (sent) return
+          setSent(true)
+          onClarify(answers)
+        }}
+      />
+    )
+  }
+  const answer = (v: string) => {
+    if (sent) return
+    setSent(true)
+    onAnswer(v)
+  }
+  return (
+    <div data-testid="hermes-question" data-kind={q.kind} className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+      <div className="flex items-center gap-2 font-medium">
+        <ShieldQuestionIcon className="size-4 shrink-0" />
+        {t("question.approval")}
+      </div>
+      {q.command && <pre className="max-h-48 overflow-auto rounded bg-background/60 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{q.command}</pre>}
+      {q.description && <p className="text-xs text-muted-foreground">{q.description}</p>}
+      <div className="flex flex-wrap gap-2">
+        {APPROVAL_ORDER.filter((c) => q.choices.includes(c)).map((c) => (
+          <Button key={c} size="sm" variant={c === "deny" ? "outline" : c === "once" ? "default" : "secondary"} disabled={sent} data-choice={c} onClick={() => answer(c)}>
+            {t(`question.${c}`)}
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Исход хода под ответом (остановлен, ошибка…) с причиной. `stopped`: своя подпись остановки (у агента ACP «Остановлено»). */
+export function OutcomeMark({ ctx, outcome, error, className }: { ctx: PluginContext; outcome: string; error?: string; className?: string }) {
+  const t = useT(ctx)
+  const known = ["interrupted", "cancelled", "failed"].includes(outcome)
+  return (
+    <span className={cn("text-xs text-muted-foreground", className)} data-outcome={outcome}>
+      {known ? t(`outcome.${outcome}`) : t("outcome.other", { outcome })}
+      {error ? `: ${error}` : ""}
     </span>
   )
 }

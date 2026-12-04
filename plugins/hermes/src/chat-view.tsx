@@ -14,7 +14,6 @@ import {
   RotateCcwIcon,
   PlugZapIcon,
   RefreshCwIcon,
-  ShieldQuestionIcon,
 } from "lucide-react"
 import { LogInIcon, TriangleAlertIcon } from "lucide-react"
 
@@ -32,9 +31,8 @@ import { Markdown, Plain } from "@nakama/agent-chat/markdown.tsx"
 import { turnAnswers } from "./message-actions.ts"
 import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
 import { MessageImage } from "@nakama/agent-chat/message-image.tsx"
-import { ClarifyCard, ContextMeter, MachineRunView, MessageTime, Notice, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { ContextMeter, MachineRunView, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { type Question } from "./model.ts"
 import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
 import { MediaCard, type MediaHost } from "@nakama/agent-chat/media-card.tsx"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
@@ -593,12 +591,7 @@ function AssistantBlock({
         ) : (
           <Markdown ctx={ctx} text={item.text} media={item.streaming ? undefined : media} />
         ))}
-      {item.outcome && (
-        <div className="text-xs text-muted-foreground">
-          {t(`outcome.${item.outcome}`, { defaultValue: t("outcome.other", { outcome: item.outcome }) })}
-          {item.error ? `: ${item.error}` : ""}
-        </div>
-      )}
+      {item.outcome && <OutcomeMark ctx={ctx} outcome={item.outcome} error={item.error} className="block" />}
       {answer && (
         <div className="flex items-center">
           <MessageTime ctx={ctx} time={item.streaming ? undefined : item.time} />
@@ -615,49 +608,6 @@ function AssistantBlock({
           </MessageActions>
         </div>
       )}
-    </div>
-  )
-}
-
-const APPROVAL_ORDER = ["once", "session", "always", "deny"]
-
-function QuestionCard({ ctx, q, onAnswer, onClarify }: { ctx: PluginContext; q: Question; onAnswer: (value: string) => void; onClarify: (answers: Record<string, string | null> | null) => void }) {
-  const t = useT(ctx)
-  const [sent, setSent] = useState(false)
-  if (q.kind === "clarify") {
-    return (
-      <ClarifyCard
-        ctx={ctx}
-        q={q}
-        sent={sent}
-        onDone={(answers) => {
-          if (sent) return
-          setSent(true)
-          onClarify(answers)
-        }}
-      />
-    )
-  }
-  const answer = (v: string) => {
-    if (sent) return
-    setSent(true)
-    onAnswer(v)
-  }
-  return (
-    <div data-testid="hermes-question" data-kind={q.kind} className="flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
-      <div className="flex items-center gap-2 font-medium">
-        <ShieldQuestionIcon className="size-4 shrink-0" />
-        {t("question.approval")}
-      </div>
-      {q.command && <pre className="max-h-48 overflow-auto rounded bg-background/60 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{q.command}</pre>}
-      {q.description && <p className="text-xs text-muted-foreground">{q.description}</p>}
-      <div className="flex flex-wrap gap-2">
-        {APPROVAL_ORDER.filter((c) => q.choices.includes(c)).map((c) => (
-          <Button key={c} size="sm" variant={c === "deny" ? "outline" : c === "once" ? "default" : "secondary"} disabled={sent} data-choice={c} onClick={() => answer(c)}>
-            {t(`question.${c}`)}
-          </Button>
-        ))}
-      </div>
     </div>
   )
 }

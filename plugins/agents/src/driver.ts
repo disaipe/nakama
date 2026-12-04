@@ -7,7 +7,7 @@
 import type { AgentInfo, AgentStatus } from "@nakama/plugin-api"
 
 import type { AcpChat, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
-import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import type { Attachment, CompletionItem, CompletionToken, Question, UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { TreeProject } from "@nakama/agent-chat/session-tree.ts"
@@ -142,8 +142,11 @@ export interface AgentDriver {
   create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }>
   /** Блоки сообщения; `null`: отправить нельзя (причину драйвер уже показал). */
   prepare(c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null>
-  /** Сообщение `item` в ленту и ход: у `ownQueue` до приёма агентом, иначе до конца хода. */
-  turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prompt: PreparedPrompt): Promise<void>
+  /**
+   * Сообщение `item` в ленту и ход: у `ownQueue` до приёма агентом, иначе до конца хода.
+   * `how: "queue"`: во время хода явно в очередь (кнопка), иначе по `busyMode`.
+   */
+  turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prompt: PreparedPrompt, how?: "queue"): Promise<void>
   cancel(c: AgentConn, sid: string): Promise<void>
   /** Настройка сессии (модель, уровень, режим); ответ: как применить ответ агента к чату (события во время запроса не теряются). */
   setConfig(c: AgentConn, sid: string, configId: string, value: string): Promise<(chat: AcpChat) => AcpChat>
@@ -154,6 +157,18 @@ export interface AgentDriver {
   complete(c: AgentConn, sid: string, chat: AcpChat, cwd: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }>
   answerPermission(c: AgentConn, requestId: string, optionId: string | null): Promise<void>
   answerForm(c: AgentConn, form: Form, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean>
+  /**
+   * Ответ на вопрос из `state.questions` (Hermes: разрешение команды `choice` или пакет clarify
+   * `answers`, `null`: отказ). Вопрос уже закрыт: `AgentError("not_found")`.
+   */
+  /** Убрать сообщение из очереди агента (`ownQueue`): пузырь с отметкой «в очереди». */
+  cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void>
+  /**
+   * Что сделает Enter во время хода (`ownQueue`): `queue`: в очередь, `steer`: поправка к ходу
+   * после текущего инструмента, `interrupt`: сообщение ходу на ближайшей границе. Для подсказки поля.
+   */
+  busyMode(agent: string, sid: string): "queue" | "steer" | "interrupt"
+  answerQuestion(c: AgentConn, sid: string, q: Question, answer: { choice: string } | { answers: Record<string, string | null> | null }): Promise<void>
   loginMethods(agent: string): { id: string; name: string; command: string }[]
   login(agent: string, method?: string): Promise<void>
   /** Ошибка значит «нужен вход»: ставит `c.needsLogin`; `true`: это была такая ошибка. */

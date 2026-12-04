@@ -3,10 +3,10 @@
  * события переводит `@nakama/agent-chat/hermes/model.ts` (тот же код, что у плагина hermes) в общую
  * модель чата; запросы: `@nakama/agent-chat/hermes/client.ts`. Очередь сообщений держит сам Hermes.
  */
-import type { AgentInfo, AgentStatus, HermesEvent, HermesStatus, PluginContext } from "@nakama/plugin-api"
+import { AgentError, HermesError, type AgentInfo, type AgentStatus, type HermesEvent, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, type AcpChat, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
-import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { addUserInput, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import {
@@ -21,7 +21,8 @@ import {
   type HermesRequest,
   type ModelProvider,
 } from "@nakama/agent-chat/hermes/client.ts"
-import { applyEvent, applySnapshot, emptyChat, settleInput, type ChatState } from "@nakama/agent-chat/hermes/model.ts"
+import { addRequest, applyEvent, applySnapshot, emptyChat, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
+import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
 
 import type { AgentConn, AgentDriver, AgentSession, Chat, DriverHost, Form, PreparedPrompt } from "./driver.ts"
@@ -36,6 +37,9 @@ type HermesChat = AcpChat & ChatState
 
 /** Уровни рассуждений Hermes (`VALID_REASONING_EFFORTS`). */
 const REASONING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const
+
+/** Отказы `session.steer`/`session.redirect` до того, как агент увидел текст: сообщение уходит следующим ходом. */
+const UNDELIVERED = new Set(["execution_not_ready", "stale_generation", "unsupported_control"])
 
 /** Склейка обновлений списка: события сессий приходят пачками. */
 const LIST_DEBOUNCE_MS = 400
@@ -75,6 +79,8 @@ export class HermesDriver implements AgentDriver {
   /** События, пришедшие во время загрузки истории: применяются после снимка. */
   private readonly buffers = new Map<string, HermesEvent[]>()
   private readonly listTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Режим Hermes для сообщения во время хода (`config.get busy`), по сессиям. */
+  private readonly busyModes = new Map<string, BusyMode>()
 
   constructor(ctx: PluginContext, host: DriverHost & { refreshSessions(agent: string): Promise<void> }) {
     this.ctx = ctx
@@ -195,6 +201,7 @@ export class HermesDriver implements AgentDriver {
       let state = { ...emptyAcpChat(), ...r.state } as HermesChat
       for (const e of this.buffers.get(key) ?? []) state = applyEvent(state, e) as HermesChat
       chat.state = this.withConfig(c.id, state)
+      void this.readBusyMode(c.id, sid)
     } finally {
       this.buffers.delete(key)
     }
@@ -215,8 +222,15 @@ export class HermesDriver implements AgentDriver {
     return { prompt: [], images, files, text, attachments }
   }
 
-  /** Пузырь в ленту и `prompt.submit`: ход и очередь Hermes видны по событиям. */
-  async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prepared: PreparedPrompt): Promise<void> {
+  /**
+   * Пузырь в ленту и `prompt.submit`: ход и очередь Hermes видны по событиям. Во время хода без
+   * вложений (и не кнопкой «В очередь»): по настройке `busy` Hermes поправка идущему ходу.
+   */
+  async turn(c: AgentConn, sid: string, chat: Chat, item: UserItem, prepared: PreparedPrompt, how?: "queue"): Promise<void> {
+    if (how !== "queue" && !prepared.attachments.length && chat.state.running) {
+      const mode = await this.readBusyMode(c.id, sid)
+      if (mode !== "queue" && (await this.correct(c, sid, chat, mode, prepared.text))) return
+    }
     const inputId = item.inputId ?? crypto.randomUUID()
     chat.state = { ...chat.state, items: [...chat.state.items, { ...item, inputId }] }
     this.host.changed()
@@ -227,6 +241,66 @@ export class HermesDriver implements AgentDriver {
       chat.state = settleInput(chat.state as HermesChat, inputId, { error: describeHermesError(e) }) as HermesChat
     }
     this.host.changed()
+  }
+
+  busyMode(agent: string, sid: string): BusyMode {
+    return this.busyModes.get(`${agent}/${sid}`) ?? "queue"
+  }
+
+  /** Прочитать `busy` у Hermes (настройку могли поменять); не вышло: последнее известное. */
+  private async readBusyMode(agent: string, sid: string): Promise<BusyMode> {
+    const key = `${agent}/${sid}`
+    try {
+      const r = await this.request(agent)<{ value?: unknown }>("config.get", { session_id: sid, key: "busy" }, { timeoutMs: 10_000 })
+      const mode = busyMode(r.value)
+      if (this.busyModes.get(key) !== mode) {
+        this.busyModes.set(key, mode)
+        this.host.changed()
+      }
+      return mode
+    } catch {
+      // Старый Hermes или gateway без ключа: очередь.
+      return this.busyMode(agent, sid)
+    }
+  }
+
+  /**
+   * Сообщение идущему ходу: пузырь сразу, Hermes передаст его агенту на ближайшей границе
+   * (`redirect`) или после текущего инструмента (`steer`). `false`: ход уже кончился или Hermes его
+   * не увидел: пузырь убран, сообщение уйдёт обычным ходом.
+   */
+  private async correct(c: AgentConn, sid: string, chat: Chat, mode: Exclude<BusyMode, "queue">, text: string): Promise<boolean> {
+    const inputId = crypto.randomUUID()
+    chat.state = addUserInput(chat.state, text, inputId) as HermesChat
+    this.host.changed()
+    try {
+      const request = this.request(c.id)
+      const snap = await request<Record<string, unknown>>("session.resume", { session_id: sid, omit_messages: true })
+      const r = await request<{ status?: string; delivered?: boolean }>(mode === "steer" ? "session.steer" : "session.redirect", {
+        session_id: sid,
+        text,
+        execution_generation: snap.execution_generation ?? 0,
+      })
+      if (r.status === "redirected" || r.status === "queued") return true
+      if (r.status === "rejected" && r.delivered !== false) {
+        chat.state = settleInput(chat.state as HermesChat, inputId, { error: this.ctx.i18n.t("composer.correctionRejected") }) as HermesChat
+        this.host.changed()
+        return true
+      }
+    } catch (e) {
+      if (!(e instanceof HermesError && UNDELIVERED.has(e.reason ?? ""))) {
+        chat.state = settleInput(chat.state as HermesChat, inputId, { error: describeHermesError(e) }) as HermesChat
+        this.host.changed()
+        return true
+      }
+    }
+    chat.state = { ...chat.state, items: chat.state.items.filter((it) => !(it.kind === "user" && it.inputId === inputId)) }
+    return false
+  }
+
+  async cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void> {
+    if (!item.admissionId) return
+    await this.request(c.id)("prompt.cancel", { session_id: sid, admission_id: item.admissionId })
   }
 
   async cancel(c: AgentConn, sid: string): Promise<void> {
@@ -292,7 +366,29 @@ export class HermesDriver implements AgentDriver {
     }
   }
 
-  // Вопросы Hermes (approval, clarify) в общем чате: шаг 3 плана.
+  /**
+   * Ответ на вопрос Hermes: каноническим методом (`approval.respond`, `clarify.respond`), если у
+   * вопроса есть `prompt_id`, иначе ответом на запрос gateway (clarify: весь пакет, отказ `{}`).
+   */
+  async answerQuestion(c: AgentConn, sid: string, question: Question, answer: { choice: string } | { answers: Record<string, string | null> | null }): Promise<void> {
+    const q = question as HermesQuestion
+    const request = this.request(c.id)
+    const scope = this.scope(c.id)
+    try {
+      if ("choice" in answer) {
+        if (q.promptId && q.generation != null) await request("approval.respond", { session_id: sid, prompt_id: q.promptId, execution_generation: q.generation, choice: answer.choice })
+        else if (q.rpcId != null) await this.ctx.hermes.respond(q.rpcId, { choice: answer.choice }, scope)
+      } else if (q.promptId && q.generation != null) {
+        const first = answer.answers ? Object.values(answer.answers)[0] : null
+        await request("clarify.respond", { session_id: sid, prompt_id: q.promptId, execution_generation: q.generation, answer: first ?? "" })
+      } else if (q.rpcId != null) await this.ctx.hermes.respond(q.rpcId, answer.answers ? { answers: answer.answers } : {}, scope)
+    } catch (e) {
+      const gone = e instanceof HermesError && (e.code === "not_found" || e.reason === "stale_generation" || e.reason === "not_found")
+      if (gone) throw new AgentError("not_found", this.ctx.i18n.t("question.gone"))
+      throw new Error(describeHermesError(e), { cause: e })
+    }
+  }
+
   async answerPermission(): Promise<void> {}
 
   async answerForm(_c: AgentConn, _form: Form): Promise<boolean> {
@@ -337,6 +433,7 @@ export class HermesDriver implements AgentDriver {
       this.host.changed()
     }, scope)
     this.ctx.hermes.onEvent((e) => this.onEvent(c, e), scope)
+    this.ctx.hermes.onRequest((r) => this.onRequest(c, r), scope)
   }
 
   private scheduleList(agent: string) {
@@ -348,6 +445,15 @@ export class HermesDriver implements AgentDriver {
         void this.host.refreshSessions(agent)
       }, LIST_DEBOUNCE_MS),
     )
+  }
+
+  /** Вопрос старой формы (запрос gateway): в чат сессии, если он открыт (иначе Hermes спросит снова при открытии). */
+  private onRequest(c: AgentConn, r: GatewayRequest) {
+    const sid = typeof r.params.session_id === "string" ? r.params.session_id : ""
+    const chat = sid ? this.host.openChat(`${c.id}/${sid}`) : undefined
+    if (!chat) return
+    chat.state = addRequest(chat.state as HermesChat, r) as HermesChat
+    this.host.changed()
   }
 
   private onEvent(c: AgentConn, e: HermesEvent) {

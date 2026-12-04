@@ -209,6 +209,16 @@ export class AcpDriver implements AgentDriver {
   }
 
   /** Значения полей (`accept`), «Отклонить» (`decline`) или отмена; `false`: поля не прошли проверку. */
+  /** Очередь ACP держит плагин (`chat.queue`), у агента её нет. */
+  async cancelQueued(): Promise<void> {}
+
+  busyMode(): "queue" {
+    return "queue"
+  }
+
+  /** У ACP вопросы приходят запросами (`permissions`, `forms`), не в `state.questions`. */
+  async answerQuestion(): Promise<void> {}
+
   async answerForm(c: AgentConn, form: Form, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean> {
     let result: object
     if (typeof answer === "string") {
