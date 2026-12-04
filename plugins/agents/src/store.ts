@@ -1,39 +1,11 @@
 /**
- * Состояние плагина: агенты (записи ядра со страницы «Агенты»), их процессы, сессии и чаты.
+ * Состояние плагина: агенты (записи ядра со страницы «Агенты»), их подключения, сессии и чаты.
  * Все агенты работают одновременно; сессия в плагине: ключ `<агент>/<id сессии>` (вкладка, дерево,
- * настройки). Протокол: Agent Client Protocol через `ctx.agents`; события в модель чата переводит
- * драйвер `@nakama/agent-chat/acp-chat.ts`.
+ * настройки). Протокол агента скрыт за драйвером (`driver.ts`): сейчас ACP (`acp-driver.ts`).
  */
-import {
-  AgentError,
-  type AgentCatalogEntry,
-  type AgentInfo,
-  type AgentInstallProgress,
-  type AgentRecord,
-  type AgentRequest,
-  type AgentStatus,
-  type PluginContext,
-} from "@nakama/plugin-api"
+import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext } from "@nakama/plugin-api"
 
-import {
-  applySessionSetup,
-  applyUpdate,
-  authRequired,
-  emptyAcpChat,
-  finishReplay,
-  finishTurn,
-  formContent,
-  parseForm,
-  parseSessions,
-  setConfigValue,
-  startTurn,
-  authState,
-  terminalLogins,
-  type AcpChat,
-  type AcpForm,
-  type AcpSession,
-} from "@nakama/agent-chat/acp-chat.ts"
-import { joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, imageMime, type PromptPart } from "@nakama/agent-chat/acp-input.ts"
+import { emptyAcpChat, setConfigValue, type AcpSession } from "@nakama/agent-chat/acp-chat.ts"
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
@@ -43,16 +15,17 @@ import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
 import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
+import { AcpDriver } from "./acp-driver.ts"
+import { AgentConn, type AgentDriver, type Chat, type DriverHost } from "./driver.ts"
+
+export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
+
 export const SPACE = "agents"
 export const CHAT_PAGE = "chat"
 /** Страница «Агенты»: каталог, установка, свои команды. */
 export const AGENTS_PAGE = "agents"
 /** Ресурс вкладки новой сессии (папка ещё не выбрана). */
 export const NEW_RESOURCE = "new"
-
-/** Срок хода агента (ACP держит ответ `session/prompt` до конца хода). */
-const PROMPT_TIMEOUT = 6 * 3600_000
-const LOAD_TIMEOUT = 120_000
 
 /** Аргументы строки формы: через пробел, в кавычках можно с пробелами. */
 export function splitArgs(text: string): string[] {
@@ -125,79 +98,8 @@ export function pickActive(agents: readonly AgentInfo[], chosen: string | null):
   return agents.find((a) => a.id === chosen) ?? agents.find((a) => a.source) ?? agents[0] ?? null
 }
 
-/** Вопрос агента о разрешении (`session/request_permission`): варианты агента. */
-export interface Permission {
-  requestId: string
-  title: string
-  options: { optionId: string; name: string; kind: string }[]
-}
 
-/** Форма агента (`elicitation/create`): поля по схеме, ответ: `answerForm`. */
-export interface Form extends AcpForm {
-  requestId: string
-}
-
-
-export interface Chat {
-  state: AcpChat
-  /** Идёт `session/load` (события: повтор истории). */
-  loading: boolean
-  loaded: boolean
-  error: string | null
-  permissions: Permission[]
-  forms: Form[]
-  /**
-   * Сообщения во время хода: ждут в плагине и уходят агенту по одному после конца хода (так их
-   * пузырь встаёт в ленту в начале своего хода: события следующего хода могут прийти раньше
-   * ответа на `session/prompt`, и очередь агента перемешала бы ответы).
-   */
-  queue: QueuedPrompt[]
-}
-
-/** Сообщение, отправленное во время хода: ждёт в плагине и уходит агенту следующим ходом. */
-export interface QueuedPrompt {
-  item: UserItem
-  prompt: object[]
-}
-
-/** Процесс одного агента в ядре и его сессии. */
-export class AgentConn {
-  readonly id: string
-  status: AgentStatus | null = null
-  /** Ошибка запуска агента (не одобрен, нет программы, файл окружения). */
-  connectError: string | null = null
-  connecting = false
-  /** Агент просит войти (решение 13 плана): отправка недоступна, плашка над полем ввода. */
-  needsLogin = false
-  sessions: AcpSession[] = []
-  sessionsLoading = false
-  sessionsError: string | null = null
-  /** Идущее чтение списка сессий: открытие сессии ждёт его, а не запускает второе. */
-  sessionsReady: Promise<void> | null = null
-  wired = false
-
-  constructor(id: string) {
-    this.id = id
-  }
-
-  get connected() {
-    return this.status?.state === "connected"
-  }
-
-  /** Сброс после перезапуска или смены записи: прежние сессии и состояние не действуют. */
-  reset() {
-    this.status = null
-    this.connectError = null
-    this.needsLogin = false
-    this.sessions = []
-    this.sessionsError = null
-  }
-}
-
-type Obj = Record<string, unknown>
-const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {})
-
-export class AgentsStore {
+export class AgentsStore implements DriverHost {
   revision = 0
   /** Записи агентов плагина в ядре и агенты каталога. */
   agents: AgentInfo[] = []
@@ -233,32 +135,24 @@ export class AgentsStore {
   private stop: (() => void)[] = []
   private listeners = new Set<() => void>()
   private readonly ctx: PluginContext
+  private readonly driver: AcpDriver
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
     this.view = new TreeSettings(ctx.settings, () => this.changed())
-    // Файлы агента читает ядро: картинки, выбранные пользователем, и всё только внутри папок
-    // сессий агентов плагина (`ctx.agents.readImage/readText/openFile`).
-    this.files = {
-      key: "agents",
-      remote: false,
-      readImage: async (path) => (path.startsWith("data:") ? path : ctx.agents.readImage(path)),
-      readPreview: async () => {
-        throw new AgentError("unsupported", "previews are only available in Hermes")
-      },
-      readText: async (path, session) => {
-        const full = resolveSessionPath(path, this.cwdOf(session))
-        if (!full) throw new AgentError("invalid", ctx.i18n.t("errors.resolvePath"))
-        return ctx.agents.readText(full)
-      },
-      openExternal: (path) => ctx.agents.openFile(path),
-    }
+    this.driver = new AcpDriver(ctx, this)
+    this.files = this.driver.files
     this.composerHost = {
       complete: (key, token) => this.complete(key, token),
-      pickFiles: (title) => ctx.agents.pickFiles({ title }),
-      clipboardImage: () => ctx.agents.clipboardImage(),
-      clipboardFiles: () => ctx.agents.clipboardFiles(),
+      pickFiles: (title) => this.driver.pickFiles(title),
+      clipboardImage: () => this.driver.clipboardImage(),
+      clipboardFiles: () => this.driver.clipboardFiles(),
     }
+  }
+
+  /** Драйвер агента (пока у всех агентов ACP). */
+  private driverOf(_agent: string): AgentDriver {
+    return this.driver
   }
 
   /** Процесс агента (создаётся при первом обращении). */
@@ -349,7 +243,7 @@ export class AgentsStore {
   /** Файл из папки сессии программой по умолчанию (ядро: только внутри папок сессий, не исполняемые). */
   async openFile(path: string): Promise<void> {
     try {
-      await this.ctx.agents.openFile(path)
+      await this.driver.openFile(path)
     } catch (e) {
       this.ctx.ui.toast(this.ctx.i18n.t("errors.openFile"), { kind: "error", description: `${path}\n${e instanceof Error ? e.message : String(e)}` })
     }
@@ -364,27 +258,26 @@ export class AgentsStore {
     }
   }
 
-  /** Агент умеет ветку сессии (`session/fork`, возможность `sessionCapabilities.fork`). */
+  /** Агент умеет ветку сессии. */
   canFork(key: string): boolean {
-    const caps = this.connOf(key)?.status?.capabilities as Record<string, unknown> | null | undefined
-    const session = obj(caps?.sessionCapabilities)
-    return !!session.fork
+    const c = this.connOf(key)
+    return !!c && this.driverOf(c.id).canFork(c)
   }
 
   /**
-   * Ветка: копия сессии со всей историей у агента (`session/fork`; ACP ветвит сессию целиком,
-   * поэтому только у последнего ответа). Новая сессия открывается вкладкой.
+   * Ветка: копия сессии со всей историей у агента (ACP ветвит сессию целиком, поэтому только у
+   * последнего ответа). Новая сессия открывается вкладкой.
    */
   async fork(key: string): Promise<string | null> {
     const k = splitKey(key)
     const cwd = this.cwdOf(key)
     if (!k || !cwd) return null
+    const c = this.conn(k.agent)
     try {
-      const r = await this.request<{ sessionId: string }>(k.agent, "session/fork", { sessionId: k.sid, cwd, mcpServers: [] }, LOAD_TIMEOUT)
-      const next = sessionKey(k.agent, r.sessionId)
-      const c = this.conn(k.agent)
+      const sid = await this.driverOf(k.agent).fork(c, k.sid, cwd)
+      const next = sessionKey(k.agent, sid)
       const title = this.titleOf(key)
-      c.sessions = [{ sessionId: r.sessionId, cwd, title: title || null, updatedAt: Date.now() }, ...c.sessions]
+      c.sessions = [{ sessionId: sid, cwd, title: title || null, updatedAt: Date.now() }, ...c.sessions]
       this.changed()
       void this.refreshSessions(k.agent)
       this.openTab(next)
@@ -397,19 +290,9 @@ export class AgentsStore {
 
   /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
   async complete(key: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
-    const none = { items: [], replaceFrom: null }
-    if (!key) return none
-    if (token.kind === "slash") return slashCompletions(this.chat(key).state.commands, token)
-    const q = pathQuery(token)
-    const cwd = this.cwdOf(key)
-    if (!q || !cwd) return none
-    try {
-      const entries = await this.ctx.agents.listDir(joinDir(cwd, q.dir))
-      const t = this.ctx.i18n.t
-      return { items: pathCompletions(entries, q, { file: t("composer.file"), folder: t("composer.folder") }), replaceFrom: null }
-    } catch {
-      return none
-    }
+    const c = key ? this.connOf(key) : null
+    if (!key || !c) return { items: [], replaceFrom: null }
+    return this.driverOf(c.id).complete(c, this.chat(key).state, this.cwdOf(key), token)
   }
 
   subscribe = (fn: () => void) => {
@@ -419,7 +302,17 @@ export class AgentsStore {
     }
   }
 
-  private changed() {
+  /** Чат открытой сессии (событиям закрытой чат не заводится). */
+  openChat(key: string): Chat | undefined {
+    return this.chats.get(key)
+  }
+
+  /** Имя сессии сменилось у агента: вкладка. */
+  retitle(key: string) {
+    this.ctx.tabs.update(CHAT_PAGE, key, { title: this.titleOf(key) })
+  }
+
+  changed() {
     this.revision++
     this.listeners.forEach((fn) => fn())
     this.scheduleSync()
@@ -687,10 +580,7 @@ export class AgentsStore {
     c.connectError = null
     this.changed()
     try {
-      this.wire(c)
-      // Сброс до запуска: агент может сообщить «нет входа» (auth/status_update) раньше, чем connect вернётся.
-      c.needsLogin = false
-      c.status = await this.ctx.agents.connect(agent)
+      await this.driverOf(agent).start(c)
       this.changed()
       await this.refreshSessions(agent)
     } catch (e) {
@@ -704,7 +594,7 @@ export class AgentsStore {
 
   /** Перезапуск агента: процесс закрывается, запуск заново. */
   async reconnect(agent: string): Promise<void> {
-    await this.ctx.agents.disconnect(agent).catch(() => {})
+    await this.driverOf(agent).stop(agent)
     this.forget(agent)
     await this.connect(agent)
   }
@@ -811,92 +701,16 @@ export class AgentsStore {
     }
   }
 
-  private wire(c: AgentConn) {
-    if (c.wired) return
-    c.wired = true
-    const agent = c.id
-    this.ctx.agents.onStatus(agent, (s) => {
-      c.status = s
-      this.changed()
-    })
-    this.ctx.agents.onEvent(agent, (e) => {
-      // Агент сам сообщает, есть ли вход (claude-agent-acp): плашка «нужен вход» сразу, без хода.
-      const auth = authState(e.method, e.params)
-      if (auth !== null) {
-        if (c.needsLogin !== !auth) {
-          c.needsLogin = !auth
-          this.changed()
-        }
-        return
-      }
-      if (e.method !== "session/update") return
-      const sid = typeof e.params.sessionId === "string" ? e.params.sessionId : null
-      if (!sid) return
-      const key = sessionKey(agent, sid)
-      const chat = this.chats.get(key)
-      const update = obj(e.params.update)
-      if (update.sessionUpdate === "session_info_update" && typeof update.title === "string") {
-        c.sessions = c.sessions.map((x) => (x.sessionId === sid ? { ...x, title: update.title as string } : x))
-        this.ctx.tabs.update(CHAT_PAGE, key, { title: this.titleOf(key) })
-      }
-      if (chat) chat.state = applyUpdate(chat.state, update, chat.loading)
-      this.changed()
-    })
-    this.ctx.agents.onRequest(agent, (r) => this.onRequest(agent, r))
-  }
-
-  private onRequest(agent: string, r: AgentRequest) {
-    const chatOf = () => this.chats.get(sessionKey(agent, typeof r.params.sessionId === "string" ? r.params.sessionId : ""))
-    if (r.method === "session/request_permission") {
-      const chat = chatOf()
-      const options = (Array.isArray(r.params.options) ? r.params.options : []).map(obj).map((o) => ({
-        optionId: String(o.optionId ?? ""),
-        name: String(o.name ?? o.optionId ?? ""),
-        kind: String(o.kind ?? ""),
-      }))
-      if (!chat || options.length === 0) {
-        void this.ctx.agents.respond(agent, r.id, { result: { outcome: { outcome: "cancelled" } } }).catch(() => {})
-        return
-      }
-      const call = obj(r.params.toolCall)
-      chat.permissions = [...chat.permissions, { requestId: r.id, title: String(call.title ?? ""), options }]
-      this.changed()
-      return
-    }
-    if (r.method === "elicitation/create") {
-      const chat = chatOf()
-      const form = parseForm(r.params)
-      if (chat && form) {
-        chat.forms = [...chat.forms, { ...form, requestId: r.id }]
-        this.changed()
-        return
-      }
-    }
-    // Показать нельзя (не форма, сложная схема, нет чата сессии): отказ, чтобы агент не ждал.
-    void this.ctx.agents.respond(agent, r.id, { result: { action: "cancel" } }).catch(() => {})
-  }
 
   /** Ответ на форму агента: значения полей (`accept`), «Отклонить» (`decline`) или отмена. */
   async answerForm(key: string, requestId: string, answer: Record<string, string | boolean> | "decline" | "cancel"): Promise<boolean> {
     const chat = this.chats.get(key)
     const form = chat?.forms.find((f) => f.requestId === requestId)
-    const agent = this.agentOf(key)
-    if (!chat || !form || !agent) return false
-    let result: object
-    if (typeof answer === "string") {
-      result = { action: answer }
-    } else {
-      const r = formContent(form, answer)
-      if ("error" in r) {
-        const field = form.fields.find((f) => f.name === r.error)
-        this.ctx.ui.toast(this.ctx.i18n.t("form.invalid", { field: field?.title ?? r.error }), { kind: "error" })
-        return false
-      }
-      result = { action: "accept", content: r.content }
-    }
+    const c = this.connOf(key)
+    if (!chat || !form || !c) return false
+    if (!(await this.driverOf(c.id).answerForm(c, form, answer))) return false
     chat.forms = chat.forms.filter((f) => f.requestId !== requestId)
     this.changed()
-    await this.ctx.agents.respond(agent, requestId, { result }).catch((e) => this.toastError(e))
     return true
   }
 
@@ -905,52 +719,26 @@ export class AgentsStore {
    * и консоль Anthropic); пусто: нет способа или нет плагина «Терминал».
    */
   loginMethods(agent: string): { id: string; name: string; command: string }[] {
-    const a = this.info(agent)
-    if (!a?.program || !this.ctx.commands.has(TERMINAL_INSERT)) return []
-    return terminalLogins(this.conns.get(agent)?.status?.authMethods, a.program, a.args)
+    return this.driverOf(agent).loginMethods(agent)
   }
 
   /** Вход: команда агента во встроенном терминале (`method`: id способа, иначе первый); затем «Перезапустить агента». */
-  async login(agent: string, method?: string): Promise<void> {
-    const methods = this.loginMethods(agent)
-    const command = (methods.find((m) => m.id === method) ?? methods[0])?.command
-    if (!command) return
-    try {
-      await this.ctx.commands.execute(TERMINAL_INSERT, command, { run: true })
-      this.ctx.ui.toast(this.ctx.i18n.t("login.started"), { kind: "info" })
-    } catch (e) {
-      this.toastError(e)
-    }
+  login(agent: string, method?: string): Promise<void> {
+    return this.driverOf(agent).login(agent, method)
   }
 
   /** Ответ на вопрос о разрешении: вариант агента или отмена (`null`). */
   async answerPermission(key: string, requestId: string, optionId: string | null) {
     const chat = this.chats.get(key)
-    const agent = this.agentOf(key)
-    if (!chat || !agent) return
+    const c = this.connOf(key)
+    if (!chat || !c) return
     chat.permissions = chat.permissions.filter((p) => p.requestId !== requestId)
     this.changed()
-    const outcome = optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" }
-    await this.ctx.agents.respond(agent, requestId, { result: { outcome } }).catch((e) => this.toastError(e))
+    await this.driverOf(c.id).answerPermission(c, requestId, optionId)
   }
 
-  private request<T>(agent: string, method: Parameters<PluginContext["agents"]["request"]>[1], params: object, timeoutMs?: number): Promise<T> {
-    if (!this.conns.get(agent)?.connected) return Promise.reject(new AgentError("disconnected", this.ctx.i18n.t("errors.notConnected")))
-    return this.ctx.agents.request<T>(agent, method, params, timeoutMs ? { timeoutMs } : undefined)
-  }
-
-  private toastError(e: unknown) {
+  toastError(e: unknown) {
     this.ctx.ui.toast(e instanceof Error ? e.message : String(e), { kind: "error" })
-  }
-
-  /** Агент просит войти: признак ставится, отправка блокируется. */
-  private checkAuth(agent: string, e: unknown): boolean {
-    if (e instanceof AgentError && authRequired(e.agent)) {
-      this.conn(agent).needsLogin = true
-      this.changed()
-      return true
-    }
-    return false
   }
 
   /** Все сессии агента (страницами по `nextCursor`). */
@@ -967,16 +755,7 @@ export class AgentsStore {
     c.sessionsLoading = true
     this.changed()
     try {
-      const all: AcpSession[] = []
-      let cursor: string | null = null
-      for (let page = 0; page < 50; page++) {
-        const r: unknown = await this.request(c.id, "session/list", cursor ? { cursor } : {})
-        const { sessions, nextCursor } = parseSessions(r)
-        all.push(...sessions)
-        if (!nextCursor) break
-        cursor = nextCursor
-      }
-      c.sessions = all
+      c.sessions = await this.driverOf(c.id).listSessions(c)
       c.sessionsError = null
     } catch (e) {
       c.sessionsError = e instanceof Error ? e.message : String(e)
@@ -1010,12 +789,11 @@ export class AgentsStore {
     this.changed()
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
-      const r = await this.request(k.agent, "session/load", { sessionId: k.sid, cwd: session.cwd, mcpServers: [] }, LOAD_TIMEOUT)
-      chat.state = finishReplay(applySessionSetup(chat.state, r))
+      await this.driverOf(k.agent).load(c, k.sid, session, chat)
       chat.loaded = true
     } catch (e) {
       chat.error = e instanceof Error ? e.message : String(e)
-      this.checkAuth(k.agent, e)
+      this.driverOf(k.agent).checkAuth(c, e)
     } finally {
       chat.loading = false
       this.changed()
@@ -1032,55 +810,35 @@ export class AgentsStore {
 
   /** Новая сессия агента в папке; ответ: ключ сессии. */
   async newSession(agent: string, cwd: string): Promise<string | null> {
+    const c = this.conn(agent)
+    const driver = this.driverOf(agent)
     try {
-      const r = await this.request<{ sessionId: string }>(agent, "session/new", { cwd, mcpServers: [] }, LOAD_TIMEOUT)
-      const c = this.conn(agent)
+      const r = await driver.create(c, cwd)
       const key = sessionKey(agent, r.sessionId)
       const chat = this.chat(key)
-      chat.state = applySessionSetup(emptyAcpChat(), r)
+      chat.state = r.state
       chat.loaded = true
       c.sessions = [{ sessionId: r.sessionId, cwd, title: null, updatedAt: Date.now() }, ...c.sessions]
       c.needsLogin = false
       this.changed()
       return key
     } catch (e) {
-      if (!this.checkAuth(agent, e)) this.toastError(e)
+      if (!driver.checkAuth(c, e)) this.toastError(e)
       return null
     }
   }
 
   /**
-   * Сообщение: текст и вложения. Картинки уходят блоками `image` (выбранные файлом читает ядро),
-   * если агент их принимает, иначе файлы ссылками `resource_link`. Во время хода сообщение ждёт
+   * Сообщение: текст и вложения (блоки для агента собирает драйвер). Во время хода сообщение ждёт
    * в очереди плагина: до начала его хода у пузыря отметка «в очереди».
    */
   async send(key: string, text: string, attachments: Attachment[] = []): Promise<void> {
     const chat = this.chat(key)
-    const caps = promptCaps(this.connOf(key)?.status?.capabilities)
-    const parts: PromptPart[] = []
-    const images: string[] = []
-    const files: string[] = []
-    for (const a of attachments) {
-      if (a.kind === "image" && (caps.image || !a.path)) {
-        if (!caps.image) {
-          this.ctx.ui.toast(this.ctx.i18n.t("attach.noImages"), { kind: "error" })
-          return
-        }
-        try {
-          const dataUrl = a.base64 ? `data:${imageMime(a.name)};base64,${a.base64}` : await this.ctx.agents.readImage(a.path ?? "")
-          parts.push({ kind: "image", dataUrl })
-          images.push(dataUrl)
-        } catch (e) {
-          this.ctx.ui.toast(this.ctx.i18n.t("attach.imageFailed", { name: a.name, reason: e instanceof Error ? e.message : String(e) }), { kind: "error" })
-          return
-        }
-      } else if (a.path) {
-        parts.push({ kind: "file", path: a.path, name: a.name })
-        files.push(a.name)
-      }
-    }
-    const prompt = promptBlocks(text, parts, caps)
-    if (prompt.length === 0) return
+    const c = this.connOf(key)
+    if (!c) return
+    const ready = await this.driverOf(c.id).prepare(c, text, attachments)
+    if (!ready) return
+    const { prompt, images, files } = ready
     const item = { ...(addUserInput(chat.state, text, localId("in"), files, images).items.at(-1) as UserItem) }
     if (chat.state.running || chat.queue.length) {
       chat.queue = [...chat.queue, { item: { ...item, queued: true }, prompt }]
@@ -1103,17 +861,8 @@ export class AgentsStore {
     if (!k) return
     const c = this.conn(k.agent)
     const chat = this.chat(key)
-    chat.state = startTurn({ ...chat.state, items: [...chat.state.items, item] })
     this.setBusy(key, true)
-    this.changed()
-    try {
-      const r = await this.request<{ stopReason?: string }>(k.agent, "session/prompt", { sessionId: k.sid, prompt }, PROMPT_TIMEOUT)
-      chat.state = finishTurn(chat.state, r?.stopReason ?? null)
-    } catch (e) {
-      // Нужен вход: плашка над чатом; в ленте: ответ агента (причина от провайдера).
-      this.checkAuth(k.agent, e)
-      chat.state = finishTurn(chat.state, null, e instanceof Error ? e.message : String(e))
-    }
+    await this.driverOf(k.agent).turn(c, k.sid, chat, item, prompt)
     c.sessions = c.sessions.map((x) => (x.sessionId === k.sid ? { ...x, updatedAt: Date.now() } : x))
     const [next, ...rest] = chat.queue
     chat.queue = rest
@@ -1137,7 +886,7 @@ export class AgentsStore {
   async cancel(key: string): Promise<void> {
     const k = splitKey(key)
     if (!k) return
-    await this.request(k.agent, "session/cancel", { sessionId: k.sid }).catch((e) => this.toastError(e))
+    await this.driverOf(k.agent).cancel(this.conn(k.agent), k.sid).catch((e) => this.toastError(e))
   }
 
   /** Модель, уровень рассуждений и другие настройки сессии агента. */
@@ -1149,8 +898,8 @@ export class AgentsStore {
     chat.state = setConfigValue(chat.state, configId, value)
     this.changed()
     try {
-      const r = await this.request(k.agent, "session/set_config_option", { sessionId: k.sid, configId, value })
-      chat.state = applySessionSetup(chat.state, r)
+      const apply = await this.driverOf(k.agent).setConfig(this.conn(k.agent), k.sid, configId, value)
+      chat.state = apply(chat.state)
     } catch (e) {
       chat.state = { ...chat.state, configOptions: before.configOptions, model: before.model, reasoning: before.reasoning }
       this.toastError(e)
@@ -1167,8 +916,8 @@ export class AgentsStore {
     const ok = await this.ctx.ui.confirm({ title: t("delete.title"), description: t("delete.description", { title }), confirmLabel: t("delete.confirm"), danger: true })
     if (!ok) return
     try {
-      await this.request(k.agent, "session/delete", { sessionId: k.sid })
       const c = this.conn(k.agent)
+      await this.driverOf(k.agent).deleteSession(c, k.sid)
       c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
       if (this.meta[key]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned: false, title: "" }))
       this.chats.delete(key)
