@@ -31,6 +31,13 @@ export default definePlugin({
         default: "24h",
         options: TIME_FORMATS.map((f) => ({ value: f, label: t(f === "12h" ? "settings.time12" : "settings.time24") })),
       },
+      {
+        key: "notify",
+        type: "toggle",
+        label: t("settings.notify"),
+        description: t("settings.notifyHint"),
+        default: true,
+      },
     ])
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotMessageSquareIcon, page: CHAT_PAGE })

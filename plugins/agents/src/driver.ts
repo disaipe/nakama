@@ -50,6 +50,9 @@ export interface Chat {
    * ответа на `session/prompt`, и очередь агента перемешала бы ответы).
    */
   queue: QueuedPrompt[]
+  /** Курсор более ранней страницы истории (Hermes); `null`: история целиком. */
+  olderCursor: string | null
+  loadingOlder: boolean
 }
 
 /** Сообщение, отправленное во время хода: ждёт в плагине и уходит агенту следующим ходом. */
@@ -109,7 +112,7 @@ export interface DriverHost {
   /** Чат сессии (заводится, если его нет). */
   chat(key: string): Chat
   /** История сессии заново (после сжатия, отката). */
-  reopen(key: string): Promise<void>
+  reopen(key: string, keep?: boolean): Promise<void>
   /** Просьба команды к окну чата: текст в поле ввода или окно выбора модели. */
   requestUi(key: string, kind: "prefill" | "model", text?: string): void
   /** Поиск по сессиям слева. */
@@ -176,6 +179,16 @@ export interface AgentDriver {
    * Ответ на вопрос из `state.questions` (Hermes: разрешение команды `choice` или пакет clarify
    * `answers`, `null`: отказ). Вопрос уже закрыт: `AgentError("not_found")`.
    */
+  /**
+   * Имя, закрепление и архив хранит агент (Hermes); без этого имя и закрепление держит плагин в
+   * своих настройках, архива нет.
+   */
+  sessionOps(agent: string): { rename: boolean; pin: boolean; archive: boolean }
+  renameSession(c: AgentConn, sid: string, title: string): Promise<void>
+  pinSession(c: AgentConn, sid: string, pinned: boolean): Promise<void>
+  archiveSession(c: AgentConn, sid: string): Promise<void>
+  /** Более ранняя страница истории в начало ленты (по `chat.olderCursor`). */
+  loadOlder(c: AgentConn, sid: string, chat: Chat): Promise<void>
   /** Откат к сообщению и ветка от ответа (Hermes); у ACP только ветка всей сессии (`canFork`). */
   canRewind(agent: string): boolean
   /** Откат к сообщению: `rerun` отправить заново, `edit` текст в поле; с ответа: «Ответить заново». */

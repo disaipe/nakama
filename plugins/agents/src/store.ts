@@ -6,6 +6,7 @@
 import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, setConfigValue } from "@nakama/agent-chat/acp-chat.ts"
+import { oneLine } from "@nakama/agent-chat/hermes/commands.ts"
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
@@ -358,7 +359,53 @@ export class AgentsStore implements DriverHost {
       this.syncMarks()
       this.syncBadge()
       this.syncBusy()
+      this.syncNotify()
     }, 100)
+  }
+
+  /** Сессии с ходом и открытые вопросы при прошлой сверке (уведомления о конце хода и вопросах). */
+  private wasRunning = new Set<string>()
+  private asked = new Set<string>()
+
+  /** Сообщить о конце хода и новом вопросе агента в сессии не на экране (как у hermes). */
+  private syncNotify() {
+    const running = new Set<string>()
+    const asked = new Set<string>()
+    for (const [key, chat] of this.chats) {
+      if (chat.state.running || chat.queue.length) running.add(key)
+      for (const q of [...chat.permissions.map((p) => p.requestId), ...chat.forms.map((f) => f.requestId), ...chat.state.questions.map((q) => q.key)]) asked.add(`${key}\0${q}`)
+    }
+    for (const key of this.wasRunning) if (!running.has(key) && this.chats.has(key)) this.notifyDone(key)
+    for (const q of asked) if (!this.asked.has(q)) this.notifyQuestion(q.slice(0, q.indexOf("\0")))
+    this.wasRunning = running
+    this.asked = asked
+  }
+
+  /** Всплывашка в окне в фокусе, иначе уведомление рабочего стола; сессия перед глазами: молча. */
+  private notify(key: string, title: string, body: string, kind: "success" | "error" | "info") {
+    if (!this.ctx.settings.get("notify", true) || this.seen(key)) return
+    const t = this.ctx.i18n.t
+    const open = () => this.openTab(key)
+    if (this.ctx.app.isFocused()) this.ctx.ui.toast(title, { kind, description: body, action: { label: t("notify.open"), onSelect: open } })
+    else void this.ctx.ui.desktopNotify({ title, body, actionLabel: t("notify.open") }).then((clicked) => clicked && open())
+  }
+
+  private notifyDone(key: string) {
+    const items = this.chats.get(key)?.state.items ?? []
+    const last = [...items].reverse().find((i) => i.kind === "assistant")
+    const t = this.ctx.i18n.t
+    const outcome = last?.kind === "assistant" ? last.outcome : undefined
+    const failed = outcome === "failed" || !!(last?.kind === "assistant" && last.error)
+    const body = last?.kind === "assistant" && last.text.trim() ? oneLine(last.text) : outcome ? t(`outcome.${outcome}`, { defaultValue: outcome }) : ""
+    this.notify(key, t(failed ? "notify.failed" : "notify.done", { title: this.titleOf(key) }), body, failed ? "error" : "success")
+  }
+
+  private notifyQuestion(key: string) {
+    const chat = this.chats.get(key)
+    const q = chat?.state.questions.at(-1)
+    const p = chat?.permissions.at(-1)
+    const body = q ? q.command || q.questions[0]?.question || q.description : (p?.title ?? chat?.forms.at(-1)?.message ?? "")
+    this.notify(key, this.ctx.i18n.t("notify.question", { title: this.titleOf(key) }), oneLine(body ?? ""), "info")
   }
 
   /** Вкладки сессий с ходом у драйверов со своей очередью (Hermes): по состоянию чата из событий. */
@@ -497,9 +544,78 @@ export class AgentsStore implements DriverHost {
     this.changed()
   }
 
+  /** Закрепить: у агента, если он хранит закрепление (Hermes), иначе в настройках плагина. */
   setPinned(key: string, pinned: boolean) {
+    const k = splitKey(key)
+    if (k && this.driverOf(k.agent).sessionOps(k.agent).pin) return void this.agentPin(k.agent, k.sid, pinned)
     this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned }))
     this.changed()
+  }
+
+  /**
+   * Правки строк, которые агент ещё не подтвердил списком: список, запрошенный до записи,
+   * иначе вернул бы старое значение и строка мигнула бы назад. Снимается, когда список совпал.
+   */
+  private pendingRows = new Map<string, { patch: Partial<AgentSession>; until: number }>()
+
+  private holdRow(agent: string, sid: string, patch: Partial<AgentSession>) {
+    const key = sessionKey(agent, sid)
+    const prev = this.pendingRows.get(key)?.patch
+    this.pendingRows.set(key, { patch: { ...prev, ...patch }, until: Date.now() + 15000 })
+    const c = this.conn(agent)
+    c.sessions = c.sessions.map((s) => (s.sessionId === sid ? { ...s, ...patch } : s))
+  }
+
+  private withPending(agent: string, list: AgentSession[]): AgentSession[] {
+    if (!this.pendingRows.size) return list
+    const now = Date.now()
+    return list.map((s) => {
+      const key = sessionKey(agent, s.sessionId)
+      const p = this.pendingRows.get(key)
+      if (!p) return s
+      const same = Object.entries(p.patch).every(([k, v]) => !!s[k as keyof AgentSession] === !!v && (typeof v !== "string" || s[k as keyof AgentSession] === v))
+      if (same || p.until < now) {
+        this.pendingRows.delete(key)
+        return s
+      }
+      return { ...s, ...p.patch }
+    })
+  }
+
+  private async agentPin(agent: string, sid: string, pinned: boolean) {
+    const c = this.conn(agent)
+    const before = c.sessions
+    this.holdRow(agent, sid, { pinned })
+    this.changed()
+    try {
+      await this.driverOf(agent).pinSession(c, sid, pinned)
+    } catch (e) {
+      this.pendingRows.delete(sessionKey(agent, sid))
+      c.sessions = before
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.pin"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+      this.changed()
+    }
+  }
+
+  /** Убрать в архив у агента (Hermes): строка уходит из дерева, вкладка закрывается. */
+  async archive(key: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    const c = this.conn(k.agent)
+    try {
+      await this.driverOf(k.agent).archiveSession(c, k.sid)
+      c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
+      this.chats.delete(key)
+      this.ctx.tabs.close(CHAT_PAGE, key)
+      this.changed()
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.archive"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  canArchive(key: string): boolean {
+    const k = splitKey(key)
+    return !!k && this.driverOf(k.agent).sessionOps(k.agent).archive
   }
 
   startRename(key: string) {
@@ -507,9 +623,15 @@ export class AgentsStore implements DriverHost {
     this.changed()
   }
 
-  /** Своё имя сессии (пустое: снова имя от агента); `null`: отмена. */
+  /** Своё имя сессии (пустое: снова имя от агента); `null`: отмена. Агент хранит имена сам (Hermes): у него. */
   rename(key: string, title: string | null) {
     this.renaming = null
+    const k = splitKey(key)
+    if (title != null && k && this.driverOf(k.agent).sessionOps(k.agent).rename) {
+      this.changed()
+      if (title.trim() && title.trim() !== this.titleOf(key)) void this.agentRename(k.agent, k.sid, key, title.trim())
+      return
+    }
     if (title != null) {
       this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { title: title.trim() }))
       this.ctx.tabs.update(CHAT_PAGE, key, { title: this.titleOf(key) })
@@ -529,6 +651,25 @@ export class AgentsStore implements DriverHost {
   /** Окно выполнило просьбу. */
   doneRequest(rev: number) {
     if (this.uiRequest?.rev === rev) this.uiRequest = null
+  }
+
+  private async agentRename(agent: string, sid: string, key: string, title: string) {
+    const c = this.conn(agent)
+    const before = c.sessions
+    // Новое имя сразу в строке: Hermes отвечает не мгновенно.
+    this.holdRow(agent, sid, { title })
+    this.changed()
+    try {
+      await this.driverOf(agent).renameSession(c, sid, title)
+      const chat = this.chats.get(key)
+      if (chat) chat.state = { ...chat.state, title }
+      this.ctx.tabs.update(CHAT_PAGE, key, { title })
+    } catch (e) {
+      this.pendingRows.delete(key)
+      c.sessions = before
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.rename"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
+    this.changed()
   }
 
   /** «+» у группы: форма новой сессии с этой папкой (агент: по умолчанию; `agent`: выбрать в форме). */
@@ -812,6 +953,22 @@ export class AgentsStore implements DriverHost {
     }
   }
 
+  /** Более ранние сообщения сессии («Показать ранние» в начале ленты). */
+  async loadOlder(key: string): Promise<void> {
+    const k = splitKey(key)
+    const chat = this.chats.get(key)
+    if (!k || !chat?.olderCursor || chat.loadingOlder) return
+    chat.loadingOlder = true
+    this.changed()
+    try {
+      await this.driverOf(k.agent).loadOlder(this.conn(k.agent), k.sid, chat)
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.history"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
+    chat.loadingOlder = false
+    this.changed()
+  }
+
   /** Агент сессии умеет откат к сообщению и ветку от ответа (Hermes). */
   canRewind(key: string): boolean {
     const k = splitKey(key)
@@ -869,7 +1026,7 @@ export class AgentsStore implements DriverHost {
     c.sessionsLoading = true
     this.changed()
     try {
-      c.sessions = await this.driverOf(c.id).listSessions(c)
+      c.sessions = this.withPending(c.id, await this.driverOf(c.id).listSessions(c))
       c.sessionsError = null
     } catch (e) {
       c.sessionsError = e instanceof Error ? e.message : String(e)
@@ -882,14 +1039,15 @@ export class AgentsStore implements DriverHost {
   chat(key: string): Chat {
     let chat = this.chats.get(key)
     if (!chat) {
-      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, permissions: [], forms: [], queue: [] }
+      chat = { state: emptyAcpChat(), loading: false, loaded: false, error: null, permissions: [], forms: [], queue: [], olderCursor: null, loadingOlder: false }
       this.chats.set(key, chat)
     }
     return chat
   }
 
   /** Открыть сессию: история повтором `session/load` (один раз за жизнь процесса агента). */
-  async open(key: string): Promise<void> {
+  /** `keep`: старая лента остаётся на экране, пока драйвер не заменит её целиком (перезагрузка Hermes). */
+  async open(key: string, keep = false): Promise<void> {
     const k = splitKey(key)
     const chat = this.chat(key)
     if (!k || chat.loaded || chat.loading || !this.conns.get(k.agent)?.connected) return
@@ -899,7 +1057,7 @@ export class AgentsStore implements DriverHost {
     if (!this.session(key)) await (c.sessionsReady ?? this.refreshSessions(k.agent))
     const session = this.session(key)
     chat.error = null
-    chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
+    if (!keep || !chat.state.items.length) chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
     this.changed()
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
@@ -914,12 +1072,12 @@ export class AgentsStore implements DriverHost {
     }
   }
 
-  /** Открыть заново после ошибки загрузки («Повторить» в ленте). */
-  reopen(key: string): Promise<void> {
+  /** Открыть заново: после ошибки загрузки («Повторить» в ленте) или по просьбе драйвера (`keep`). */
+  reopen(key: string, keep = false): Promise<void> {
     const chat = this.chat(key)
     chat.loaded = false
     chat.error = null
-    return this.open(key)
+    return this.open(key, keep)
   }
 
   /** Новая сессия агента в папке; ответ: ключ сессии. */

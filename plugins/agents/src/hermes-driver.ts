@@ -6,11 +6,12 @@
 import { AgentError, HermesError, type AgentInfo, type AgentStatus, type HermesEvent, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, type AcpChat, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
-import { addUserInput, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { addUserInput, prependHistory, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import {
   describeHermesError,
+  HISTORY_PAGE,
   imageMime,
   interruptSession,
   listSessions,
@@ -22,7 +23,7 @@ import {
   type HermesRequest,
   type ModelProvider,
 } from "@nakama/agent-chat/hermes/client.ts"
-import { addRequest, applyEvent, applySnapshot, emptyChat, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
+import { addRequest, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
 import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
 import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
@@ -169,7 +170,7 @@ export class HermesDriver implements AgentDriver {
         host.changed()
       },
       isOpen: (id) => !!host.openChat(key(id)),
-      reload: (id) => host.reopen(key(id)),
+      reload: (id) => host.reopen(key(id), true),
       sendPrompt: async (id, shown, body) => {
         const chat = host.chat(key(id))
         const item: UserItem = { kind: "user", id: crypto.randomUUID(), text: shown, time: Date.now() / 1000 }
@@ -256,6 +257,7 @@ export class HermesDriver implements AgentDriver {
     try {
       const r = await loadChat(this.request(c.id), sid)
       let state = { ...emptyAcpChat(), ...r.state } as HermesChat
+      chat.olderCursor = r.older
       for (const e of this.buffers.get(key) ?? []) state = applyEvent(state, e) as HermesChat
       chat.state = this.withConfig(c.id, state)
       void this.readBusyMode(c.id, sid)
@@ -362,6 +364,59 @@ export class HermesDriver implements AgentDriver {
     }
     chat.state = { ...chat.state, items: chat.state.items.filter((it) => !(it.kind === "user" && it.inputId === inputId)) }
     return false
+  }
+
+  sessionOps() {
+    return { rename: true, pin: true, archive: true }
+  }
+
+  async renameSession(c: AgentConn, sid: string, title: string): Promise<void> {
+    await mutateSession(this.request(c.id), sid, "rename", { title })
+  }
+
+  async pinSession(c: AgentConn, sid: string, pinned: boolean): Promise<void> {
+    await mutateSession(this.request(c.id), sid, "sidebar", { pinned })
+  }
+
+  async archiveSession(c: AgentConn, sid: string): Promise<void> {
+    await mutateSession(this.request(c.id), sid, "archive", { archived: true })
+  }
+
+  /** Пропущенные события сессии (`session.events.since`); разрыв в истории: загрузить заново. */
+  private async catchUp(c: AgentConn, sid: string) {
+    const key = `${c.id}/${sid}`
+    const chat = this.host.openChat(key)
+    if (!chat?.loaded) return
+    const state = chat.state as HermesChat
+    try {
+      const r = await this.request(c.id)<{ events: unknown[]; snapshot_required?: boolean; truncated?: boolean }>("session.events.since", {
+        session_id: sid,
+        last_sequence: state.lastSeq,
+        replay_epoch: state.replayEpoch,
+      })
+      if (r.snapshot_required || r.truncated) return void this.host.reopen(key, true)
+      for (const raw of r.events) {
+        const e = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
+        // Кадр события как в потоке (`{type, payload, seq…}`), иногда обёрнутый в `params`.
+        const frame = (e.params && typeof e.params === "object" ? e.params : e) as unknown as HermesEvent
+        if (frame.type) chat.state = this.withConfig(c.id, applyEvent(chat.state as HermesChat, frame) as HermesChat)
+      }
+      this.host.changed()
+    } catch {
+      void this.host.reopen(key, true)
+    }
+  }
+
+  async loadOlder(c: AgentConn, sid: string, chat: Chat): Promise<void> {
+    if (!chat.olderCursor) return
+    const page = await this.request(c.id)<{ rows: unknown[]; next_cursor?: string | null }>("session.transcript", {
+      session_id: sid,
+      order: "latest",
+      limit: HISTORY_PAGE,
+      cursor: chat.olderCursor,
+    })
+    chat.state = prependHistory(chat.state, fromTranscript(page.rows)) as HermesChat
+    chat.olderCursor = page.next_cursor ?? null
   }
 
   canRewind(): boolean {
@@ -504,6 +559,8 @@ export class HermesDriver implements AgentDriver {
       const was = c.status?.state
       c.status = toStatus(c.id, s)
       if (c.status.state === "connected" && was !== "connected") void this.host.refreshSessions(c.id)
+      // Переподключение: события, пропущенные без соединения, у открытых чатов.
+      if (c.status.state === "connected" && was === "starting") for (const sid of s.resumed ?? []) void this.catchUp(c, sid)
       this.host.changed()
     }, scope)
     this.ctx.hermes.onEvent((e) => this.onEvent(c, e), scope)

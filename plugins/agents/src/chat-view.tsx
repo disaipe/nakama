@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
@@ -26,7 +26,7 @@ import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
-import { visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import { ContextMeter, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { Composer } from "@nakama/agent-chat/composer.tsx"
@@ -36,6 +36,8 @@ import { Markdown } from "@nakama/agent-chat/markdown.tsx"
 import { MessageImage } from "@nakama/agent-chat/message-image.tsx"
 import { acpModelGroups } from "@nakama/agent-chat/model-options.ts"
 import { ModelPicker } from "@nakama/agent-chat/model-picker.tsx"
+import { MediaCard } from "@nakama/agent-chat/media-card.tsx"
+import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
@@ -470,6 +472,8 @@ function AssistantBlock({
   busy: boolean
 }) {
   const t = useT(ctx)
+  // Пока ответ идёт, директива может прийти не целиком: превью и медиа только у готового текста.
+  const parts = useMemo(() => (item.streaming ? null : splitPreviews(item.text)), [item.streaming, item.text])
   if (!item.text && !item.images?.length && !(item.reasoning && reasoning) && !item.outcome) return null
   const media = store.mediaHost(sid)
   // Hermes ветвит от любого ответа хода и отвечает заново; ACP ветвит сессию целиком (только последний ответ).
@@ -494,7 +498,19 @@ function AssistantBlock({
       <Reasoning ctx={ctx} item={item} show={reasoning} />
       {item.text && (
         <div className="prose prose-sm min-w-0 max-w-none dark:prose-invert">
-          <Markdown ctx={ctx} text={item.text} media={item.streaming ? undefined : media} />
+          {parts && parts.some((p) => p.kind !== "markdown") ? (
+            parts.map((p, i) =>
+              p.kind === "markdown" ? (
+                <Markdown key={i} ctx={ctx} text={p.text} media={media} />
+              ) : p.kind === "media" ? (
+                <MediaCard key={`${i}-${p.path}`} ctx={ctx} host={media} path={p.path} />
+              ) : (
+                <PreviewFrame key={`${i}-${p.file}`} ctx={ctx} files={media.files} file={p.file} height={p.height} onSend={(prompt) => void store.send(sid, prompt)} />
+              ),
+            )
+          ) : (
+            <Markdown ctx={ctx} text={item.text} media={item.streaming ? undefined : media} />
+          )}
         </div>
       )}
       {!!item.images?.length && <Images ctx={ctx} store={store} sid={sid} images={item.images} />}
@@ -728,9 +744,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
             busy={s.running}
           />
         )}
-        hasOlder={false}
-        loadingOlder={false}
-        onLoadOlder={() => {}}
+        hasOlder={!!chat.olderCursor}
+        loadingOlder={chat.loadingOlder}
+        onLoadOlder={() => void store.loadOlder(sid)}
         loading={chat.loading}
         error={chat.error}
         onRetry={() => void store.reopen(sid)}

@@ -209,6 +209,19 @@ export class AcpDriver implements AgentDriver {
   }
 
   /** Значения полей (`accept`), «Отклонить» (`decline`) или отмена; `false`: поля не прошли проверку. */
+  sessionOps() {
+    return { rename: false, pin: false, archive: false }
+  }
+
+  async renameSession(): Promise<void> {}
+
+  async pinSession(): Promise<void> {}
+
+  async archiveSession(): Promise<void> {}
+
+  /** ACP повторяет историю целиком (`session/load`): ранних страниц нет. */
+  async loadOlder(): Promise<void> {}
+
   canRewind(): boolean {
     return false
   }

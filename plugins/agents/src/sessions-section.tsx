@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
-import { BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
+import { ArchiveIcon, BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { SessionTree } from "@nakama/agent-chat/session-tree-view.tsx"
@@ -108,6 +108,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
           remove: (id) => void store.remove(id),
           newIn: (cwd) => store.newIn(cwd),
           extraMenu: (id) => [
+            ...(store.canArchive(id) ? [{ label: t("menu.archive"), icon: ArchiveIcon, onSelect: () => void store.archive(id) }] : []),
             { label: t("menu.copyFolder"), icon: CopyIcon, onSelect: () => void copyText(ctx, store.cwdOf(id) ?? "", "copied") },
             { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, splitKey(id)?.sid ?? id, "copied") },
           ],
