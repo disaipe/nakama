@@ -41,6 +41,8 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 
 - **Time format**: 24-hour or 12-hour.
 
+## Pictures
+
 - **Pictures from the agent** (a screenshot, an image file the agent read): under the reply or the tool card; a click opens the picture over the whole window.
 
 Not yet: the ACP catalog (Claude Code, Codex and others), the agent's plan, «Retry» and rewinding to a message (ACP has no rewind).
