@@ -4,7 +4,9 @@ import { Spinner } from "@nakama/plugin-api/ui"
 import { ArchiveIcon, BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
-import { SessionTree } from "@nakama/agent-chat/session-tree-view.tsx"
+import { moveToProjectMenu } from "@nakama/agent-chat/hermes/project-menu.ts"
+import { projectOf } from "@nakama/agent-chat/session-tree.ts"
+import { SessionTree, type SessionTreeProjects } from "@nakama/agent-chat/session-tree-view.tsx"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
@@ -80,6 +82,30 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         </span>
       )
     }
+    // Проекты Hermes (хранит Hermes): правка из меню группы, новый проект у поиска.
+    const grouping = store.treeGrouping()
+    const host = store.projectHost
+    const projects: SessionTreeProjects | undefined = host
+      ? {
+          renaming: store.renamingProject,
+          startRename: (key) => store.startRenameProject(key),
+          rename: (key, name) => void store.renameProject(key, name),
+          create: () => void store.createProject(),
+          ops: (p) => {
+            const ops = store.hermesProjects(p.key)
+            return {
+              setLook: (look) => void ops?.setLook(p.key, look),
+              openFolder: ops?.canOpenFolder ? (path) => void ops.openFolder(path) : undefined,
+              copyPath: (path) => void copyText(ctx, path, "pathCopied"),
+              setPrimary: (path) => void ops?.setPrimary(p.key, path),
+              removeFolder: (path) => void ops?.removeFolder(p.key, path),
+              addFolder: () => void ops?.addFolder(p.key),
+              archive: () => void ops?.archive(p.key),
+              remove: () => p.hermes && void ops?.remove(p.hermes),
+            }
+          },
+        }
+      : undefined
     return (
       <SessionTree
         ctx={ctx}
@@ -95,7 +121,8 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         viewItems={viewItems}
         filtered={hidden.length > 0}
         rowBadge={badge}
-        grouping={store.treeGrouping()}
+        grouping={grouping}
+        projects={projects}
         sources={store.knownSources()}
         notice={notice}
         emptyText={t("list.empty")}
@@ -108,6 +135,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
           remove: (id) => void store.remove(id),
           newIn: (cwd) => store.newIn(cwd),
           extraMenu: (id) => [
+            ...moveToProjectMenu(t, store.projectsFor(id), projectOf(grouping.projects, store.cwdOf(id) ?? "")?.key ?? null, (p) => void store.moveToProject(id, p)),
             ...(store.canArchive(id) ? [{ label: t("menu.archive"), icon: ArchiveIcon, onSelect: () => void store.archive(id) }] : []),
             { label: t("menu.copyFolder"), icon: CopyIcon, onSelect: () => void copyText(ctx, store.cwdOf(id) ?? "", "copied") },
             { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, splitKey(id)?.sid ?? id, "copied") },

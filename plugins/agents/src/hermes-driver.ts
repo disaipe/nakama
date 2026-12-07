@@ -25,6 +25,8 @@ import {
 } from "@nakama/agent-chat/hermes/client.ts"
 import { addRequest, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
 import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
+import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
+import { HermesLiveInfo } from "@nakama/agent-chat/hermes/live-info.ts"
 import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
 
@@ -46,6 +48,8 @@ const UNDELIVERED = new Set(["execution_not_ready", "stale_generation", "unsuppo
 
 /** Склейка обновлений списка: события сессий приходят пачками. */
 const LIST_DEBOUNCE_MS = 400
+/** Опрос `subagent.roster`: событий о фоновой работе gateway не шлёт (как у плагина hermes). */
+const ROSTER_POLL_MS = 5000
 
 const STATE: Record<HermesStatus["state"], AgentStatus["state"]> = {
   connecting: "starting",
@@ -80,6 +84,9 @@ export class HermesDriver implements AgentDriver {
   /** Слэш-команды и действия с сообщениями по агентам (общий код с плагином hermes). */
   private readonly commandsBy = new Map<string, HermesCommands>()
   private readonly filesBy = new Map<string, AgentFiles>()
+  private readonly projectsBy = new Map<string, HermesProjects>()
+  private readonly liveBy = new Map<string, HermesLiveInfo>()
+  private readonly rosterTimers = new Map<string, ReturnType<typeof setInterval>>()
   private readonly providers = new Map<string, ModelProvider[]>()
   /** События, пришедшие во время загрузки истории: применяются после снимка. */
   private readonly buffers = new Map<string, HermesEvent[]>()
@@ -132,6 +139,45 @@ export class HermesDriver implements AgentDriver {
       this.filesBy.set(agent, f)
     }
     return f
+  }
+
+  /** Правка проектов Hermes агента (общий код с плагином hermes; данные хранит Hermes). */
+  projects(agent: string): HermesProjects {
+    let p = this.projectsBy.get(agent)
+    if (!p) {
+      const local = this.scope(agent).connection === "local"
+      p = new HermesProjects({
+        request: this.request(agent),
+        t: (key, options) => this.ctx.i18n.t(key, options),
+        pickFolder: (title) => this.ctx.hermes.pickFolder({ title }),
+        confirm: (options) => this.ctx.ui.confirm(options),
+        error: (title, description) => this.ctx.ui.toast(title, { kind: "error", description }),
+        refresh: () => this.host.refreshSessions(agent, true),
+        // Папка на другой машине: файловым менеджером этого компьютера не открыть.
+        openFolder: local ? (path) => this.ctx.hermes.openFolder(path) : undefined,
+      })
+      this.projectsBy.set(agent, p)
+    }
+    return p
+  }
+
+  /** Фоновая работа, субагенты и процессы, `session.stats` сессий агента (общий код с плагином hermes). */
+  live(agent: string): HermesLiveInfo {
+    let l = this.liveBy.get(agent)
+    if (!l) {
+      l = new HermesLiveInfo({ request: this.request(agent), changed: () => this.host.changed(), live: () => this.host.conn(agent).connected })
+      this.liveBy.set(agent, l)
+    }
+    return l
+  }
+
+  /** Перенести сессию в проект: её папка становится основной папкой проекта. */
+  async moveToProject(c: AgentConn, sid: string, cwd: string): Promise<void> {
+    const request = this.request(c.id)
+    await this.projects(c.id).moveSession(sid, cwd, (id, operation, payload) => mutateSession(request, id, operation, payload), () => {
+      c.sessions = c.sessions.map((x) => (x.sessionId === sid ? { ...x, cwd } : x))
+      this.host.changed()
+    })
   }
 
   private readonly pickers: Pick<ComposerHost, "pickFiles" | "clipboardImage" | "clipboardFiles"> = {
@@ -207,7 +253,16 @@ export class HermesDriver implements AgentDriver {
     return cmds
   }
 
+  /** Плагин выключают: опросы остановить. */
+  dispose() {
+    for (const timer of this.rosterTimers.values()) clearInterval(timer)
+    this.rosterTimers.clear()
+  }
+
   async stop(agent: string): Promise<void> {
+    const timer = this.rosterTimers.get(agent)
+    if (timer) clearInterval(timer)
+    this.rosterTimers.delete(agent)
     await this.ctx.hermes.disconnect(this.scope(agent)).catch(() => {})
   }
 
@@ -236,6 +291,7 @@ export class HermesDriver implements AgentDriver {
         path: p.primaryPath ?? p.folders[0]?.path ?? "",
         folders: p.folders.map((f) => f.path),
         lanes: l.lanes.get(p.id) ?? [],
+        hermes: p,
       }))
     const listed = new Set(l.sessions.map((r) => r.id))
     const rows = l.sessions.map((r) => {
@@ -558,7 +614,13 @@ export class HermesDriver implements AgentDriver {
     this.ctx.hermes.onStatus((s) => {
       const was = c.status?.state
       c.status = toStatus(c.id, s)
-      if (c.status.state === "connected" && was !== "connected") void this.host.refreshSessions(c.id)
+      if (c.status.state === "connected" && was !== "connected") {
+        void this.host.refreshSessions(c.id)
+        const live = this.live(c.id)
+        live.reset()
+        void live.refreshRoster()
+        if (!this.rosterTimers.has(c.id)) this.rosterTimers.set(c.id, setInterval(() => void live.refreshRoster(), ROSTER_POLL_MS))
+      }
       // Переподключение: события, пропущенные без соединения, у открытых чатов.
       if (c.status.state === "connected" && was === "starting") for (const sid of s.resumed ?? []) void this.catchUp(c, sid)
       this.host.changed()
@@ -606,7 +668,13 @@ export class HermesDriver implements AgentDriver {
       if (title) c.sessions = c.sessions.map((s) => (s.sessionId === sid && s.title !== title ? { ...s, title } : s))
       this.host.retitle(key)
     }
-    if (e.type === "message.complete") this.scheduleList(c.id)
+    if (e.type === "message.complete") {
+      this.scheduleList(c.id)
+      // Ход кончился, а субагенты и фоновые процессы могли остаться: не ждать опроса.
+      const live = this.live(c.id)
+      void live.refreshRoster()
+      if (live.hasStats(sid)) void live.refreshStats(sid)
+    }
     this.host.changed()
   }
 }

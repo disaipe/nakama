@@ -123,7 +123,8 @@ export interface DriverHost {
   newSession(agent: string, cwd: string, title?: string): Promise<string | null>
   openTab(key: string): void
   setConfig(key: string, configId: string, value: string): Promise<void>
-  refreshSessions(agent: string): Promise<void>
+  /** `fresh`: список, прочитанный после правки (идущее чтение могло начаться до неё). */
+  refreshSessions(agent: string, fresh?: boolean): Promise<void>
   changed(): void
   toastError(e: unknown): void
 }

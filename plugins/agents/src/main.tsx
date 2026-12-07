@@ -1,12 +1,13 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { BotMessageSquareIcon, BlocksIcon, PlusIcon } from "lucide-react"
+import { BotMessageSquareIcon, BlocksIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
 
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createAgentsPage, createChatPage } from "./chat-page.tsx"
 import { translations } from "./i18n.ts"
-import { activeSession, createSessionInfo } from "./info-panel.tsx"
+import { activeSession, createFilesSection, createSessionInfo, createWorkSection, panelContent } from "./info-panel.tsx"
+import { workMemory } from "@nakama/agent-chat/work.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
 
@@ -63,7 +64,30 @@ export default definePlugin({
       collapsible: true,
       order: 10,
       visible: () => !!activeSession(ctx),
+      // Счётчики Hermes перечитать (у ACP ничего не делает: контекст приходит событиями).
+      action: { title: t("info.refresh"), icon: RefreshCwIcon, onSelect: () => void s.refreshStats(activeSession(ctx) ?? "") },
     })
+    // Фоновая работа и файлы агента (как у Hermes): секции видны, когда есть что показать.
+    const shown = () => (ctx.pages.current() === CHAT_PAGE ? panelContent(ctx, s) : { work: false, files: false })
+    ctx.sidebar.addSection({ id: "work", title: t("info.work"), component: createWorkSection(ctx, s), side: "right", pages: [CHAT_PAGE], collapsible: true, order: 20, visible: () => shown().work })
+    ctx.sidebar.addSection({ id: "files", title: t("info.files"), component: createFilesSection(ctx, s), side: "right", pages: [CHAT_PAGE], collapsible: true, order: 30, visible: () => shown().files })
+    // Записи появились или пропали без смены вкладки: ядро перечитывает `visible()` по просьбе.
+    let lastShown = ""
+    let frame = 0
+    const syncPanel = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const key = JSON.stringify(shown())
+        if (key === lastShown) return
+        lastShown = key
+        ctx.sidebar.refresh()
+      })
+    }
+    ctx.onDispose(s.subscribe(syncPanel))
+    ctx.onDispose(workMemory.subscribe(syncPanel))
+    ctx.onDispose(ctx.tabs.subscribe(syncPanel))
+    ctx.onDispose(() => cancelAnimationFrame(frame))
 
     // При входе в пространство: запускаются все агенты страницы «Агенты» (процессы в ядре; первый
     // запуск: одобрение), каталог проверяет обновления (ядро ходит в сеть не чаще раза в 6 часов).

@@ -41,6 +41,7 @@ import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
+import { rowIndexOf } from "@nakama/agent-chat/chat-rows.ts"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission } from "./store.ts"
@@ -699,6 +700,14 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const items = s.items
   const rows = visibleItems(items, { tools, reasoning: true })
   const { answers, last } = turnEnds(items)
+  // «Показать в чате» из правой панели («Файлы агента»).
+  const reveal = store.revealRequest?.key === sid ? store.revealRequest : null
+  useEffect(() => {
+    if (!reveal) return
+    store.doneReveal(reveal.rev)
+    const i = rowIndexOf(rows, reveal.itemId)
+    if (i >= 0) feed.current?.scrollToIndex(i)
+  }, [store, reveal, rows])
   // Черновик и вложения переживают переключение вкладок и перезапуск.
   const [draft, setDraft] = useChatDraft(ctx, sid)
   // Команда вернула текст для поля ввода (`/undo`, «Изменить»).
@@ -776,7 +785,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         testPrefix="agents"
       />
       <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")}>
-        <WorkStack ctx={ctx} id={sid} running={s.running} status={turnStatus(s)} />
+        <WorkStack ctx={ctx} work={store.isHermesSession(sid) ? store.workSource : undefined} id={sid} running={s.running} status={turnStatus(s)} />
         <Composer
           ctx={ctx}
           host={store.composerHostOf(sid)}

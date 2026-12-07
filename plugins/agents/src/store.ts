@@ -13,6 +13,9 @@ import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
 import { resolveSessionPath, viewKind } from "@nakama/agent-chat/path-links.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
+import { agentFiles, type AgentFile, type SessionStats } from "@nakama/agent-chat/hermes/session-stats.ts"
+import { EMPTY_WORK } from "@nakama/agent-chat/work.ts"
+import type { WorkSource } from "@nakama/agent-chat/work-stack.tsx"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
 import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGrouping, type TreeProject, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
@@ -134,6 +137,8 @@ export class AgentsStore implements DriverHost {
   query = ""
   /** Строка дерева в режиме переименования. */
   renaming: string | null = null
+  /** Проект Hermes в режиме переименования (`TreeProject.key`). */
+  renamingProject: string | null = null
   /** Форма новой сессии создаётся заново (папка из «+» у группы). */
   newFormKey = 0
   private syncTimer: ReturnType<typeof setTimeout> | null = null
@@ -206,6 +211,12 @@ export class AgentsStore implements DriverHost {
     return this.conns.get(k.agent)?.sessions.find((s) => s.sessionId === k.sid) ?? null
   }
 
+  /** Последняя активность сессии (секунды Unix) или `null`. */
+  lastActiveOf(key: string): number | null {
+    const t = this.session(key)?.updatedAt
+    return t ? Math.floor(t / 1000) : null
+  }
+
   /** Вложения поля ввода сессии. */
   attachmentsOf(key: string): Attachment[] {
     return this.attachments.get(key) ?? []
@@ -252,6 +263,8 @@ export class AgentsStore implements DriverHost {
         else this.ctx.pages.openFile(path, { side: true })
       },
       openFile: (path) => void this.openFile(path, key),
+      // Папка файла Hermes этого компьютера в файловом менеджере (как у плагина hermes).
+      openFolder: this.isHermesSession(key) && this.hermes.projects(this.agentOf(key) ?? "").canOpenFolder ? (path) => void this.hermes.projects(this.agentOf(key) ?? "").openFolder(path) : undefined,
       toTerminal: terminal ? (command, options) => void this.toTerminal(key, command, options) : undefined,
     }
     this.mediaHosts.set(cacheKey, host)
@@ -465,6 +478,126 @@ export class AgentsStore implements DriverHost {
     const projects = new Map<string, TreeProject>()
     for (const a of this.agents) if (isHermes(a.id)) for (const p of this.conns.get(a.id)?.projects ?? []) projects.set(p.key, p)
     return { projects: [...projects.values()], splitSources: this.view.splitSources(), byLane: this.view.byLane() }
+  }
+
+  /**
+   * Фоновая работа сессий по ключам (`<агент>/<id>`) для стека над полем ввода и панели: у Hermes
+   * субагенты и процессы, у ACP сведений нет. Один объект на всё время (он в зависимостях опроса).
+   */
+  readonly workSource: WorkSource = {
+    workOf: (key) => {
+      const k = splitKey(key)
+      return k && isHermes(k.agent) ? this.hermes.live(k.agent).workOf(k.sid) : EMPTY_WORK
+    },
+    hasLiveWork: (key) => {
+      const k = splitKey(key)
+      return !!k && isHermes(k.agent) && this.hermes.live(k.agent).hasLiveWork(k.sid)
+    },
+    refreshWork: async (key) => {
+      const k = splitKey(key)
+      if (k && isHermes(k.agent)) await this.hermes.live(k.agent).refreshWork(k.sid)
+    },
+  }
+
+  /** Счётчики `/status` сессии Hermes (`session.stats`); у ACP: `null`. */
+  statsOf(key: string): SessionStats | null {
+    const k = splitKey(key)
+    return k && isHermes(k.agent) ? this.hermes.live(k.agent).statsOf(k.sid) : null
+  }
+
+  /** Сессия Hermes (у неё счётчики, фоновая работа, файлы агента). */
+  isHermesSession(key: string): boolean {
+    return isHermes(splitKey(key)?.agent)
+  }
+
+  statsAvailable(key: string): boolean {
+    const k = splitKey(key)
+    return !!k && isHermes(k.agent) && this.hermes.live(k.agent).statsAvailable
+  }
+
+  async refreshStats(key: string) {
+    const k = splitKey(key)
+    if (k && isHermes(k.agent)) await this.hermes.live(k.agent).refreshStats(k.sid)
+  }
+
+  /** Файлы агента (`MEDIA:` в ответах загруженной истории), свежие сверху. */
+  agentFilesOf(key: string): AgentFile[] {
+    const chat = this.chats.get(key)
+    return chat ? agentFiles(chat.state.items) : []
+  }
+
+  /** «Показать в чате» из правой панели: лента сессии прокручивает к сообщению. */
+  revealRequest: { key: string; itemId: string; rev: number } | null = null
+
+  revealItem(key: string, itemId: string) {
+    this.revealRequest = { key, itemId, rev: ++this.uiRev }
+    this.changed()
+  }
+
+  doneReveal(rev: number) {
+    if (this.revealRequest?.rev === rev) this.revealRequest = null
+  }
+
+  /** Агент Hermes, чей проект `key` (проекты хранит Hermes). */
+  projectAgent(key: string): string | null {
+    for (const a of this.agents) if (isHermes(a.id) && this.conns.get(a.id)?.projects.some((p) => p.key === key)) return a.id
+    return null
+  }
+
+  /** Проект по ключу. */
+  project(key: string): TreeProject | null {
+    for (const c of this.conns.values()) for (const p of c.projects) if (p.key === key) return p
+    return null
+  }
+
+  /** Подключённый Hermes, у которого создаётся новый проект (пока только этот компьютер). */
+  get projectHost(): string | null {
+    return this.agents.find((a) => isHermes(a.id) && this.conns.get(a.id)?.connected)?.id ?? null
+  }
+
+  /** «Новый проект из папки»: создаёт Hermes, группа раскрыта, имя сразу в правке. */
+  async createProject() {
+    const agent = this.projectHost
+    if (!agent) return
+    const created = await this.hermes.projects(agent).create()
+    if (!created) return
+    if (this.view.collapsed().includes(`project:${created.id}`)) this.view.toggle(`project:${created.id}`)
+    this.startRenameProject(created.id)
+  }
+
+  startRenameProject(key: string | null) {
+    this.renamingProject = key
+    this.changed()
+  }
+
+  async renameProject(key: string, name: string) {
+    this.renamingProject = null
+    this.changed()
+    const agent = this.projectAgent(key)
+    const p = this.project(key)?.hermes
+    if (agent && p) await this.hermes.projects(agent).rename(p, name)
+  }
+
+  /** Правка проекта `key` у его Hermes; `null`: проект неизвестен. */
+  hermesProjects(key: string) {
+    const agent = this.projectAgent(key)
+    return agent ? this.hermes.projects(agent) : null
+  }
+
+  /** Проекты, в которые можно перенести сессию Hermes `key`: того же Hermes, с основной папкой, не скрытые. */
+  projectsFor(key: string): { id: string; name: string; cwd: string }[] {
+    const agent = this.agentOf(key)
+    if (!agent || !isHermes(agent)) return []
+    const hidden = this.view.hiddenProjects()
+    return (this.conns.get(agent)?.projects ?? []).flatMap((p) => (p.hermes?.primaryPath && !hidden.includes(p.key) ? [{ id: p.key, name: p.name, cwd: p.hermes.primaryPath }] : []))
+  }
+
+  /** Перенести сессию Hermes в проект (её папка: основная папка проекта). */
+  async moveToProject(key: string, projectKey: string) {
+    const c = this.connOf(key)
+    const sid = splitKey(key)?.sid
+    const target = this.projectsFor(key).find((p) => p.id === projectKey)
+    if (c && sid && target) await this.hermes.moveToProject(c, sid, target.cwd)
   }
 
   private get meta(): SessionMetaMap {
@@ -1012,9 +1145,13 @@ export class AgentsStore implements DriverHost {
     this.ctx.ui.toast(e instanceof Error ? e.message : String(e), { kind: "error" })
   }
 
-  /** Все сессии агента (страницами по `nextCursor`). */
-  refreshSessions(agent: string): Promise<void> {
+  /**
+   * Все сессии агента (страницами по `nextCursor`). Идущее чтение не повторяется; `fresh`: после
+   * правки (проект, перенос) нужен список, прочитанный после неё: ещё одно чтение следом.
+   */
+  refreshSessions(agent: string, fresh = false): Promise<void> {
     const c = this.conn(agent)
+    if (fresh && c.sessionsReady) return c.sessionsReady.then(() => this.refreshSessions(agent))
     c.sessionsReady ??= this.loadSessions(c).finally(() => {
       c.sessionsReady = null
     })
@@ -1216,6 +1353,7 @@ export class AgentsStore implements DriverHost {
 
   dispose() {
     if (this.syncTimer) clearTimeout(this.syncTimer)
+    this.hermes.dispose()
     this.stop.splice(0).forEach((fn) => fn())
     this.ctx.spaces.setBadge(SPACE, null)
     this.listeners.clear()
