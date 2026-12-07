@@ -212,31 +212,6 @@
         "vite": "^8.0.16",
       },
     },
-    "plugins/hermes": {
-      "name": "nakama-plugin-hermes",
-      "version": "0.1.0",
-      "dependencies": {
-        "@nakama/agent-chat": "workspace:*",
-        "@tanstack/react-virtual": "3.14.31",
-        "class-variance-authority": "^0.7.1",
-        "cn": "^0.5.2",
-        "lucide-react": "^1.75.0",
-        "radix-ui": "^1.8.1",
-      },
-      "devDependencies": {
-        "@nakama/plugin-api": "*",
-        "@tailwindcss/typography": "^0.5.20",
-        "@tailwindcss/vite": "^4.3.5",
-        "@types/node": "^26.6.6",
-        "@types/react": "^19.3.0",
-        "@vitejs/plugin-react": "^6.3.0",
-        "react": "^19.3.1",
-        "react-dom": "^19.3.1",
-        "tailwindcss": "^4.3.5",
-        "typescript": "~6.0.3",
-        "vite": "^8.0.16",
-      },
-    },
     "plugins/markdown-library": {
       "name": "nakama-plugin-markdown-library",
       "version": "0.1.0",
@@ -1284,8 +1259,6 @@
     "nakama-plugin-git": ["nakama-plugin-git@workspace:plugins/git"],
 
     "nakama-plugin-hello": ["nakama-plugin-hello@workspace:templates/plugin"],
-
-    "nakama-plugin-hermes": ["nakama-plugin-hermes@workspace:plugins/hermes"],
 
     "nakama-plugin-markdown-library": ["nakama-plugin-markdown-library@workspace:plugins/markdown-library"],
 
