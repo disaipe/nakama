@@ -110,6 +110,9 @@ export function pickActive(agents: readonly AgentInfo[], chosen: string | null):
 }
 
 
+/** Последний элемент ленты: по нему видно, прибавилось ли в ней что-то (подгрузка старого не в счёт). */
+const lastItemId = (chat: Chat) => chat.state.items.at(-1)?.id ?? ""
+
 export class AgentsStore implements DriverHost {
   revision = 0
   /** Записи агентов плагина в ядре и агенты каталога. */
@@ -126,6 +129,8 @@ export class AgentsStore implements DriverHost {
   readonly conns = new Map<string, AgentConn>()
   /** Чаты по ключу сессии (`sessionKey`). */
   readonly chats = new Map<string, Chat>()
+  /** Сессии, поднятые нами прочитанными: последний элемент ленты и конец подъёма (`untouched`). */
+  private readonly quiet = new Map<string, { last: string; until: number }>()
   /** Поле ввода общего чата по агентам: команды, `@путь`, файлы и буфер обмена ядра (один объект на агента). */
   private readonly composerHosts = new Map<string, ComposerHost>()
   /** Сессии, отмеченные во вкладках как идущие (у драйверов со своей очередью ход виден по событиям). */
@@ -695,11 +700,27 @@ export class AgentsStore implements DriverHost {
   /** Прочитать видимое и запомнить новые сессии прочитанными. */
   private syncMarks() {
     const all = [...this.conns.values()].flatMap((c) => c.sessions.map((s) => ({ id: sessionKey(c.id, s.sessionId), lastActive: s.updatedAt ?? 0 })))
-    const next = nextMarks(this.marks, all, (id) => this.seen(id))
+    const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id))
     if (!next) return
     this.ctx.settings.set("readMarks", next)
     this.revision++
     this.listeners.forEach((fn) => fn())
+  }
+
+  /**
+   * Время сессии выросло от нашего же подъёма (`open`), а не от ответа: Claude CLI при `--resume`
+   * дописывает в файл сессии служебные строки, и время файла становится временем подъёма. Такая
+   * сессия остаётся прочитанной, если время не позже конца подъёма и в ленте с тех пор ничего не
+   * прибавилось. Время позже (сессию продолжили в терминале), новый ход или уведомление агента:
+   * снова новое.
+   */
+  private untouched(key: string): boolean {
+    const q = this.quiet.get(key)
+    if (!q) return false
+    const chat = this.chats.get(key)
+    if (chat && !chat.state.running && lastItemId(chat) === q.last && this.lastActive(key) <= q.until) return true
+    this.quiet.delete(key)
+    return false
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
@@ -1297,10 +1318,13 @@ export class AgentsStore implements DriverHost {
     chat.error = null
     if (!keep || !chat.state.items.length) chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
     this.changed()
+    // Прочитанная до подъёма остаётся прочитанной, пока в ленте нет нового (`untouched`).
+    const wasRead = !isUnread(this.marks, key, this.lastActive(key))
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
       await this.driverOf(k.agent).load(c, k.sid, session, chat)
       chat.loaded = true
+      if (wasRead) this.quiet.set(key, { last: lastItemId(chat), until: Date.now() })
     } catch (e) {
       chat.error = e instanceof Error ? e.message : String(e)
       this.driverOf(k.agent).checkAuth(c, e)
