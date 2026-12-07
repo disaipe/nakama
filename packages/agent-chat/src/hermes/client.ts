@@ -186,8 +186,13 @@ export interface ModelProvider {
   current: boolean
 }
 
+/**
+ * `explicit_only`: только провайдеры, подключённые пользователем (вход через Hermes, ключ, config.yaml),
+ * и текущий; найденные побочно учётные данные (Nous без подписки, вход другой CLI) не показываются,
+ * как в Hermes Desktop.
+ */
 export async function modelOptions(request: HermesRequest, id: string | null): Promise<{ providers: ModelProvider[]; model: string; provider: string }> {
-  const r = await request<{ providers?: unknown[]; model?: string; provider?: string }>("model.options", id ? { session_id: id } : {}, { timeoutMs: 30_000 })
+  const r = await request<{ providers?: unknown[]; model?: string; provider?: string }>("model.options", { explicit_only: true, ...(id ? { session_id: id } : {}) }, { timeoutMs: 30_000 })
   const providers = (r.providers ?? [])
     .map(obj)
     .filter((p) => p.authenticated !== false && Array.isArray(p.models) && p.models.length > 0)
