@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { addParams, cronStatus, cronSummary, formatWhen, jobTitle, parseJobs, parseRepeat, runsOf, toolError, visibleJobs, type CronJob } from "../src/cron-model.ts"
+import { addParams, cronStatus, cronSummary, formatWhen, jobTitle, parseJobs, parseRepeat, runsOf, toolError, visibleJobs, type CronJob } from "../src/hermes/cron-model.ts"
 
 // Ответ `cron.manage {action: "list", include_disabled: true}` в форме живого Hermes (обезличен).
 const LIST = {

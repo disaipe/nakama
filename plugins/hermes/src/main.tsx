@@ -3,8 +3,9 @@ import { BotIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
 
 import "./style.css"
 import { CHAT_PAGE, SPACE } from "./agent.ts"
-import { cronOf, CRON_PAGE } from "./cron.ts"
-import { createCronPage, createCronRow } from "./cron-page.tsx"
+import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
+import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
+import { cronHost, cronOf } from "./cron.ts"
 import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "@nakama/agent-chat/chat-font.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createChatPage } from "./chat-page.tsx"
@@ -35,8 +36,9 @@ export default definePlugin({
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotIcon, page: CHAT_PAGE })
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, store, folders), space: SPACE })
     // «Расписание»: строка над «Сессиями» (секция без заголовка) и своя страница.
-    ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: createCronPage(ctx, store), space: SPACE })
-    ctx.sidebar.addSection({ id: "cron", title: "", component: createCronRow(ctx, store), space: SPACE, order: 5 })
+    const cron = cronHost(ctx, store)
+    ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE })
+    ctx.sidebar.addSection({ id: "cron", title: "", component: () => <CronRow ctx={ctx} host={cron} />, space: SPACE, order: 5 })
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()
     ctx.onDispose(

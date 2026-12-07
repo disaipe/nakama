@@ -9,29 +9,9 @@ import type { HermesConnection, PluginContext } from "@nakama/plugin-api"
 
 import { Agent, CHAT_PAGE, describeError, LOCAL, parseResource, SPACE } from "./agent.ts"
 import { addWork } from "./status.ts"
+import { profileTitle, toProfiles, type ProfileInfo } from "@nakama/agent-chat/hermes/profiles-model.ts"
 
-export interface ProfileInfo {
-  /** `null`: профиль по умолчанию. */
-  name: string | null
-  title: string
-  model: string
-}
-
-const str = (v: unknown) => (typeof v === "string" ? v : "")
-
-export function toProfiles(raw: unknown): ProfileInfo[] {
-  const rows = Array.isArray((raw as { profiles?: unknown })?.profiles) ? (raw as { profiles: unknown[] }).profiles : []
-  const out: ProfileInfo[] = []
-  for (const r of rows) {
-    const row = (r && typeof r === "object" ? r : {}) as Record<string, unknown>
-    const name = str(row.name)
-    if (!name) continue
-    const isDefault = row.is_default === true || name === "default"
-    out.push({ name: isDefault ? null : name, title: str(row.display_name) || name, model: str(row.model) })
-  }
-  // Профиль по умолчанию первым, остальные по имени.
-  return out.sort((a, b) => Number(b.name === null) - Number(a.name === null) || a.title.localeCompare(b.title))
-}
+export { toProfiles, type ProfileInfo } from "@nakama/agent-chat/hermes/profiles-model.ts"
 
 /** Выбранный профиль у подключений: `{ id подключения: имя профиля }` (`""`: по умолчанию). */
 export type ProfileChoice = Record<string, string>
@@ -301,6 +281,6 @@ export class Profiles {
   }
 
   titleOf(profile: string | null, connection = this.activeConnection) {
-    return this.listOf(connection).find((p) => p.name === profile)?.title ?? profile ?? this.ctx.i18n.t("profile.default")
+    return profileTitle(this.listOf(connection), profile, this.ctx.i18n.t)
   }
 }
