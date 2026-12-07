@@ -7,6 +7,7 @@ import {
   ArrowDownUpIcon,
   ArrowUpIcon,
   ChevronRightIcon,
+  FolderOpenIcon,
   FolderPlusIcon,
   ClockIcon,
   CopyIcon,
@@ -312,6 +313,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                                   hiddenStatus={laneHidden}
                                   onToggle={() => view.toggle(laneKey)}
                                   onNew={() => actions.newIn(part.lane!.path)}
+                                  onOpenFolder={g.project ? p.projects?.ops(g.project).openFolder : undefined}
                                 />
                               )}
                               {laneOpen && <ul className="flex flex-col gap-0.5">{list(part.sessions, !!part.lane)}</ul>}
@@ -599,6 +601,7 @@ function LaneHeader({
   hiddenStatus,
   onToggle,
   onNew,
+  onOpenFolder,
 }: {
   ctx: PluginContext
   lane: Lane
@@ -608,6 +611,7 @@ function LaneHeader({
   hiddenStatus: SessionStatus
   onToggle: () => void
   onNew: () => void
+  onOpenFolder?: (path: string) => void
 }) {
   const t = useT(ctx)
   const Icon = lane.main ? GitBranchIcon : FolderGit2Icon
@@ -622,6 +626,7 @@ function LaneHeader({
           e.preventDefault()
           ctx.ui.contextMenu(e, [
             { label: t("tree.newInFolder"), icon: PlusIcon, onSelect: onNew },
+            ...(onOpenFolder ? [{ label: t("project.openFolder"), icon: FolderOpenIcon, onSelect: () => onOpenFolder(lane.path) }] : []),
             { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, lane.path, "pathCopied") },
           ])
         }}

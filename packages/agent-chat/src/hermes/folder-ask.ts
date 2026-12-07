@@ -1,10 +1,12 @@
-/** Запрос окна выбора папки на хосте (`remote-folder.tsx`) и разбор пути. */
-import type { PluginContext } from "@nakama/plugin-api"
-
-import { CHAT_PAGE, type Agent } from "./agent.ts"
+/**
+ * Запрос окна выбора папки на хосте удалённого подключения (`remote-folder.tsx`) и разбор пути.
+ * Общий у плагина hermes и «Агентов»: окно рисует страница чата плагина.
+ */
+import type { HermesConnectionOptions, PluginContext } from "@nakama/plugin-api"
 
 export interface Ask {
-  agent: Agent
+  /** Подключение и профиль Hermes, чьи папки показывать. */
+  scope: HermesConnectionOptions
   title: string
   /** Название подключения (подпись окна). */
   host: string
@@ -25,13 +27,20 @@ export class FolderAsk {
     this.listeners.forEach((fn) => fn())
   }
 
+  /** Страница чата плагина: окно рисует она. */
+  private readonly page: string
+
+  constructor(page: string) {
+    this.page = page
+  }
+
   /** Спросить папку: окно на странице чата (страница открывается). */
-  ask(ctx: PluginContext, agent: Agent, title: string, host: string): Promise<string | null> {
+  ask(ctx: PluginContext, scope: HermesConnectionOptions, title: string, host: string): Promise<string | null> {
     this.current?.resolve(null)
     // Окно рисует страница чата: из секции «Сессии» сначала открыть её.
-    if (ctx.pages.current() !== CHAT_PAGE) ctx.pages.open(CHAT_PAGE)
+    if (ctx.pages.current() !== this.page) ctx.pages.open(this.page)
     return new Promise((resolve) => {
-      this.current = { agent, title, host, resolve }
+      this.current = { scope, title, host, resolve }
       this.changed()
     })
   }

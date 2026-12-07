@@ -6,12 +6,11 @@ import { HermesError, type HermesEvent, type HermesRequest, type HermesStatus, t
 
 import {
   addUserInput,
-  libraryCompletion,
-  libraryQuery,
   prependHistory,
   promptText,
   type CompletionToken,
 } from "@nakama/agent-chat/chat-model.ts"
+import { libraryCompletions } from "@nakama/agent-chat/library-complete.ts"
 import {
   addRequest,
   applyEvent,
@@ -121,7 +120,6 @@ const NO_ATTACHMENTS: Attachment[] = []
 
 
 /** Сколько документов библиотеки предлагать на `@…`. */
-const LIBRARY_LIMIT = 20
 
 /** Отказы `steer`/`redirect`, после которых текст можно отправить следующим ходом (агент его не видел). */
 const UNDELIVERED = new Set(["execution_not_ready", "stale_generation", "unsupported_control"])
@@ -1545,18 +1543,9 @@ export class Agent {
     }
   }
 
-  /**
-   * Документы markdown-library по слову `@…` (только этот компьютер: путь подставляется локальный,
-   * Hermes на другой машине его не прочтёт). Библиотека выключена: пусто.
-   */
+  /** Документы markdown-library по слову `@…` (только этот компьютер: Hermes на другой машине путь не прочтёт). */
   private async libraryCompletions(token: CompletionToken): Promise<CompletionItem[]> {
-    const query = libraryQuery(token)
-    if (!query || this.remote) return []
-    const found = await this.ctx.commands
-      .execute<{ path: string; name: string; folder: string; rel: string }[]>("markdown-library.findFiles", query, LIBRARY_LIMIT)
-      .catch(() => [])
-    const label = this.ctx.i18n.t("composer.library")
-    return Array.isArray(found) ? found.map((f) => libraryCompletion(f, label)) : []
+    return this.remote ? [] : libraryCompletions(this.ctx, token)
   }
 
   /**

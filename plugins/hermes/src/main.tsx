@@ -6,11 +6,11 @@ import { CHAT_PAGE, SPACE } from "./agent.ts"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
 import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import { cronHost, cronOf } from "./cron.ts"
-import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONTS } from "@nakama/agent-chat/chat-font.ts"
+import { chatViewSettings, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createChatPage } from "./chat-page.tsx"
 import { createConnectionsPanel } from "./connections-panel.tsx"
-import { FolderAsk } from "./folder-ask.ts"
+import { FolderAsk } from "@nakama/agent-chat/hermes/folder-ask.ts"
 import { activeSession, createInfoSections, panelContent } from "./info-panel.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
@@ -30,8 +30,8 @@ export default definePlugin({
     const t = (key: string) => () => ctx.i18n.t(key)
     const store = new Profiles(ctx)
     profiles = store
-    const folders = new FolderAsk()
-    store.remoteFolderPicker = (agent, title) => folders.ask(ctx, agent, title, store.connectionTitle(agent.connection))
+    const folders = new FolderAsk(CHAT_PAGE)
+    store.remoteFolderPicker = (agent, title) => folders.ask(ctx, agent.scope, title, store.connectionTitle(agent.connection))
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotIcon, page: CHAT_PAGE })
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, store, folders), space: SPACE })
@@ -116,44 +116,8 @@ export default definePlugin({
         default: "",
         placeholder: t("new.cwdHint"),
       },
-      {
-        key: "sessionTabs",
-        group: t("settings.group.sessions"),
-        type: "toggle",
-        label: t("settings.sessionTabs"),
-        description: t("settings.sessionTabsHint"),
-        default: true,
-      },
-      {
-        key: "wide",
-        group: t("settings.group.interface"),
-        type: "toggle",
-        label: t("settings.wide"),
-        description: t("settings.wideHint"),
-        default: false,
-      },
-      {
-        key: "chatFontSize",
-        group: t("settings.group.interface"),
-        type: "number",
-        label: t("settings.chatFontSize"),
-        description: () => ctx.i18n.t("settings.chatFontSizeHint", { size: ctx.app.fontSize() }),
-        placeholder: () => String(ctx.app.fontSize()),
-        default: CHAT_FONT_SIZE_DEFAULT,
-        min: CHAT_FONT_SIZE_MIN,
-        max: CHAT_FONT_SIZE_MAX,
-        step: 1,
-        unit: "px",
-      },
-      {
-        key: "chatFont",
-        group: t("settings.group.interface"),
-        type: "select",
-        label: t("settings.chatFont"),
-        description: t("settings.chatFontHint"),
-        default: "app",
-        options: CHAT_FONTS.map((value) => ({ value, label: t(`settings.chatFont.${value}`) })),
-      },
+      sessionTabsSetting(ctx, t("settings.group.sessions")),
+      ...chatViewSettings(ctx, t("settings.group.interface")),
       {
         key: "timeFormat",
         group: t("settings.group.interface"),
@@ -162,22 +126,6 @@ export default definePlugin({
         description: t("settings.timeFormatHint"),
         default: "24h",
         options: TIME_FORMATS.map((value) => ({ value, label: t(`settings.timeFormat.${value}`) })),
-      },
-      {
-        key: "showTools",
-        group: t("settings.group.interface"),
-        type: "toggle",
-        label: t("settings.showTools"),
-        description: t("settings.showToolsHint"),
-        default: true,
-      },
-      {
-        key: "showReasoning",
-        group: t("settings.group.interface"),
-        type: "toggle",
-        label: t("settings.showReasoning"),
-        description: t("settings.showReasoningHint"),
-        default: false,
       },
       {
         key: "notify",

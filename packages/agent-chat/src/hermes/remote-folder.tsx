@@ -1,5 +1,5 @@
 /**
- * Выбор папки на хосте удалённого подключения: каталоги читает ядро через HTTP-сервер Hermes
+ * Выбор папки на хосте удалённого подключения (общий у плагина hermes и «Агентов»): каталоги читает ядро через HTTP-сервер Hermes
  * (`ctx.hermes.listDirs`). Системный диалог тут не годится: он показывает этот компьютер.
  * Окно рисуется на странице чата (`fixed inset-0`: CSS плагина живёт только в его области).
  */
@@ -7,16 +7,16 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { ArrowUpIcon, FolderIcon } from "lucide-react"
 
-import { Button } from "@nakama/agent-chat/ui/button.tsx"
-import { Input } from "@nakama/agent-chat/ui/input.tsx"
-import { describeError } from "./agent.ts"
+import { Button } from "../ui/button.tsx"
+import { Input } from "../ui/input.tsx"
+import { describeHermesError as describeError } from "./client.ts"
 import { parentDir, type Ask, type FolderAsk } from "./folder-ask.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 export function RemoteFolderDialog({ ctx, asks }: { ctx: PluginContext; asks: FolderAsk }) {
   const ask = useSyncExternalStore(asks.subscribe, () => asks.current)
   if (!ask) return null
-  return <FolderWindow key={`${ask.agent.connection}-${ask.title}`} ctx={ctx} ask={ask} onDone={(p) => asks.answer(p)} />
+  return <FolderWindow key={`${ask.scope.connection ?? ""}-${ask.title}`} ctx={ctx} ask={ask} onDone={(p) => asks.answer(p)} />
 }
 
 function FolderWindow({ ctx, ask, onDone }: { ctx: PluginContext; ask: Ask; onDone: (path: string | null) => void }) {
@@ -33,7 +33,7 @@ function FolderWindow({ ctx, ask, onDone }: { ctx: PluginContext; ask: Ask; onDo
     const n = ++seq.current
     setLoading(true)
     setError(null)
-    ctx.hermes.listDirs(target, ask.agent.scope).then(
+    ctx.hermes.listDirs(target, ask.scope).then(
       (r) => {
         if (n !== seq.current) return
         setPath(r.path)
@@ -52,7 +52,7 @@ function FolderWindow({ ctx, ask, onDone }: { ctx: PluginContext; ask: Ask; onDo
 
   useEffect(() => {
     let alive = true
-    ctx.hermes.defaultCwd(ask.agent.scope).then(
+    ctx.hermes.defaultCwd(ask.scope).then(
       (cwd) => alive && open(cwd || "/"),
       () => alive && open("/"),
     )

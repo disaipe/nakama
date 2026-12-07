@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { isDraft, parseResource, tabResource } from "../src/agent.ts"
 import { chosenProfile, toProfiles } from "../src/profiles.ts"
-import { parentDir } from "../src/folder-ask.ts"
+import { parentDir } from "@nakama/agent-chat/hermes/folder-ask.ts"
 
 test("ресурс вкладки: профиль по умолчанию без префикса, другой: @профиль/", () => {
   assert.equal(tabResource(null, "s1"), "s1")

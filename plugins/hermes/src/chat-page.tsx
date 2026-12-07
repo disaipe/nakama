@@ -4,10 +4,10 @@ import { cn } from "cn"
 
 import { isDraft, type Agent } from "./agent.ts"
 import { ChatView, ConnectionBanner, NewChat } from "./chat-view.tsx"
-import type { FolderAsk } from "./folder-ask.ts"
+import type { FolderAsk } from "@nakama/agent-chat/hermes/folder-ask.ts"
 import type { Profiles } from "./profiles.ts"
 import { FilePane } from "./media-viewer.tsx"
-import { RemoteFolderDialog } from "./remote-folder.tsx"
+import { RemoteFolderDialog } from "@nakama/agent-chat/hermes/remote-folder.tsx"
 
 /** Высота страницы: окно без верхней полосы и отступов области. */
 const fullHeight = "h-[calc(100svh-var(--app-header)-2rem)]"
