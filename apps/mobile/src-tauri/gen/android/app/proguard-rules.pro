@@ -19,10 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
-# SecretsPlugin загружается из Rust по имени класса (secrets.rs), аргументы команд
-# разбирает Jackson по именам полей: сжатие имён в release сломало бы и то, и другое.
--keep class ru.disaipe.nakama.mobile.SecretsPlugin { *; }
--keep class ru.disaipe.nakama.mobile.SecretName { *; }
--keep class ru.disaipe.nakama.mobile.SecretEntry { *; }
+# Rust вызывает Bridge и SecretStore через JNI по именам (android.rs), BackgroundPlugin
+# загружается по имени класса (background.rs), аргументы команд разбирает Jackson по
+# именам полей: сжатие имён в release сломало бы всё это.
+-keep class ru.disaipe.nakama.mobile.Bridge { *; }
+-keep class ru.disaipe.nakama.mobile.SecretStore { *; }
+-keep class ru.disaipe.nakama.mobile.BackgroundPlugin { *; }
+-keep class ru.disaipe.nakama.mobile.BackgroundArgs { *; }
 # Kotlin-часть rustls-platform-verifier вызывается только из Rust через JNI.
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }

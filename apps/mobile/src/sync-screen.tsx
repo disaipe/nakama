@@ -9,6 +9,7 @@ import { Check, EllipsisVertical, Lock, Pencil, Trash2 } from "lucide-react"
 import { useObservable } from "../../../plugins/markdown-library/src/observable"
 import type { SyncModel } from "../../../plugins/markdown-library/src/sync"
 import { formatSize, formatTime, skippedKey } from "../../../plugins/markdown-library/src/sync-format"
+import { invoke } from "@tauri-apps/api/core"
 import { renameDevice } from "./ctx"
 import { t as appT } from "./i18n"
 import { changes, contextOf, diffSegments, mergeText, type Choice, type Segment } from "./merge"
@@ -17,6 +18,10 @@ import { backLayers, ghost, input, outline, primary } from "./ui"
 import type { HeaderComponent } from "./note-editor"
 
 const label = (path: string) => (path.split("/").pop() ?? path).replace(/\.(md|markdown)$/i, "")
+type BackgroundSettings = { interval: number; wifiOnly: boolean }
+/** Минуты; WorkManager не запускает периодическую задачу чаще раза в 15 минут. */
+const BACKGROUND_INTERVALS = [0, 15, 30, 60, 180, 360]
+
 /** Строка для показа: без перевода строки; пустая строка не схлопывается. */
 const shown = (line: string) => line.replace(/\r?\n$/, "") || " "
 
@@ -334,6 +339,57 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
     )
   }
 
+  /** Фоновая синхронизация (WorkManager): частота и «только по Wi-Fi». В окне на ПК фона нет: раздела тоже. */
+  function BackgroundCard() {
+    const [settings, setSettings] = useState<BackgroundSettings | null>(null)
+    const [error, setError] = useState("")
+    useEffect(() => {
+      invoke<BackgroundSettings>("background_get").then(setSettings, () => setSettings(null))
+    }, [])
+    if (!settings) return null
+    const save = async (next: BackgroundSettings) => {
+      setError("")
+      try {
+        await invoke("background_set", { settings: next })
+        setSettings(next)
+      } catch (e) {
+        setError(String(e))
+      }
+    }
+    return (
+      <Card title={appT("background")} testid="sync-background">
+        <ErrorLine text={error} />
+        <label className="flex items-center justify-between gap-3 py-1 text-sm">
+          {appT("backgroundInterval")}
+          <select
+            className={`${input} w-auto`}
+            value={settings.interval}
+            data-testid="sync-background-interval"
+            onChange={(e) => void save({ ...settings, interval: Number(e.target.value) })}
+          >
+            {BACKGROUND_INTERVALS.map((m) => (
+              <option key={m} value={m}>
+                {m === 0 ? appT("backgroundOff") : m < 60 ? appT("minutes", { n: m }) : appT("hours", { n: m / 60 })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-3 py-1 text-sm">
+          <input
+            type="checkbox"
+            className="size-5 accent-primary"
+            checked={settings.wifiOnly}
+            disabled={settings.interval === 0}
+            data-testid="sync-background-wifi"
+            onChange={(e) => void save({ ...settings, wifiOnly: e.target.checked })}
+          />
+          {appT("backgroundWifi")}
+        </label>
+        <p className="pt-1 text-xs text-muted-foreground">{appT("backgroundHint")}</p>
+      </Card>
+    )
+  }
+
   /** Окно «Синхронизация». */
   function SyncScreen({ onBack, onConflict }: { onBack: () => void; onConflict: (path: string) => void }) {
     const t = useT(ctx)
@@ -376,6 +432,7 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
             {status && <StatusCard status={status} />}
             {status && <ConflictList status={status} onOpen={onConflict} />}
             {account && <Devices account={account} onRenamedSelf={reload} />}
+            {account && <BackgroundCard />}
             {account && (
               <button className={`${ghost} text-destructive`} data-testid="sync-disconnect" onClick={() => void disconnect(account)}>
                 {appT("disconnect")}

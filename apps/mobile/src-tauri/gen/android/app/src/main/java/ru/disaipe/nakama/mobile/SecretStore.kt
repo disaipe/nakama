@@ -1,43 +1,27 @@
 package ru.disaipe.nakama.mobile
 
-import android.app.Activity
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import app.tauri.annotation.Command
-import app.tauri.annotation.InvokeArg
-import app.tauri.annotation.TauriPlugin
-import app.tauri.plugin.Invoke
-import app.tauri.plugin.JSObject
-import app.tauri.plugin.Plugin
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-@InvokeArg
-class SecretName {
-  lateinit var name: String
-}
-
-@InvokeArg
-class SecretEntry {
-  lateinit var name: String
-  lateinit var value: String
-}
-
 /**
- * Секреты синхронизации (токен устройства, ключи хранилищ): src-tauri/src/secrets.rs.
+ * Секреты синхронизации (токен устройства, ключи хранилищ), src-tauri/src/secrets.rs.
  * Значение шифруется AES-256-GCM ключом из Android Keystore (ключ не извлекается из
  * устройства), шифротекст с IV лежит в SharedPreferences приложения. Из резервной копии
  * на другом телефоне значение не расшифровать: оно считается отсутствующим, и
  * синхронизацию подключают заново.
+ *
+ * Вызывается из Rust через JNI (Bridge.init передаёт объект): и из окна, и из фоновой
+ * синхронизации, где Tauri не запущен.
  */
-@TauriPlugin
-class SecretsPlugin(private val activity: Activity) : Plugin(activity) {
-  private val prefs = activity.getSharedPreferences("nakama-secrets", Context.MODE_PRIVATE)
+class SecretStore(context: Context) {
+  private val prefs = context.getSharedPreferences("nakama-secrets", Context.MODE_PRIVATE)
 
   private fun key(): SecretKey {
     val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -67,41 +51,27 @@ class SecretsPlugin(private val activity: Activity) : Plugin(activity) {
     return String(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES), Charsets.UTF_8)
   }
 
-  @Command
-  fun get(invoke: Invoke) {
-    val args = invoke.parseArgs(SecretName::class.java)
-    val result = JSObject()
-    val stored = prefs.getString(args.name, null)
-    if (stored != null) {
-      try {
-        result.put("value", decrypt(stored))
-      } catch (e: Exception) {
-        // Ключ Keystore другой (восстановлено из копии) или запись повреждена.
-        prefs.edit().remove(args.name).apply()
-      }
-    }
-    invoke.resolve(result)
-  }
-
-  @Command
-  fun set(invoke: Invoke) {
-    val args = invoke.parseArgs(SecretEntry::class.java)
-    try {
-      if (!prefs.edit().putString(args.name, encrypt(args.value)).commit()) {
-        invoke.reject("secret was not saved")
-        return
-      }
-      invoke.resolve(JSObject())
+  @Synchronized
+  fun get(name: String): String? {
+    val stored = prefs.getString(name, null) ?: return null
+    return try {
+      decrypt(stored)
     } catch (e: Exception) {
-      invoke.reject(e.message ?: e.toString())
+      // Ключ Keystore другой (восстановлено из копии) или запись повреждена.
+      prefs.edit().remove(name).apply()
+      null
     }
   }
 
-  @Command
-  fun delete(invoke: Invoke) {
-    val args = invoke.parseArgs(SecretName::class.java)
-    prefs.edit().remove(args.name).commit()
-    invoke.resolve(JSObject())
+  /** Исключение при ошибке: Rust получает его как ошибку записи. */
+  @Synchronized
+  fun set(name: String, value: String) {
+    check(prefs.edit().putString(name, encrypt(value)).commit()) { "secret was not saved" }
+  }
+
+  @Synchronized
+  fun delete(name: String) {
+    prefs.edit().remove(name).commit()
   }
 
   companion object {

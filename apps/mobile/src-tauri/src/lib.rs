@@ -3,15 +3,19 @@
 //!
 //! Файлы и синхронизация: общие крейты десктопа (`nakama-files`, `sync-client`) с
 //! теми же командами Tauri. Своё здесь: папка библиотеки, корзина (`trash.rs`),
-//! секреты (`secrets.rs`: Android Keystore) и синхронизация при возврате в приложение.
+//! секреты (`secrets.rs`: Android Keystore), синхронизация при возврате в приложение
+//! и в фоне (`background.rs`, `android.rs`: WorkManager).
 
-mod secrets;
 #[cfg(target_os = "android")]
-mod tls;
+mod android;
+mod background;
+mod secrets;
 mod trash;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use sync_client::State;
 
 use nakama_files as files;
 use sync_client::commands::SyncState;
@@ -35,19 +39,65 @@ fn platform(app: &AppHandle, trash: Arc<trash::Trash>) -> files::Platform {
     }
 }
 
+/// Окно приложения: ему уходят события `sync://status` (в фоне без окна их некому слушать).
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Один `Manager` на процесс: фоновая синхронизация и окно могут работать в одном
+/// процессе, а два менеджера над одной базой синхронизировали бы одно и то же разом.
+static SYNC: Mutex<Option<Arc<sync_client::Manager>>> = Mutex::new(None);
+
 /// Синхронизация: состояние в `<папка данных>/sync`, удалённое с других устройств:
 /// в корзину приложения, смена состояния: событие `sync://status`.
-fn sync_state(app: &AppHandle, data: &Path, trash: Arc<trash::Trash>) -> Result<SyncState, String> {
-    let handle = app.clone();
+fn shared_manager(data: &Path) -> Result<Arc<sync_client::Manager>, String> {
+    let mut slot = SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(m) = slot.as_ref() {
+        return Ok(m.clone());
+    }
+    let trash = Arc::new(trash::Trash::new(data.join("trash")));
     let manager = sync_client::Manager::new(
         &data.join("sync"),
-        secrets::backend(app, data)?,
+        secrets::backend(data),
         Box::new(move |path| trash.put(path)),
-        Box::new(move |status| {
-            let _ = handle.emit("sync://status", status);
+        Box::new(|status| {
+            if let Some(app) = APP.get() {
+                let _ = app.emit("sync://status", status);
+            }
         }),
     )
     .map_err(|e| e.message)?;
+    *slot = Some(manager.clone());
+    Ok(manager)
+}
+
+/// Фоновый проход (WorkManager, `android.rs`): все привязки, кроме поставленных на
+/// паузу, по одному разу. Окно, если оно есть в этом процессе, видит смену состояния.
+pub fn background_sync(data: &Path) -> bool {
+    let manager = match shared_manager(data) {
+        Ok(m) => m,
+        Err(e) => {
+            log::warn!("background sync: {e}");
+            return false;
+        }
+    };
+    let statuses = match manager.statuses(PLUGIN) {
+        Ok(s) => s,
+        Err(e) => {
+            log::warn!("background sync: {}", e.message);
+            return false;
+        }
+    };
+    let mut ok = true;
+    for s in statuses.iter().filter(|s| s.state != State::Paused) {
+        if let Err(e) = manager.sync_now(&s.binding) {
+            log::info!("background sync {}: {}", s.vault_name, e.message);
+            ok = false;
+        }
+    }
+    ok
+}
+
+fn sync_state(app: &AppHandle, data: &Path) -> Result<SyncState, String> {
+    let _ = APP.set(app.clone());
+    let manager = shared_manager(data)?;
     if let Err(e) = manager.start() {
         log::warn!("sync: {}", e.message);
     }
@@ -58,8 +108,6 @@ fn sync_state(app: &AppHandle, data: &Path, trash: Arc<trash::Trash>) -> Result<
 }
 
 fn setup(app: &AppHandle) -> Result<(), String> {
-    #[cfg(target_os = "android")]
-    tls::init()?;
     let data = app
         .path()
         .app_data_dir()
@@ -69,12 +117,12 @@ fn setup(app: &AppHandle) -> Result<(), String> {
     let trash = Arc::new(trash::Trash::new(data.join("trash")));
     trash.purge(trash::KEEP);
 
-    app.manage(files::FilesState::load(app, platform(app, trash.clone()))?);
+    app.manage(files::FilesState::load(app, platform(app, trash))?);
     files::add_root(app, PLUGIN, &library).map_err(|e| e.to_string())?;
     if let Err(e) = files::start_watcher(app) {
         log::warn!("files watcher disabled: {e}");
     }
-    app.manage(sync_state(app, &data, trash)?);
+    app.manage(sync_state(app, &data)?);
     Ok(())
 }
 
@@ -100,7 +148,7 @@ pub fn run() {
                 .level(log::LevelFilter::Info)
                 .build(),
         )
-        .plugin(secrets::init())
+        .plugin(background::init())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
             files::files_roots,
@@ -116,6 +164,8 @@ pub fn run() {
             files::files_trash,
             files::files_move,
             files::files_copy,
+            background::background_get,
+            background::background_set,
             sync_client::commands::sync_device_name,
             sync_client::commands::sync_accounts,
             sync_client::commands::sync_connect,

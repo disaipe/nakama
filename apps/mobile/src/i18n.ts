@@ -94,6 +94,13 @@ const en = {
   historyRestoreTitle: "Restore the version of {time}?",
   historyRestoreBody: "The note gets this text; it goes to the server as a new version, the current one stays in the history.",
   more: "More",
+  background: "Background sync",
+  backgroundInterval: "How often",
+  backgroundOff: "Off",
+  minutes: "every {n} min",
+  hours: "every {n} h",
+  backgroundWifi: "Only over Wi-Fi",
+  backgroundHint: "While the app is closed. Android may postpone it in battery saver mode.",
 }
 
 const ru: typeof en = {
@@ -191,6 +198,13 @@ const ru: typeof en = {
   historyRestoreTitle: "Вернуть версию от {time}?",
   historyRestoreBody: "Заметка получит этот текст; он уйдёт на сервер новой версией, нынешняя останется в истории.",
   more: "Ещё",
+  background: "Фоновая синхронизация",
+  backgroundInterval: "Как часто",
+  backgroundOff: "Выключена",
+  minutes: "раз в {n} мин",
+  hours: "раз в {n} ч",
+  backgroundWifi: "Только по Wi-Fi",
+  backgroundHint: "Пока приложение закрыто. В режиме экономии заряда Android может откладывать её.",
 }
 
 export type Key = keyof typeof en

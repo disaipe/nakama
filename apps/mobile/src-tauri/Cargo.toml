@@ -28,11 +28,10 @@ nakama-files.workspace = true
 sync-client = { workspace = true, features = ["tauri", "keyring"] }
 
 # HTTPS на Android: reqwest проверяет сертификаты через системное хранилище
-# (rustls-platform-verifier), которому нужен контекст приложения из JVM (tls.rs).
+# (rustls-platform-verifier), которому нужен контекст приложения из JVM (android.rs).
 # Kotlin-часть проверщика подключена в gen/android/app/build.gradle.kts.
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"
-ndk-context = "0.1"
 rustls-platform-verifier = "0.7"
 
 [dev-dependencies]
