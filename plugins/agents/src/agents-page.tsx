@@ -3,17 +3,20 @@
  * рисует ядро) и свои команды. Все агенты работают одновременно; здесь выбирается агент по умолчанию
  * для новых сессий и файл окружения каждого.
  */
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
-import { useT, type AgentCatalogEntry, type AgentInfo, type PluginContext } from "@nakama/plugin-api"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react"
+import { useT, type AgentCatalogEntry, type AgentInfo, type HermesConnection, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { ArrowUpCircleIcon, ExternalLinkIcon, LogInIcon, PlusIcon, RefreshCwIcon, TrashIcon, TriangleAlertIcon } from "lucide-react"
+import { ArrowUpCircleIcon, ChevronDownIcon, ExternalLinkIcon, LogInIcon, PlusIcon, RefreshCwIcon, ShieldCheckIcon, TrashIcon, TriangleAlertIcon, UserIcon } from "lucide-react"
 
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { Progress } from "@nakama/agent-chat/ui/progress.tsx"
+import { ConnectionsPanel, type ConnectionsHost, type ConnectionState } from "@nakama/agent-chat/hermes/connections-panel.tsx"
+import { profileTitle } from "@nakama/agent-chat/hermes/profiles-model.ts"
 import { AgentIcon } from "./agent-icon.tsx"
 import { LoginButtons } from "./chat-view.tsx"
+import { connectionOf, hermesAgent } from "./hermes-driver.ts"
 import { splitArgs, type AgentsStore } from "./store.ts"
 
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
@@ -316,6 +319,190 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
   )
 }
 
+/** Состояние соединения агента подключения Hermes для точки панели подключений. */
+function hermesState(store: AgentsStore, connection: string): ConnectionState {
+  const agent = hermesAgent(connection)
+  if (!store.info(agent)) return { state: "idle" }
+  const c = store.conn(agent)
+  const version = c.status?.agentInfo?.version ?? null
+  if (c.connectError) return { state: "failed", reason: c.connectError, version }
+  const s = c.status?.state
+  if (c.connecting || s === "starting") return { state: "connecting", version }
+  if (!s) return { state: "idle" }
+  return { state: s === "connected" ? "connected" : s === "failed" ? "failed" : "closed", reason: c.status?.reason, version }
+}
+
+/** Кнопка профиля подключения: меню профилей Hermes (`profiles.list`). */
+function ProfileButton({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: string }) {
+  const t = useT(ctx)
+  const list = store.hermes.profilesOf(agent)
+  const chosen = store.hermes.profileOf(agent)
+  const title = profileTitle(list, chosen, t)
+  const error = store.hermes.profilesError(agent)
+  const menu = (e: MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const items: MenuItem[] = list.map((p) => ({
+      label: profileTitle(list, p.name, t),
+      checked: p.name === chosen,
+      onSelect: () => void store.setHermesProfile(agent, p.name),
+    }))
+    if (!items.length) items.push({ label: error ?? t("hermes.noProfiles"), disabled: true, onSelect: () => {} })
+    ctx.ui.contextMenu({ clientX: r.left, clientY: r.bottom, currentTarget: e.currentTarget }, items)
+  }
+  return (
+    <Tip content={t("hermes.profileTip")}>
+      <Button type="button" variant="outline" size="sm" className="h-7 max-w-40 gap-1 px-2 font-normal" data-hermes-profile={agent} onClick={menu}>
+        <UserIcon className="opacity-60" />
+        <span className="truncate">{title}</span>
+        <ChevronDownIcon className="opacity-60" />
+      </Button>
+    </Tip>
+  )
+}
+
+/**
+ * Карточка Hermes: программа этого компьютера (поиск, разрешение запуска), подключения (этот
+ * компьютер, SSH-хосты, адреса dashboard; каждое отдельный агент) и профиль каждого подключения.
+ */
+function HermesCard({ ctx, store }: { ctx: PluginContext; store: AgentsStore }) {
+  const t = useT(ctx)
+  const h = store.hermes
+  const program = h.program
+  const local = hermesAgent("local")
+  const ready = !!store.info(local)
+  const state = !program ? "loading" : !program.path ? "missing" : !program.approved ? "approve" : "ready"
+  const host = useMemo(
+    (): ConnectionsHost => ({
+        subscribe: store.subscribe,
+        revision: () => store.revision,
+        connections: () => store.hermes.connections,
+        error: () => store.hermes.connectionsError,
+        reload: () => store.loadAgents(),
+        connect: (id) => store.connectHermes(id),
+        state: (id) => hermesState(store, id),
+        saved: (id) => void store.allowHermes(id),
+        removed: () => {},
+        get hint() {
+          return ctx.i18n.t("hermes.connHint")
+        },
+        extra: (c: HermesConnection) => <ConnectionExtra ctx={ctx} store={store} connection={c} />,
+    }),
+    [ctx, store],
+  )
+  const badge = {
+    loading: null,
+    missing: <Badge kind="err">{t("hermes.badge.missing")}</Badge>,
+    approve: <Badge kind="warn">{t("hermes.badge.approve")}</Badge>,
+    ready: <Badge kind="ok">{t("agents.badge.ready")}</Badge>,
+  }[state]
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4" data-testid="agent-card" data-agent="hermes" data-state={state}>
+      <div className="flex items-start gap-3">
+        <div className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted">
+          <AgentIcon source="hermes" name="Hermes" className="size-9" />
+        </div>
+        <div className="flex min-w-0 grow flex-col gap-0.5">
+          <div className="flex flex-wrap items-baseline gap-2 font-semibold">
+            Hermes
+            {store.conn(local).status?.agentInfo?.version && <span className="text-xs font-normal text-muted-foreground">{store.conn(local).status?.agentInfo?.version}</span>}
+            {badge}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {t("hermes.description")}{" "}
+            <a className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" href="https://github.com/NousResearch/hermes-agent" target="_blank" rel="noreferrer">
+              NousResearch/hermes-agent
+              <ExternalLinkIcon className="size-3" />
+            </a>
+          </p>
+        </div>
+      </div>
+
+      {state === "missing" && (
+        <Plate kind="err" icon={<TriangleAlertIcon />}>
+          <p>{t("hermes.notFound")}</p>
+          <div>
+            <Button size="sm" variant="outline" onClick={() => void store.loadAgents()}>
+              {t("agents.checkAgain")}
+            </Button>
+          </div>
+        </Plate>
+      )}
+      {state === "approve" && (
+        <Plate kind="warn" icon={<ShieldCheckIcon />}>
+          <p>{t("hermes.approveHint")}</p>
+          <div>
+            <Button size="sm" data-testid="hermes-allow" onClick={() => void store.allowHermes("local")}>
+              {t("hermes.allow")}
+            </Button>
+          </div>
+        </Plate>
+      )}
+
+      {program?.path && (
+        <Facts
+          rows={[
+            [t("hermes.programPath"), <Code>{program.path}</Code>],
+            ...(ready ? ([[t("agents.stateLabel"), stateText(t, store, local)]] as [string, ReactNode][]) : []),
+          ]}
+        />
+      )}
+      {program && <ProgramField key={program.program} t={t} value={program.program} onSave={(v) => void store.setHermesProgram(v)} />}
+
+      <ConnectionsPanel ctx={ctx} host={host} />
+    </div>
+  )
+}
+
+/** Программа Hermes этого компьютера: сохраняется по Enter и при уходе из поля. */
+function ProgramField({ t, value, onSave }: { t: T; value: string; onSave: (v: string) => void }) {
+  // Новое сохранённое значение приходит новым `key`: поле начинается с него.
+  const [text, setText] = useState(value)
+  const save = () => text.trim() !== value && onSave(text.trim())
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{t("hermes.program")}</span>
+      <Input
+        value={text}
+        placeholder="hermes"
+        className="font-mono text-xs"
+        data-testid="hermes-program"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && save()}
+      />
+      <span className="text-xs text-muted-foreground">{t("hermes.programHint")}</span>
+    </label>
+  )
+}
+
+/** Справа у подключения: профиль и «по умолчанию» у агента; не одобренное: «Подключить». */
+function ConnectionExtra({ ctx, store, connection }: { ctx: PluginContext; store: AgentsStore; connection: HermesConnection }) {
+  const t = useT(ctx)
+  const agent = hermesAgent(connection.id)
+  if (!store.info(agent)) {
+    // Этот компьютер без программы или разрешения: кнопка в плашке карточки.
+    if (connection.kind === "local") return null
+    return (
+      <Button size="sm" variant="outline" className="h-7 px-2" data-hermes-allow={connection.id} onClick={() => void store.allowHermes(connectionOf(agent))}>
+        {t("hermes.allowConn")}
+      </Button>
+    )
+  }
+  const active = store.active?.id === agent
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      {active ? (
+        <Badge kind="ok">{t("agents.inChat")}</Badge>
+      ) : (
+        <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" data-hermes-use={connection.id} onClick={() => store.use(agent)}>
+          {t("agents.use")}
+        </Button>
+      )}
+      {store.conn(agent).connected && <ProfileButton ctx={ctx} store={store} agent={agent} />}
+    </span>
+  )
+}
+
 function CustomCard({ ctx, store, agent }: { ctx: PluginContext; store: AgentsStore; agent: AgentInfo }) {
   const t = useT(ctx)
   const active = store.active?.id === agent.id
@@ -407,6 +594,7 @@ export function AgentsPage({ ctx, store }: { ctx: PluginContext; store: AgentsSt
       </div>
       {store.catalogError && <p className="text-sm text-destructive">{store.catalogError}</p>}
       {store.catalog.length === 0 && store.catalogLoading && <Spinner className="size-5" />}
+      {ctx.hermes && <HermesCard ctx={ctx} store={store} />}
       {store.catalog.map((entry) => (
         <CatalogCard key={entry.id} ctx={ctx} store={store} entry={entry} />
       ))}

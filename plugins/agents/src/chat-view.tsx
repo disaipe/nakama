@@ -44,6 +44,7 @@ import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
 import { rowIndexOf } from "@nakama/agent-chat/chat-rows.ts"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
+import { hermesIconTag } from "./hermes-driver.ts"
 import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission } from "./store.ts"
 
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
@@ -180,7 +181,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
       items: store.agents.map((a) => ({
         id: a.id,
         label: a.name,
-        icon: agentIconComponent(a.source, a.name),
+        icon: agentIconComponent(a.source, a.name, hermesIconTag(a)),
         description: a.id === agent?.id ? t("agents.inChat") : undefined,
       })),
     })
@@ -198,7 +199,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
           <BotIcon className="size-4 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground">{t("new.agent")}</span>
           <Button size="sm" variant="outline" className="h-8 min-w-0" data-testid="agents-new-agent" data-agent={agent?.id} onClick={() => void pickAgent()}>
-            {agent && <AgentIcon source={agent.source} name={agent.name} className="size-4" />}
+            {agent && <AgentIcon source={agent.source} name={agent.name} tag={hermesIconTag(agent)} className="size-4" />}
             <span className="truncate">{agent?.name}</span>
             <ChevronDownIcon />
           </Button>

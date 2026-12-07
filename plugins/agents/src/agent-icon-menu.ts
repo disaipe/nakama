@@ -5,8 +5,8 @@ import { cn } from "cn"
 
 import { AgentIcon } from "./agent-icon.tsx"
 
-export function agentIconComponent(source: string | null | undefined, name: string): IconComponent {
+export function agentIconComponent(source: string | null | undefined, name: string, tag?: string): IconComponent {
   return function Icon({ className }: { className?: string }) {
-    return createElement(AgentIcon, { source, name, className: cn("size-4", className) })
+    return createElement(AgentIcon, { source, name, tag, className: cn("size-4", className) })
   }
 }

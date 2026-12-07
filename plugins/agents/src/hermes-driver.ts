@@ -3,7 +3,7 @@
  * события переводит `@nakama/agent-chat/hermes/model.ts` (тот же код, что у плагина hermes) в общую
  * модель чата; запросы: `@nakama/agent-chat/hermes/client.ts`. Очередь сообщений держит сам Hermes.
  */
-import { AgentError, HermesError, type AgentInfo, type AgentStatus, type HermesEvent, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
+import { AgentError, HermesError, type AgentInfo, type AgentStatus, type HermesConnection, type HermesEvent, type HermesProgram, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, type AcpChat, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { addUserInput, prependHistory, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
@@ -29,13 +29,26 @@ import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
 import { HermesLiveInfo } from "@nakama/agent-chat/hermes/live-info.ts"
 import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
+import { toProfiles, type ProfileInfo } from "@nakama/agent-chat/hermes/profiles-model.ts"
 
 import type { AgentConn, AgentDriver, AgentSession, Chat, DriverHost, Form, PreparedPrompt } from "./driver.ts"
 
 /** id агента подключения Hermes: `hermes-<подключение>` (`hermes-local`: этот компьютер). */
 export const HERMES_PREFIX = "hermes-"
 export const isHermes = (agent: string | null | undefined) => !!agent?.startsWith(HERMES_PREFIX)
-const connectionOf = (agent: string) => agent.slice(HERMES_PREFIX.length)
+export const connectionOf = (agent: string) => agent.slice(HERMES_PREFIX.length)
+export const hermesAgent = (connection: string) => `${HERMES_PREFIX}${connection}`
+/** Выбранный профиль у подключений в настройках плагина: `{ подключение: имя }` (`""`: по умолчанию). */
+const PROFILES_KEY = "hermesProfiles"
+/** Имя агента удалённого подключения: «Hermes · <подключение>». */
+const REMOTE_NAME = "Hermes · "
+
+/** Метка на значке агента удалённого подключения Hermes: первая буква имени подключения. */
+export function hermesIconTag(agent: Pick<AgentInfo, "id" | "name"> | null | undefined): string | undefined {
+  if (!agent || !isHermes(agent.id) || agent.id === hermesAgent("local")) return undefined
+  const name = agent.name.startsWith(REMOTE_NAME) ? agent.name.slice(REMOTE_NAME.length) : agent.name
+  return [...name.trim()][0]?.toUpperCase()
+}
 
 /** Чат Hermes: общая модель и поля драйвера Hermes (последнее событие, допуски). */
 type HermesChat = AcpChat & ChatState
@@ -93,32 +106,113 @@ export class HermesDriver implements AgentDriver {
   private readonly listTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Режим Hermes для сообщения во время хода (`config.get busy`), по сессиям. */
   private readonly busyModes = new Map<string, BusyMode>()
+  /** Подписки на соединение агента (снимаются при смене профиля). */
+  private readonly wires = new Map<string, (() => void)[]>()
+  /** Профили подключения (`profiles.list`) и ошибка их чтения, по агентам. */
+  private readonly profileLists = new Map<string, ProfileInfo[]>()
+  private readonly profileErrors = new Map<string, string>()
+  /** Программа Hermes этого компьютера и подключения из ядра (карточка Hermes). */
+  program: HermesProgram | null = null
+  connections: HermesConnection[] = []
+  connectionsError: string | null = null
 
   constructor(ctx: PluginContext, host: DriverHost) {
     this.ctx = ctx
     this.host = host
   }
 
+  /** Перечитать программу и подключения из ядра. */
+  async loadConnections(): Promise<void> {
+    if (!this.ctx.hermes) return
+    const [program, list] = await Promise.all([
+      this.ctx.hermes.program().catch(() => null),
+      this.ctx.hermes.connections().then(
+        (l) => {
+          this.connectionsError = null
+          return l
+        },
+        (e: unknown) => {
+          this.connectionsError = describeHermesError(e)
+          return null
+        },
+      ),
+    ])
+    this.program = program
+    if (list) this.connections = list
+  }
+
+  /** Подключение можно запускать без диалога: одобрено (у этого компьютера: программа), у «адреса» есть пароль. */
+  usable(c: HermesConnection): boolean {
+    if (c.kind === "local") return !!this.program?.approved && !!this.program.path
+    return c.approved && c.signedIn
+  }
+
   /**
-   * Подключения Hermes агентами (пока только этот компьютер; удалённые и профили: следующие шаги).
-   * Hermes, которого пользователь ещё не одобрил в nakama, не появляется: иначе запуск плагина
-   * сам открыл бы диалог одобрения (одобрение из карточки Hermes: шаг 5).
+   * Подключения Hermes агентами: каждое подключение отдельный агент (`hermes-<подключение>`).
+   * Не одобренное в nakama не появляется: иначе запуск плагина сам открыл бы диалог одобрения
+   * (одобряют в карточке Hermes на странице «Агенты»).
    */
   async agents(): Promise<AgentInfo[]> {
     if (!this.ctx.hermes) return []
-    const program = await this.ctx.hermes.program().catch(() => null)
-    if (!program?.approved || !program.path) return []
-    const list = await this.ctx.hermes.connections().catch(() => [])
-    return list
-      .filter((c) => c.kind === "local")
-      .map((c) => ({ id: `${HERMES_PREFIX}${c.id}`, name: "Hermes", command: "hermes", args: [], envFile: "", program: "hermes", approved: true, source: "hermes" }))
+    await this.loadConnections()
+    return this.connections
+      .filter((c) => this.usable(c))
+      .map((c) => ({
+        id: hermesAgent(c.id),
+        name: c.kind === "local" ? "Hermes" : `${REMOTE_NAME}${c.name}`,
+        command: "hermes",
+        args: [],
+        envFile: "",
+        program: "hermes",
+        approved: true,
+        source: "hermes",
+      }))
+  }
+
+  /** Выбранный профиль подключения агента (`null`: по умолчанию). */
+  profileOf(agent: string): string | null {
+    return this.ctx.settings.get<Record<string, string>>(PROFILES_KEY, {})[connectionOf(agent)] || null
+  }
+
+  profilesOf(agent: string): ProfileInfo[] {
+    return this.profileLists.get(agent) ?? []
+  }
+
+  profilesError(agent: string): string | null {
+    return this.profileErrors.get(agent) ?? null
+  }
+
+  /** Профили подключения (`profiles.list` любого профиля отдаёт все профили Hermes). */
+  async loadProfiles(agent: string): Promise<void> {
+    try {
+      const list = toProfiles(await this.request(agent)("profiles.list", {}))
+      this.profileLists.set(agent, list)
+      this.profileErrors.delete(agent)
+    } catch (e) {
+      this.profileErrors.set(agent, describeHermesError(e))
+    }
+    this.host.changed()
+  }
+
+  /**
+   * Сменить профиль подключения: соединение прежнего профиля закрывается, подписки, команды,
+   * проекты и опросы агента заводятся заново на новый профиль (хранилище подключает агента снова).
+   */
+  async setProfile(agent: string, profile: string | null): Promise<void> {
+    await this.stop(agent)
+    for (const off of this.wires.get(agent) ?? []) off()
+    this.wires.delete(agent)
+    for (const map of [this.commandsBy, this.filesBy, this.projectsBy, this.liveBy, this.providers] as Map<string, unknown>[]) map.delete(agent)
+    for (const k of [...this.busyModes.keys()]) if (k.startsWith(`${agent}/`)) this.busyModes.delete(k)
+    this.ctx.settings.set(PROFILES_KEY, { ...this.ctx.settings.get<Record<string, string>>(PROFILES_KEY, {}), [connectionOf(agent)]: profile ?? "" })
   }
 
   private scope(agent: string) {
-    return { connection: connectionOf(agent), profile: null }
+    return { connection: connectionOf(agent), profile: this.profileOf(agent) }
   }
 
-  private request(agent: string): HermesRequest {
+  /** Запрос gateway от имени агента (его подключение и профиль). */
+  request(agent: string): HermesRequest {
     const scope = this.scope(agent)
     return (method, params, options) => this.ctx.hermes.request(method, params, { ...scope, ...options })
   }
@@ -608,10 +702,9 @@ export class HermesDriver implements AgentDriver {
   }
 
   private wire(c: AgentConn) {
-    if (c.wired) return
-    c.wired = true
+    if (this.wires.has(c.id)) return
     const scope = this.scope(c.id)
-    this.ctx.hermes.onStatus((s) => {
+    const offStatus = this.ctx.hermes.onStatus((s) => {
       const was = c.status?.state
       c.status = toStatus(c.id, s)
       if (c.status.state === "connected" && was !== "connected") {
@@ -620,13 +713,13 @@ export class HermesDriver implements AgentDriver {
         live.reset()
         void live.refreshRoster()
         if (!this.rosterTimers.has(c.id)) this.rosterTimers.set(c.id, setInterval(() => void live.refreshRoster(), ROSTER_POLL_MS))
+        void this.loadProfiles(c.id)
       }
       // Переподключение: события, пропущенные без соединения, у открытых чатов.
       if (c.status.state === "connected" && was === "starting") for (const sid of s.resumed ?? []) void this.catchUp(c, sid)
       this.host.changed()
     }, scope)
-    this.ctx.hermes.onEvent((e) => this.onEvent(c, e), scope)
-    this.ctx.hermes.onRequest((r) => this.onRequest(c, r), scope)
+    this.wires.set(c.id, [offStatus, this.ctx.hermes.onEvent((e) => this.onEvent(c, e), scope), this.ctx.hermes.onRequest((r) => this.onRequest(c, r), scope)])
   }
 
   private scheduleList(agent: string) {

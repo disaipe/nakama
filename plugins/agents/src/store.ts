@@ -21,7 +21,7 @@ import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGr
 
 import { AcpDriver } from "./acp-driver.ts"
 import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt } from "./driver.ts"
-import { HermesDriver, isHermes } from "./hermes-driver.ts"
+import { hermesAgent, HermesDriver, isHermes } from "./hermes-driver.ts"
 
 export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
 
@@ -147,7 +147,8 @@ export class AgentsStore implements DriverHost {
   private listeners = new Set<() => void>()
   private readonly ctx: PluginContext
   private readonly driver: AcpDriver
-  private readonly hermes: HermesDriver
+  /** Драйвер Hermes: программа, подключения и профили (карточка Hermes на странице «Агенты»). */
+  readonly hermes: HermesDriver
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
@@ -806,8 +807,10 @@ export class AgentsStore implements DriverHost {
   }
 
   /** «+» у группы: форма новой сессии с этой папкой (агент: по умолчанию; `agent`: выбрать в форме). */
-  newIn(cwd: string, agent?: string) {
+  newIn(cwd: string, agent?: string, text?: string) {
     if (agent) this.use(agent)
+    // Текст в поле формы (задача расписания с агентом): форма читает черновик при создании.
+    if (text !== undefined) this.ctx.settings.set("drafts", { ...this.ctx.settings.get<Record<string, string>>("drafts", {}), [NEW_RESOURCE]: text })
     this.ctx.settings.set("lastCwd", cwd)
     this.newFormKey++
     this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") })
@@ -930,6 +933,51 @@ export class AgentsStore implements DriverHost {
   /** Перезапуск агента: процесс закрывается, запуск заново. */
   async reconnect(agent: string): Promise<void> {
     await this.driverOf(agent).stop(agent)
+    this.forget(agent)
+    await this.connect(agent)
+  }
+
+  /**
+   * Разрешить подключение Hermes: ядро спрашивает одобрение программы или подключения (и пароль
+   * «адреса»), затем подключение становится агентом и подключается.
+   */
+  async allowHermes(connection: string): Promise<void> {
+    const agent = hermesAgent(connection)
+    try {
+      await this.ctx.hermes.connect({ connection, profile: this.hermes.profileOf(agent) })
+    } catch (e) {
+      // Отказ в диалоге ядра: выбор пользователя, не ошибка.
+      if (errorCode(e) !== "declined") this.toastError(e)
+      await this.loadAgents()
+      return
+    }
+    await this.loadAgents()
+    if (this.info(agent)) await this.reconnect(agent)
+  }
+
+  /** Подключить заново подключение Hermes; ещё не агент (не одобрено): разрешить. */
+  async connectHermes(connection: string): Promise<void> {
+    const agent = hermesAgent(connection)
+    if (this.info(agent)) await this.reconnect(agent)
+    else await this.allowHermes(connection)
+  }
+
+  /** Программа Hermes этого компьютера (пусто: по умолчанию); новая потребует одобрения. */
+  async setHermesProgram(program: string): Promise<void> {
+    try {
+      await this.ctx.hermes.setProgram(program)
+    } catch (e) {
+      this.toastError(e)
+    }
+    await this.loadAgents()
+    if (this.info(hermesAgent("local"))) await this.reconnect(hermesAgent("local"))
+  }
+
+  /** Профиль подключения Hermes: вкладки сессий прежнего профиля закрываются, агент подключается заново. */
+  async setHermesProfile(agent: string, profile: string | null): Promise<void> {
+    if (profile === this.hermes.profileOf(agent)) return
+    for (const key of this.ctx.tabs.list(CHAT_PAGE)) if (this.agentOf(key) === agent) this.ctx.tabs.close(CHAT_PAGE, key)
+    await this.hermes.setProfile(agent, profile)
     this.forget(agent)
     await this.connect(agent)
   }

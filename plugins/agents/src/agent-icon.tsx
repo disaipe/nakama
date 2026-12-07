@@ -55,12 +55,19 @@ const LOGOS: Record<string, (p: { className?: string }) => ReactNode> = {
  * Значок агента: логотип агента каталога (`source`: `pi`, `claude`), иначе первая буква имени
  * на плашке. Размер задаёт `className` (`size-4`, `size-9`); у буквы шрифт подстраивается под него.
  */
-export function AgentIcon({ source, name, className }: { source?: string | null; name: string; className?: string }) {
+export function AgentIcon({ source, name, tag, className }: { source?: string | null; name: string; /** Буква в углу логотипа (удалённое подключение Hermes). */ tag?: string; className?: string }) {
   const Logo = source ? LOGOS[source] : undefined
   if (Logo) {
     return (
-      <span role="img" aria-label={name} data-agent-icon={source} className={cn("inline-grid shrink-0 place-items-center", className)}>
+      <span role="img" aria-label={name} data-agent-icon={source} data-agent-tag={tag} className={cn("relative inline-grid shrink-0 place-items-center [container-type:size]", className)}>
         <Logo className="size-full" />
+        {tag && (
+          <span
+            aria-hidden="true"
+            data-glyph={tag}
+            className="absolute -right-[15%] -bottom-[15%] grid size-[62%] place-items-center rounded-full bg-foreground leading-none font-bold text-background ring-1 ring-background before:text-[42cqh] before:content-[attr(data-glyph)]"
+          />
+        )}
       </span>
     )
   }

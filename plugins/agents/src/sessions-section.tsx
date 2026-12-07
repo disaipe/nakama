@@ -9,6 +9,7 @@ import { projectOf } from "@nakama/agent-chat/session-tree.ts"
 import { SessionTree, type SessionTreeProjects } from "@nakama/agent-chat/session-tree-view.tsx"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
+import { hermesIconTag } from "./hermes-driver.ts"
 import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
 
 /**
@@ -63,7 +64,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
             items: [
               ...store.agents.map((a) => ({
                 label: a.name,
-                icon: agentIconComponent(a.source, a.name),
+                icon: agentIconComponent(a.source, a.name, hermesIconTag(a)),
                 checked: !hidden.includes(a.id),
                 onSelect: () => store.setAgentHidden(a.id),
               })),
@@ -78,7 +79,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
       const info = store.info(s.agent)
       return (
         <span data-tree-agent={s.agent} className="inline-grid shrink-0">
-          <AgentIcon source={info?.source} name={info?.name ?? ""} className="size-4" />
+          <AgentIcon source={info?.source} name={info?.name ?? ""} tag={hermesIconTag(info)} className="size-4" />
         </span>
       )
     }

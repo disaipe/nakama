@@ -1,5 +1,7 @@
 import { definePlugin } from "@nakama/plugin-api"
 import { BotMessageSquareIcon, BlocksIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
+import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
+import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
 
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
@@ -9,6 +11,7 @@ import { translations } from "./i18n.ts"
 import { activeSession, createFilesSection, createSessionInfo, createWorkSection, panelContent } from "./info-panel.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
+import { cronHost, hermesAgents } from "./cron.ts"
 import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
 
 let store: AgentsStore | null = null
@@ -45,6 +48,19 @@ export default definePlugin({
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
     ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BlocksIcon, page: AGENTS_PAGE, space: SPACE })
+    // «Расписание» Hermes (как у плагина hermes): страница и строка над «Сессиями», пока есть подключение Hermes.
+    const cron = cronHost(ctx, s)
+    ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE })
+    ctx.sidebar.addSection({ id: "cron", title: "", component: () => <CronRow ctx={ctx} host={cron} />, space: SPACE, order: 5, visible: () => hermesAgents(s).length > 0 })
+    // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
+    let lastPage = ctx.pages.current()
+    ctx.onDispose(
+      ctx.pages.subscribe(() => {
+        const page = ctx.pages.current()
+        if (page === CRON_PAGE && lastPage !== CRON_PAGE) for (const x of cron.targets()) void x.jobs.refresh()
+        lastPage = page
+      }),
+    )
     ctx.sidebar.addSection({
       id: "sessions",
       title: t("sessions"),
@@ -78,7 +94,7 @@ export default definePlugin({
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        const key = JSON.stringify(shown())
+        const key = JSON.stringify([shown(), hermesAgents(s).length > 0])
         if (key === lastShown) return
         lastShown = key
         ctx.sidebar.refresh()
