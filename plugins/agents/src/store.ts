@@ -153,6 +153,14 @@ export class AgentsStore implements DriverHost {
   private badgeKey = ""
   private stop: (() => void)[] = []
   private listeners = new Set<() => void>()
+  /**
+   * Сессии, открытые прочитанными, когда прежний экземпляр плагина выгружался или окно
+   * закрывалось (`quietOnClose`): ключ и время сессии в тот момент. Процесс агента при выходе
+   * трогает файл сессии (Claude CLI дописывает служебную строку), и время сессии растёт без ответа.
+   */
+  private closedQuiet: Record<string, number>
+  /** Когда этот экземпляр плагина впервые подключился к агенту: рост времени до него от выхода прежнего процесса. */
+  private readonly connectedAt = new Map<string, number>()
   private readonly ctx: PluginContext
   private readonly driver: AcpDriver
   /** Драйвер Hermes: программа, подключения и профили (карточка Hermes на странице «Агенты»). */
@@ -160,6 +168,9 @@ export class AgentsStore implements DriverHost {
 
   constructor(ctx: PluginContext) {
     this.ctx = ctx
+    // Запись прежнего экземпляра действует один раз: после сбоя без закрытия не останется старой.
+    this.closedQuiet = { ...ctx.settings.get<Record<string, number>>("quietOnClose", {}) }
+    if (Object.keys(this.closedQuiet).length) ctx.settings.set("quietOnClose", {})
     this.view = new TreeSettings(ctx.settings, () => this.changed())
     this.driver = new AcpDriver(ctx, this)
     this.hermes = new HermesDriver(ctx, this)
@@ -386,6 +397,7 @@ export class AgentsStore implements DriverHost {
     const onFocus = () => setTimeout(() => this.scheduleSync(), 150)
     window.addEventListener("focus", onFocus)
     this.stop.push(
+      this.ctx.app.onBeforeClose(() => this.rememberQuiet()),
       this.ctx.tabs.subscribe(() => this.scheduleSync()),
       this.ctx.pages.subscribe(() => this.scheduleSync()),
       () => window.removeEventListener("focus", onFocus),
@@ -700,7 +712,7 @@ export class AgentsStore implements DriverHost {
   /** Прочитать видимое и запомнить новые сессии прочитанными. */
   private syncMarks() {
     const all = [...this.conns.values()].flatMap((c) => c.sessions.map((s) => ({ id: sessionKey(c.id, s.sessionId), lastActive: s.updatedAt ?? 0 })))
-    const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id))
+    const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id) || this.quietSinceClose(id))
     if (!next) return
     this.ctx.settings.set("readMarks", next)
     this.revision++
@@ -721,6 +733,36 @@ export class AgentsStore implements DriverHost {
     if (chat && !chat.state.running && lastItemId(chat) === q.last && this.lastActive(key) <= q.until) return true
     this.quiet.delete(key)
     return false
+  }
+
+  /**
+   * Сессия была открыта прочитанной, когда прежний экземпляр плагина закрылся, и её время выросло
+   * до того, как этот экземпляр подключился к агенту: это выход прежнего процесса агента, а не
+   * ответ. Цена: продолжение сессии в терминале, пока nakama закрыта, тоже не станет «новым».
+   */
+  private quietSinceClose(key: string): boolean {
+    const at = this.closedQuiet[key]
+    if (at === undefined) return false
+    const k = splitKey(key)
+    // Подключение уже есть, а `connect` ещё не дописал время (сессию открыли изнутри `start`): сейчас.
+    const since = k ? (this.connectedAt.get(k.agent) ?? (this.conns.get(k.agent)?.connected ? Date.now() : undefined)) : undefined
+    if (since === undefined) return false
+    if (this.lastActive(key) <= since) return true
+    delete this.closedQuiet[key]
+    return false
+  }
+
+  /** Запомнить открытые прочитанные сессии агентов ACP перед выгрузкой плагина или закрытием окна (`quietSinceClose`). */
+  private rememberQuiet() {
+    const out: Record<string, number> = {}
+    for (const [key, chat] of this.chats) {
+      const k = splitKey(key)
+      // И ещё поднимаемые (`loading`): процесс агента уже открыл сессию и тронет её при выходе.
+      if (!k || isHermes(k.agent) || !(chat.loaded || chat.loading) || chat.state.running) continue
+      const at = this.lastActive(key)
+      if (!isUnread(this.marks, key, at)) out[key] = at
+    }
+    this.ctx.settings.set("quietOnClose", out)
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
@@ -993,6 +1035,7 @@ export class AgentsStore implements DriverHost {
     this.changed()
     try {
       await this.driverOf(agent).start(c)
+      if (!this.connectedAt.has(agent)) this.connectedAt.set(agent, Date.now())
       this.changed()
       await this.refreshSessions(agent)
     } catch (e) {
@@ -1319,12 +1362,19 @@ export class AgentsStore implements DriverHost {
     if (!keep || !chat.state.items.length) chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
     this.changed()
     // Прочитанная до подъёма остаётся прочитанной, пока в ленте нет нового (`untouched`).
-    const wasRead = !isUnread(this.marks, key, this.lastActive(key))
+    // Прочитана и время выросло только от выхода прежнего процесса (`quietSinceClose`): тоже прочитана.
+    const wasRead = !isUnread(this.marks, key, this.lastActive(key)) || this.quietSinceClose(key)
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
       await this.driverOf(k.agent).load(c, k.sid, session, chat)
       chat.loaded = true
-      if (wasRead) this.quiet.set(key, { last: lastItemId(chat), until: Date.now() })
+      if (wasRead) {
+        this.quiet.set(key, { last: lastItemId(chat), until: Date.now() })
+        // Новое время сессии от подъёма поглощается, только пока этот экземпляр плагина помнит подъём:
+        // перечитать список сразу, а не при следующем ходе (иначе после перезагрузки плагина или окна
+        // сессия станет «новой»). У Hermes подъём время сессии не трогает.
+        if (!isHermes(k.agent)) void this.refreshSessions(k.agent, true)
+      }
     } catch (e) {
       chat.error = e instanceof Error ? e.message : String(e)
       this.driverOf(k.agent).checkAuth(c, e)
@@ -1487,6 +1537,7 @@ export class AgentsStore implements DriverHost {
   }
 
   dispose() {
+    this.rememberQuiet()
     if (this.syncTimer) clearTimeout(this.syncTimer)
     this.hermes.dispose()
     this.stop.splice(0).forEach((fn) => fn())
