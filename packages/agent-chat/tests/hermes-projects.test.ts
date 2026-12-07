@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { groupKey, groupSessions, toggleHidden, laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, projectForCwd, sessionProjects, shiftProject, toProject } from "../src/hermes/projects-model.ts"
+import { laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, shiftProject, toProject } from "../src/hermes/projects-model.ts"
 
 const nakama = toProject({
   id: "p1",
@@ -14,7 +14,6 @@ const nakama = toProject({
 })!
 const fo = toProject({ id: "p2", name: "my-project", folders: [{ path: "/dev/fo", is_primary: true }] })!
 const old = toProject({ id: "p3", name: "old", archived: true, folders: [{ path: "/dev/old" }] })!
-const empty = toProject({ id: "p4", name: "aaa-empty", folders: [{ path: "/dev/empty" }] })!
 
 const s = (id: string, cwd: string, lastActive: number, pinned = false) => ({ id, cwd, lastActive, pinned })
 
@@ -24,64 +23,6 @@ test("проект из ответа gateway: основная папка, па�
   assert.equal(fo.primaryPath, "/dev/fo")
   assert.ok(old.archived)
   assert.equal(toProject({}), null)
-})
-
-test("проект папки: самая глубокая папка, не префикс имени, архивные не в счёт", () => {
-  const deep = toProject({ id: "p5", name: "deep", folders: [{ path: "/dev/nakama/plugins" }] })!
-  const list = [nakama, deep, old]
-  assert.equal(projectForCwd(list, "/dev/nakama/plugins/hermes")?.id, "p5")
-  assert.equal(projectForCwd(list, "/dev/nakama")?.id, "p1")
-  assert.equal(projectForCwd(list, "/dev/nakama-2"), null)
-  assert.equal(projectForCwd(list, "/dev/old/x"), null)
-})
-
-test("дерево: «без проекта» первой, проекты по активности, пустые в конце", () => {
-  const assigned = sessionProjects({
-    projects: [
-      { id: "__no_project__", isNoProject: true, sessionIds: ["s4"] },
-      { id: "p2", sessionIds: ["s3"] },
-    ],
-  })
-  const sessions = [s("s1", "/dev/nakama", 10), s("s2", "/dev/tauria/x", 30, true), s("s3", "/elsewhere", 20), s("s4", "/home", 50), s("s5", "/dev/old", 5)]
-  const groups = groupSessions(sessions, [nakama, fo, old, empty], assigned, false)
-  assert.deepEqual(
-    groups.map((g) => [g.project?.name ?? null, g.sessions.map((x) => x.id)]),
-    [
-      [null, ["s4", "s5"]],
-      ["nakama", ["s2", "s1"]],
-      ["my-project", ["s3"]],
-      ["aaa-empty", []],
-    ],
-  )
-  // Поиск: пустые группы скрыты.
-  const found = groupSessions([s("s1", "/dev/nakama", 10)], [nakama, fo, empty], new Map(), true)
-  assert.deepEqual(found.map((g) => g.project?.id ?? null), ["p1"])
-})
-
-test("скрытые проекты: не видны вместе с сессиями (и в поиске), сессии не уходят в «Без проекта»", () => {
-  const a = toProject({ id: "a", name: "alpha", folders: [{ path: "/a" }] })!
-  const b = toProject({ id: "b", name: "beta", folders: [{ path: "/b" }] })!
-  const sessions = [s("x", "/a/src", 50), s("y", "/b", 10), s("z", "/home", 5)]
-  const ids = (searching: boolean) =>
-    groupSessions(sessions, [a, b], new Map([["y", "b"]]), searching, { sort: "activity", order: [], hidden: ["b"] }).map((g) => [g.project?.id ?? null, g.sessions.map((x) => x.id)])
-  assert.deepEqual(ids(false), [[null, ["z"]], ["a", ["x"]]])
-  assert.deepEqual(ids(true), [[null, ["z"]], ["a", ["x"]]])
-  assert.deepEqual(toggleHidden(["b"], "a", true), ["b", "a"])
-  assert.deepEqual(toggleHidden(["b", "a"], "a", true), ["b", "a"])
-  assert.deepEqual(toggleHidden(["b", "a"], "b", false), ["a"])
-})
-
-test("порядок проектов: по имени (с числами, без регистра) и вручную, новые сверху", () => {
-  const a10 = toProject({ id: "a10", name: "app 10", folders: [{ path: "/a10" }] })!
-  const a9 = toProject({ id: "a9", name: "App 9", folders: [{ path: "/a9" }] })!
-  const b = toProject({ id: "b", name: "beta", folders: [{ path: "/b" }] })!
-  const sessions = [s("x", "/b", 50), s("y", "/a10", 10)]
-  const names = (sort: "name" | "manual" | "activity", order: string[] = []) =>
-    groupSessions(sessions, [a10, a9, b], new Map(), false, { sort, order }).map((g) => g.project?.id ?? null)
-  assert.deepEqual(names("activity"), ["b", "a10", "a9"])
-  assert.deepEqual(names("name"), ["a9", "a10", "b"])
-  // a9 нет в сохранённом порядке: новый проект, сверху; чужой id «zz» не мешает.
-  assert.deepEqual(names("manual", ["a10", "zz", "b"]), ["a9", "a10", "b"])
 })
 
 test("перестановка: перед/после цели, чужие проекты сохраняются, сдвиг у края без изменений", () => {
@@ -119,33 +60,6 @@ test("только закреплённые и активные: неважны�
   assert.deepEqual(r.shown.map((x) => x.id), ["b", "d"])
   assert.equal(r.hidden, 3)
   assert.equal(previewLimit("recent"), 3)
-})
-
-test("группы источников: Telegram и cron из проектов в конец, по активности; выключено: как раньше", () => {
-  const src = (id: string, cwd: string, lastActive: number, source: string) => ({ ...s(id, cwd, lastActive), source })
-  const sessions = [
-    src("h1", "/dev/nakama", 10, "gui"),
-    src("h2", "/home", 5, "local"),
-    src("c1", "/dev/nakama", 40, "cron"),
-    src("c2", "/home", 20, "cron"),
-    src("t1", "", 30, "telegram"),
-    src("t2", "", 50, "Telegram"),
-  ]
-  const groups = groupSessions(sessions, [nakama], new Map(), false, { sort: "activity", order: [], splitSources: true })
-  assert.deepEqual(
-    groups.map((g) => [groupKey(g), g.sessions.map((x) => x.id)]),
-    [
-      ["__none__", ["h2"]],
-      ["p1", ["h1"]],
-      ["source:telegram", ["t2", "t1"]],
-      ["source:cron", ["c1", "c2"]],
-    ],
-  )
-  const flat = groupSessions(sessions, [nakama], new Map(), false, { sort: "activity", order: [] })
-  assert.deepEqual(flat.map((g) => [groupKey(g), g.sessions.length]), [["__none__", 4], ["p1", 2]])
-  // Только сессии других источников (myhost без проектов): пустой «без проекта» не показывается.
-  const myhost = groupSessions([src("c3", "/home", 1, "cron")], [], new Map(), false, { sort: "activity", order: [], splitSources: true })
-  assert.deepEqual(myhost.map(groupKey), ["source:cron"])
 })
 
 // Форма настоящего Hermes (`projects.tree`): repos[].groups[]: основной каталог и worktree.
@@ -195,9 +109,3 @@ test("splitByLane: одна полоса, не группировать; пус�
   assert.deepEqual(splitByLane([s[0]!], lanes)!.map((p) => [p.lane?.label, p.sessions.length]), [["main", 0], ["fx", 1]])
 })
 
-test("projectForCwd: worktree рядом с репозиторием (вне папок проекта), по полосам", () => {
-  const p = toProject({ id: "p1", name: "fo", folders: [{ path: "/dev/fo", is_primary: true }] })!
-  const lanes = new Map([["p1", [{ id: "w", label: "fo-fix", path: "/dev/fo-fix", main: false }]]])
-  assert.equal(projectForCwd([p], "/dev/fo-fix/src"), null)
-  assert.equal(projectForCwd([p], "/dev/fo-fix/src", lanes)?.id, "p1")
-})

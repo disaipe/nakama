@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Item } from "../src/chat-model.ts"
-import { agentFiles, parseStats, sameFiles, sessionFacts } from "../src/hermes/session-stats.ts"
+import { agentFiles, parseStats, sessionFacts } from "../src/hermes/session-stats.ts"
 
 // Живой ответ session.stats (Hermes, 27.11.2026).
 const LIVE = {
@@ -74,6 +74,4 @@ test("файлы агента: MEDIA из ответов, без повторо�
     { path: "/w/task.md", itemId: "r2" },
     { path: "/w/bench.php", itemId: "r1" },
   ])
-  assert.ok(sameFiles(files, agentFiles(items)))
-  assert.ok(!sameFiles(files, files.slice(1)))
 })

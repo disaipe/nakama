@@ -154,4 +154,3 @@ export function agentFiles(items: readonly Item[]): AgentFile[] {
   return out
 }
 
-export const sameFiles = (a: readonly AgentFile[], b: readonly AgentFile[]) => a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.itemId === b[i]!.itemId)

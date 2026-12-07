@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-import { branchThrough, turnAnswers, findUserRow, nextQuestion, questionOf, rowIdOf, userOrdinal } from "../src/hermes/message-actions.ts"
+import { branchThrough, findUserRow, nextQuestion, questionOf, rowIdOf, userOrdinal } from "../src/hermes/message-actions.ts"
 import type { Item } from "../src/chat-model.ts"
 
 const u = (id: string, text: string, extra: Partial<Extract<Item, { kind: "user" }>> = {}): Item => ({ kind: "user", id, text, ...extra })
@@ -56,9 +56,3 @@ test("branchThrough: свой номер, конец хода или весь р
   assert.equal(branchThrough(rows, [u("l2", "second"), a("l3")], 1), null)
 })
 
-test("turnAnswers: последний готовый ответ каждого хода", () => {
-  const tool: Item = { kind: "tool", id: "t1", name: "x", context: "", state: "done" }
-  const items = [u("r10", "first"), a("r11"), tool, a("r13"), u("r14", "second"), a("r15"), { ...a("l1"), streaming: true } as Item]
-  assert.deepEqual([...turnAnswers(items)], ["r13"])
-  assert.deepEqual([...turnAnswers(items.slice(0, 6))], ["r13", "r15"])
-})

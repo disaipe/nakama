@@ -3,8 +3,6 @@
  * Чистые функции без `ctx`, проверяются модульными тестами.
  */
 
-import { HERMES_SOURCE, sourceKey, sourceLabel } from "./sources.ts"
-
 export interface Project {
   id: string
   name: string
@@ -14,29 +12,6 @@ export interface Project {
   color: string | null
   /** Значок (имя Hermes, codicon). */
   icon: string | null
-}
-
-/** Ровно то, что нужно для раскладки из строки сессии. */
-export interface GroupableSession {
-  id: string
-  cwd: string
-  pinned: boolean
-  lastActive: number
-  /** Источник сессии; нет, значит сам Hermes. */
-  source?: string
-}
-
-export interface SessionGroup<S> {
-  /** `null`: сессии без проекта (или группа источника). */
-  project: Project | null
-  /** Группа источника (`telegram`, `cron`…): сессии не из самого Hermes; `null`: проект или «без проекта». */
-  source: string | null
-  sessions: S[]
-}
-
-/** Ключ группы для свёрнутых/раскрытых: id проекта, `__none__` или `source:<источник>`. */
-export function groupKey(g: { project: Project | null; source: string | null }): string {
-  return g.source ? `source:${g.source}` : (g.project?.id ?? "__none__")
 }
 
 const inside = (cwd: string, folder: string) => {
@@ -124,92 +99,9 @@ export function sessionProjects(tree: unknown): Map<string, string> {
   return out
 }
 
-/**
- * Проект папки: самая глубокая из папок проектов, внутри которой лежит `cwd`. С `lanes` и папки
- * полос: worktree рядом с репозиторием (вне папок проекта) Hermes тоже относит к проекту.
- */
-export function projectForCwd(projects: Project[], cwd: string, lanes?: Map<string, Lane[]>): Project | null {
-  let best: { p: Project; len: number } | null = null
-  for (const p of projects) {
-    if (p.archived) continue
-    const paths = [...p.folders.map((f) => f.path), ...(lanes?.get(p.id) ?? []).map((l) => l.path)]
-    for (const path of paths) if (inside(cwd, path) && (!best || path.length > best.len)) best = { p, len: path.length }
-  }
-  return best?.p ?? null
-}
-
 /** Порядок проектов в секции: по последней активности, по имени, вручную (перетаскиванием). */
 export type ProjectSort = "activity" | "name" | "manual"
 export const PROJECT_SORTS: readonly ProjectSort[] = ["activity", "name", "manual"]
-
-export interface ProjectView {
-  sort: ProjectSort
-  /** Ручной порядок: id проектов всех профилей (чужие и удалённые не мешают). */
-  order: string[]
-  /** Сессии не из самого Hermes (Telegram, cron…) своими группами под проектами, а не в проектах. */
-  splitSources?: boolean
-  /** Скрытые проекты: не видны вместе со своими сессиями (и в поиске). */
-  hidden?: string[]
-}
-
-const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
-
-/**
- * Дерево секции: «без проекта» первой, затем проекты. Проект сессии из `projects.tree`, новой (её там
- * ещё нет) по папке. Проекты по `view`: по активности (пустые в конце по имени), по имени или
- * вручную (новые, которых нет в сохранённом порядке, сверху, по активности). В группе закреплённые
- * сверху, затем по активности. При поиске пустые группы не показываются. С `splitSources` сессии
- * других источников идут не в проекты, а в группы источников после проектов (по активности).
- */
-export function groupSessions<S extends GroupableSession>(
-  sessions: S[],
-  projects: Project[],
-  assigned: Map<string, string>,
-  searching: boolean,
-  view: ProjectView = { sort: "activity", order: [] },
-  lanes?: Map<string, Lane[]>,
-): SessionGroup<S>[] {
-  const live = projects.filter((p) => !p.archived)
-  const hidden = new Set(view.hidden ?? [])
-  const byId = new Map(live.map((p) => [p.id, p]))
-  const groups = new Map<string | null, S[]>(live.map((p) => [p.id, []]))
-  groups.set(null, [])
-  const bySource = new Map<string, S[]>()
-  for (const s of sessions) {
-    const src = view.splitSources ? sourceKey(s.source) : HERMES_SOURCE
-    if (src !== HERMES_SOURCE) {
-      bySource.set(src, [...(bySource.get(src) ?? []), s])
-      continue
-    }
-    const pid = assigned.get(s.id)
-    const project = (pid && byId.get(pid)) || projectForCwd(live, s.cwd, lanes)
-    // Сессия скрытого проекта не уходит в «Без проекта»: она скрыта вместе с ним.
-    if (project && hidden.has(project.id)) continue
-    groups.get(project?.id ?? null)!.push(s)
-  }
-  const order = (a: S, b: S) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
-  const latest = (list: S[]) => list.reduce((m, s) => Math.max(m, s.lastActive), 0)
-  const byActivity = (a: SessionGroup<S>, b: SessionGroup<S>) => latest(b.sessions) - latest(a.sessions) || byName(a.project!, b.project!)
-  const rank = new Map(view.order.map((id, i) => [id, i]))
-  const compare =
-    view.sort === "name"
-      ? (a: SessionGroup<S>, b: SessionGroup<S>) => byName(a.project!, b.project!)
-      : view.sort === "manual"
-        ? (a: SessionGroup<S>, b: SessionGroup<S>) => (rank.get(a.project!.id) ?? -1) - (rank.get(b.project!.id) ?? -1) || byActivity(a, b)
-        : byActivity
-  const inProjects: SessionGroup<S>[] = live.filter((p) => !hidden.has(p.id)).map((p) => ({ project: p as Project | null, source: null, sessions: groups.get(p.id)!.sort(order) })).sort(compare)
-  // «Без проекта» первой: последние разговоры «на ходу» обычно без папки проекта.
-  const result: SessionGroup<S>[] = [{ project: null, source: null, sessions: groups.get(null)!.sort(order) }, ...inProjects]
-  const sources = [...bySource].map(([source, list]) => ({ project: null, source, sessions: list.sort(order) }))
-  sources.sort((a, b) => latest(b.sessions) - latest(a.sessions) || sourceLabel(a.source).localeCompare(sourceLabel(b.source)))
-  return [...result, ...sources].filter((g) => g.sessions.length > 0 || (!searching && g.project !== null))
-}
-
-/** Скрыть проект или вернуть его в список (`on`: скрыть). */
-export function toggleHidden(list: string[], id: string, on: boolean): string[] {
-  const rest = list.filter((x) => x !== id)
-  return on ? [...rest, id] : rest
-}
 
 /**
  * Ручной порядок после перестановки: `shown`: проекты в том порядке, как они видны сейчас;

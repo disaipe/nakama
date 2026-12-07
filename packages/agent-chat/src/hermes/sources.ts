@@ -45,16 +45,6 @@ export function sourceLabel(key: string): string {
 }
 
 /**
- * Видимые сессии: без скрытых источников. `keep`: сессия текущей вкладки: видна всегда, чтобы
- * открытый разговор не пропадал из списка.
- */
-export function visibleSessions<S extends { id: string; source: string }>(sessions: S[], hidden: readonly string[], keep: string | null): S[] {
-  if (!hidden.length) return sessions
-  const off = new Set(hidden)
-  return sessions.filter((s) => s.id === keep || !off.has(sourceKey(s.source)))
-}
-
-/**
  * Пункты подменю «Источники»: встреченные в сессиях и скрытые (чтобы их можно было вернуть);
  * «Hermes» первым, остальные по подписи.
  */

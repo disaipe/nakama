@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type MouseEvent, type ReactNode } from "react"
+import { memo, useMemo, useState, type MouseEvent } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { CheckIcon, CopyIcon, PlayIcon, SquareTerminalIcon } from "lucide-react"
 import ReactMarkdown, { type Components } from "react-markdown"
@@ -166,6 +166,3 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
   )
 })
 
-export function Plain({ children }: { children: ReactNode }) {
-  return <div className="text-sm break-words whitespace-pre-wrap">{children}</div>
-}

@@ -60,5 +60,3 @@ export function countWork(statuses: Iterable<SessionStatus>): WorkCounts {
   return c
 }
 
-/** Сумма по профилям, подключениям и агентам. */
-export const addWork = (a: WorkCounts, b: WorkCounts): WorkCounts => ({ working: a.working + b.working, waiting: a.waiting + b.waiting })

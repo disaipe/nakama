@@ -7,7 +7,6 @@ import {
   bareChoice,
   clarifyAnswers,
   completionToken,
-  filterModels,
   highlight,
   isImageName,
   libraryCompletion,
@@ -59,35 +58,6 @@ test("вложения: картинки по расширению, текст �
   assert.equal(promptText("  что тут?  ", ["@file:a.txt", "@file:b.md"], 0, "What?"), "@file:a.txt\n@file:b.md\n\nчто тут?")
   assert.equal(promptText("", [], 2, "What do you see?"), "What do you see?")
   assert.equal(promptText("", [], 0, "What?"), "")
-})
-
-const providers = [
-  { slug: "nous", name: "Nous Portal", models: ["anthropic/claude-opus-5.5", "openai/gpt-6", "anthropic/claude-sonnet-5"], current: false },
-  { slug: "anthropic", name: "Anthropic", models: ["claude-opus-5-5", "claude-opus-4-8", "claude-haiku-5"], current: true },
-  { slug: "litellm", name: "litellm-proxy", models: ["gemini/gemini-3.8-flash"], current: false },
-]
-
-test("выбор модели: текущий провайдер первым, поиск по всем провайдерам", () => {
-  assert.deepEqual(
-    filterModels(providers, "", null).map((g) => [g.slug, g.models.length, g.total]),
-    [
-      ["anthropic", 3, 3],
-      ["nous", 3, 3],
-      ["litellm", 1, 1],
-    ],
-  )
-  assert.deepEqual(
-    filterModels(providers, "OPUS", null).map((g) => [g.slug, g.models]),
-    [
-      ["anthropic", ["claude-opus-5-5", "claude-opus-4-8"]],
-      ["nous", ["anthropic/claude-opus-5.5"]],
-    ],
-  )
-  // Имя провайдера совпало: все его модели.
-  assert.deepEqual(filterModels(providers, "litellm", null).map((g) => [g.slug, g.models.length]), [["litellm", 1]])
-  // Текущий провайдер сессии важнее флага из ответа.
-  assert.equal(filterModels(providers, "", "nous")[0].slug, "nous")
-  assert.deepEqual(filterModels(providers, "zzz", null), [])
 })
 
 test("подсветка совпадения", () => {

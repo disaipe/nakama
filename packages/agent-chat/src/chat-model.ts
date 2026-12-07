@@ -338,31 +338,6 @@ export function prependHistory<S extends ChatState>(s: S, older: Item[]): S {
 
 // ---------- выбор модели ----------
 
-export interface ModelGroup {
-  slug: string
-  name: string
-  current: boolean
-  /** Найденные модели и сколько всего у провайдера. */
-  models: string[]
-  total: number
-}
-
-/**
- * Модели по провайдерам для окна выбора: подстрока в имени модели или провайдера (без учёта
- * регистра; совпало имя провайдера: все его модели). Текущий провайдер первым, затем как пришли;
- * пустые группы при поиске скрыты.
- */
-export function filterModels(providers: { slug: string; name: string; models: string[]; current: boolean }[], query: string, currentProvider: string | null): ModelGroup[] {
-  const q = query.trim().toLowerCase()
-  const groups = providers.map((p) => {
-    const byProvider = !!q && (p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q))
-    const models = !q || byProvider ? p.models : p.models.filter((m) => m.toLowerCase().includes(q))
-    return { slug: p.slug, name: p.name, current: currentProvider ? p.slug === currentProvider : p.current, models, total: p.models.length }
-  })
-  const ordered = [...groups.filter((g) => g.current), ...groups.filter((g) => !g.current)]
-  return q ? ordered.filter((g) => g.models.length > 0) : ordered
-}
-
 /** Части строки для подсветки совпадения: `[до, совпадение, после]` или `[строка]`. */
 export function highlight(text: string, query: string): string[] {
   const q = query.trim().toLowerCase()

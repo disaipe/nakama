@@ -72,20 +72,3 @@ export function branchThrough(rows: readonly SnapshotRow[], items: readonly Item
   return undefined
 }
 
-/** Последний ответ агента в каждом ходе (у него кнопки «Ветка отсюда», «Ответить заново»). */
-export function turnAnswers(items: readonly Item[]): Set<string> {
-  const out = new Set<string>()
-  let last: string | null = null
-  // Ответ на служебное уведомление (конец процесса) не ответ на вопрос человека: без действий.
-  let machine = false
-  for (const it of items) {
-    if (it.kind === "assistant") last = it.streaming || machine ? null : it.id
-    else if (it.kind === "user" || it.kind === "machine") {
-      if (last) out.add(last)
-      last = null
-      machine = it.kind === "machine"
-    }
-  }
-  if (last) out.add(last)
-  return out
-}

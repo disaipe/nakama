@@ -53,22 +53,6 @@ export function pathFromHref(href: string | undefined): PathRef | null {
 /** Как показать файл по пути из ответа: картинка/HTML: нынешнее окно, Markdown и текст: просмотр текста, двоичные: программой. */
 export type ViewKind = "image" | "html" | "markdown" | "text" | "external"
 
-/**
- * Файл в панели рядом с чатом: путь (абсолютный), вид, строки из ссылки, на всю ли область.
- * Только данные: тот же объект станет ресурсом вкладки «Файл», когда ядро разделит область.
- */
-export interface OpenFile {
-  path: string
-  kind: Exclude<ViewKind, "external">
-  line?: number
-  endLine?: number
-  full?: boolean
-  /** Путь из ответа как есть: ядро ещё отсчитывает его от папки сессии, панель уже открыта. */
-  pending?: boolean
-  /** Номер открытия: другой файл: новая панель (свой режим и поиск), подстановка пути: та же. */
-  rev: number
-}
-
 // Двоичные документы и архивы: читать их текстом бессмысленно, сразу программой по умолчанию.
 const EXTERNAL = new Set([
   "pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "key", "epub", "zip", "tar", "gz", "tgz", "bz2", "xz", "7z",
