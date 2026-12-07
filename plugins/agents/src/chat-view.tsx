@@ -163,7 +163,12 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
   const t = useT(ctx)
   useStore(store)
   const { focused } = usePagePlace()
-  const [cwd, setCwd] = useState(() => ctx.settings.get("lastCwd", ""))
+  // Папка формы: введённая, иначе последняя использованная, иначе «Папка новых сессий» из настроек
+  // (настройка может поменяться, пока форма открыта).
+  const [lastCwd] = useSetting(ctx, "lastCwd", "")
+  const [defaultCwd] = useSetting(ctx, "defaultCwd", "")
+  const [typed, setCwd] = useState<string | null>(null)
+  const cwd = typed ?? (lastCwd || defaultCwd)
   const [text, setText] = useChatDraft(ctx, NEW_RESOURCE)
   const attachments = store.attachmentsOf(NEW_RESOURCE)
   const [busy, setBusy] = useState(false)
@@ -363,7 +368,7 @@ function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; optio
   )
 }
 
-/** Строка над лентой: модель и рассуждение (окно выбора), прочие настройки сессии, вид, заполнение контекста. */
+/** Строка над лентой (как у hermes): вид, папка сессии, модель и рассуждение (окно выбора), прочие настройки сессии, заполнение контекста. */
 function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: AgentsStore; sid: string; state: AcpChat }) {
   const t = useT(ctx)
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
@@ -382,9 +387,15 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
   }, [store, ask])
   const modelName = model ? (model.options.find((o) => o.value === model.currentValue)?.name ?? model.currentValue) : null
   const levelName = level ? (level.options.find((o) => o.value === level.currentValue)?.name ?? level.currentValue) : null
+  const cwd = store.cwdOf(sid)
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="agents-header">
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <ViewToggles ctx={ctx} />
+      <span className="min-w-0 truncate font-mono" title={cwd ?? undefined} data-testid="agents-cwd">
+        {cwd}
+      </span>
+      <span className="flex-1" />
+      <div className="flex min-w-0 shrink items-center gap-1">
         {model ? (
           <button
             ref={button}
@@ -412,8 +423,16 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
           <ConfigButton key={o.id} ctx={ctx} option={o} onPick={(v) => void store.setConfig(sid, o.id, v)} />
         ))}
       </div>
-      <ViewToggles ctx={ctx} />
-      {state.usage && <ContextMeter ctx={ctx} used={state.usage.contextTokens} limit={state.usage.contextLength} compressions={0} />}
+      {/* Число сжатий знает Hermes (`session.stats`, перечитывается при открытии подсказки); у ACP его нет. */}
+      {state.usage && (
+        <ContextMeter
+          ctx={ctx}
+          used={state.usage.contextTokens}
+          limit={state.usage.contextLength}
+          compressions={store.statsOf(sid)?.compressions ?? 0}
+          onOpen={store.isHermesSession(sid) ? () => void store.refreshStats(sid) : undefined}
+        />
+      )}
       {anchor && model && (
         <ModelPicker
           ctx={ctx}

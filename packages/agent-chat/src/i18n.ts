@@ -6,6 +6,9 @@ import type { Translations } from "@nakama/plugin-api"
  */
 export const agentChatTranslations: Translations = {
   en: {
+    "settings.defaultCwd": "Folder for new sessions",
+    "settings.defaultCwdHint": "Where the agent works by default; the new session form remembers the last folder.",
+    "settings.defaultCwdPlaceholder": "/path/to/folder",
     "code.run": "Run",
     "code.runHint": "Paste into the terminal and press Enter\nRight-click: choose the terminal",
     "code.toTerminal": "To terminal",
@@ -438,6 +441,9 @@ export const agentChatTranslations: Translations = {
     "folder.choose": "Choose this folder",
   },
   ru: {
+    "settings.defaultCwd": "Папка новых сессий",
+    "settings.defaultCwdHint": "Где агент работает по умолчанию; форма новой сессии запоминает последнюю папку.",
+    "settings.defaultCwdPlaceholder": "/путь/к/папке",
     "code.run": "Выполнить",
     "code.runHint": "Вставить в терминал и нажать Enter\nПравый щелчок: выбрать терминал",
     "code.toTerminal": "В терминал",

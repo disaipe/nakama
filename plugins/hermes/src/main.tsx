@@ -6,7 +6,7 @@ import { CHAT_PAGE, SPACE } from "./agent.ts"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
 import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import { cronHost, cronOf } from "./cron.ts"
-import { chatViewSettings, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
+import { chatViewSettings, defaultCwdSetting, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { createChatPage } from "./chat-page.tsx"
 import { createConnectionsPanel } from "./connections-panel.tsx"
@@ -107,15 +107,7 @@ export default definePlugin({
     })
 
     ctx.settings.define([
-      {
-        key: "defaultCwd",
-        group: t("settings.group.sessions"),
-        type: "text",
-        label: t("settings.defaultCwd"),
-        description: t("settings.defaultCwdHint"),
-        default: "",
-        placeholder: t("new.cwdHint"),
-      },
+      defaultCwdSetting(ctx, t("settings.group.sessions")),
       sessionTabsSetting(ctx, t("settings.group.sessions")),
       ...chatViewSettings(ctx, t("settings.group.interface")),
       {

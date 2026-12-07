@@ -8,6 +8,20 @@ import { CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FO
 
 type Label = () => string
 
+/** «Папка новых сессий» (`defaultCwd`): форма новой сессии берёт её, если последней папки нет. */
+export function defaultCwdSetting(ctx: PluginContext, group?: Label): SettingField {
+  const t = (key: string) => () => ctx.i18n.t(key)
+  return {
+    key: "defaultCwd",
+    group,
+    type: "text",
+    label: t("settings.defaultCwd"),
+    description: t("settings.defaultCwdHint"),
+    default: "",
+    placeholder: t("settings.defaultCwdPlaceholder"),
+  }
+}
+
 /** «Открывать вкладки для сессий» (`sessionTabs`). */
 export function sessionTabsSetting(ctx: PluginContext, group?: Label): SettingField {
   const t = (key: string) => () => ctx.i18n.t(key)

@@ -6,7 +6,7 @@ import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
-import { chatViewSettings, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
+import { chatViewSettings, defaultCwdSetting, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
 import { RemoteFilePage } from "./remote-file-page.tsx"
 import { REMOTE_FILE_PAGE } from "./remote-file.ts"
 import { createAgentsPage, createChatPage } from "./chat-page.tsx"
@@ -38,6 +38,7 @@ export default definePlugin({
         default: "24h",
         options: TIME_FORMATS.map((f) => ({ value: f, label: t(f === "12h" ? "settings.time12" : "settings.time24") })),
       },
+      defaultCwdSetting(ctx),
       sessionTabsSetting(ctx),
       {
         key: "monoAgentIcons",
