@@ -10,7 +10,7 @@ function make(answers: Record<string, () => unknown>, live = true) {
   const request = (async (method: string) => {
     calls.push(method)
     const a = answers[method]
-    if (!a) throw new HermesError("gateway", "unknown method")
+    if (!a) throw new HermesError("gateway", "unknown method", { code: -32601, message: "unknown method" })
     return a()
   }) as HermesRequest
   const info = new HermesLiveInfo({ request, changed: () => void changes++, live: () => live })
@@ -51,4 +51,32 @@ test("метода нет (старое ядро или Hermes): больше н
   const off = make({}, false)
   await off.info.refreshStats("s1")
   assert.deepEqual(off.calls, [])
+})
+
+test("not_found (сессия ещё не ожила после resume): опрос не отключается и не стирает показанное", async () => {
+  let alive = false
+  const notFound = () => {
+    throw new HermesError("gateway", "not_found", { code: 4001, message: "not_found", data: { reason: "not_found" } })
+  }
+  const m = make({
+    "subagent.list": () => (alive ? { subagents: [] } : notFound()),
+    "process.list": () => (alive ? { processes: [{ id: "p1", command: "sleep 99", status: "running" }] } : notFound()),
+    "session.stats": () => (alive ? { model: "m", context_tokens: 1, context_length: 2 } : notFound()),
+    "subagent.roster": () => notFound(),
+  })
+  await m.info.refreshWork("s1")
+  await m.info.refreshStats("s1")
+  await m.info.refreshRoster()
+  assert.equal(m.info.workOf("s1").processes.length, 0)
+  assert.ok(m.info.statsAvailable)
+  alive = true
+  await m.info.refreshWork("s1")
+  await m.info.refreshStats("s1")
+  await m.info.refreshRoster()
+  assert.equal(m.info.workOf("s1").processes[0]?.state, "running")
+  assert.equal(m.info.statsOf("s1")?.contextLength, 2)
+  assert.equal(m.calls.filter((c) => c === "subagent.roster").length, 2)
+  alive = false
+  await m.info.refreshWork("s1")
+  assert.equal(m.info.workOf("s1").processes.length, 1)
 })

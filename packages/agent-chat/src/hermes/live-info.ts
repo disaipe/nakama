@@ -40,8 +40,12 @@ export function sameRoster(a: Map<string, LiveWork>, b: Map<string, LiveWork>) {
   return true
 }
 
-/** Отказ ядра (метода нет в списке старого бинарника) или gateway (старый Hermes): не спрашивать до переподключения. */
-const unsupported = (e: unknown) => e instanceof HermesError && (e.code === "denied" || e.code === "gateway")
+/**
+ * Метода нет: отказ ядра (его нет в списке старого бинарника) или gateway не знает метода
+ * (JSON-RPC −32601, старый Hermes). Тогда не спрашивать до переподключения. Прочие ошибки gateway
+ * (`not_found`, пока сессия ещё не ожила после `session.resume`) временные: следующий опрос повторит.
+ */
+const unsupported = (e: unknown) => e instanceof HermesError && (e.code === "denied" || (e.code === "gateway" && e.gateway?.code === -32601))
 
 export interface LiveInfoHost {
   request: HermesRequest
@@ -99,12 +103,16 @@ export class HermesLiveInfo implements WorkSource {
   /** Перечитать работу сессии: `subagent.list` и `process.list` (нужна живая сессия: открытый чат). */
   async refreshWork(id: string) {
     if (this.workOff || !this.host.live()) return
+    let failed = false
     const ask = (method: "subagent.list" | "process.list") =>
       this.host.request(method, { session_id: id }, { timeoutMs: 10_000 }).catch((e: unknown) => {
         if (unsupported(e)) this.workOff = true
+        failed = true
         return null
       })
     const [subs, procs] = await Promise.all([ask("subagent.list"), ask("process.list")])
+    // Неудачный опрос не стирает показанную работу: ответа нет, а не «работы нет».
+    if (failed && !this.workOff) return
     const next = parseWork(subs, procs)
     if (sameWork(next, this.workOf(id))) return
     if (next.subagents.length || next.processes.length) this.work.set(id, next)
