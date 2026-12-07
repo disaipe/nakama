@@ -194,6 +194,8 @@
     "closeBusyTitle": "Close nakama while an agent is working?",
     "closeBusyDescription": "The agent is in the middle of a turn: {{names}}. Closing nakama stops it; the conversation stays with the agent, but the current answer will be lost.",
     "closeBusyConfirm": "Close anyway",
+    "reloadDeferred": "Plugin “{{name}}” was rebuilt. It will reload when its agents finish responding.",
+    "reloadDone": "Plugin “{{name}}” reloaded.",
     "installTitle": "Install the agent “{{name}}”?",
     "updateTitle": "Update the agent “{{name}}” to {{version}}?",
     "noEnvFile": "none",

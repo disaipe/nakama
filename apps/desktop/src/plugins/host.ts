@@ -1356,10 +1356,22 @@ export async function refresh(): Promise<void> {
     }
   })
 
-  // Плагины, которые пропали с диска или стали невалидными, выключаем.
+  // Плагины, которые пропали с диска или стали невалидными, выключаем. Пока их агенты отвечают,
+  // нет: так выглядит и пересборка (vite сначала очищает `dist`), а выключение оборвало бы ход.
+  // Плагин работает как был, решение после хода (`reloadWhenIdle` заново читает диск).
+  let busy: Set<string> | null = null
   for (const id of [...active.keys()]) {
-    const n = next.find((p) => p.id === id)
-    if (!n || n.status === "invalid") await serial(id, () => deactivate(id))
+    const i = next.findIndex((p) => p.id === id)
+    if (i >= 0 && next[i]!.status !== "invalid") continue
+    busy ??= new Set((await busyAgents()).map((b) => b.plugin))
+    const prev = entry(id)
+    if (busy.has(id) && prev) {
+      if (i >= 0) next[i] = prev
+      else next.push(prev)
+      deferReload(id)
+    } else {
+      await serial(id, () => deactivate(id))
+    }
   }
   plugins.set(next)
 
@@ -1405,6 +1417,55 @@ export function reload(id: string): Promise<void> {
     await deactivate(id)
     await activate(id)
   })
+}
+
+/**
+ * Плагины, чья автоперезагрузка ждёт конца хода их агентов ACP. Выключение плагина закрывает
+ * процессы его агентов, и пересборка `dist` посреди ответа оборвала бы ход (агент, который сам
+ * собирает плагин, оборвал бы себя и соседние сессии). Ход виден только ядру (`agents_busy`),
+ * событий конца хода нет: опрос, пока есть отложенные.
+ */
+const deferredReloads = new Set<string>()
+let deferredTimer: ReturnType<typeof setTimeout> | null = null
+const DEFERRED_POLL_MS = 2000
+
+const pluginName = (id: string) => plugins.get().find((p) => p.id === id)?.manifest?.name ?? id
+
+/** Отложить перезагрузку до конца хода агентов плагина (уведомление один раз). */
+function deferReload(id: string) {
+  if (!deferredReloads.has(id)) toast.info(i18n.t("agents.reloadDeferred", { name: pluginName(id) }))
+  deferredReloads.add(id)
+  if (!deferredTimer) {
+    deferredTimer = setTimeout(() => {
+      deferredTimer = null
+      void reloadDeferred()
+    }, DEFERRED_POLL_MS)
+  }
+}
+
+/** Опрос отложенных: сначала список с диска (пропавший плагин без хода выключится), затем перезагрузка. */
+async function reloadDeferred(): Promise<void> {
+  const ids = [...deferredReloads]
+  await refresh()
+  await reloadWhenIdle(ids)
+}
+
+/** Перезагрузить изменившиеся плагины; у кого агент отвечает: после хода. */
+async function reloadWhenIdle(ids: string[]): Promise<void> {
+  const busy = new Set((await busyAgents()).map((b) => b.plugin))
+  const now: string[] = []
+  for (const id of ids) {
+    if (!active.has(id)) deferredReloads.delete(id)
+    else if (busy.has(id)) deferReload(id)
+    else now.push(id)
+  }
+  await Promise.all(
+    now.map(async (id) => {
+      const waited = deferredReloads.delete(id)
+      await reload(id)
+      if (waited) toast.success(i18n.t("agents.reloadDone", { name: pluginName(id) }))
+    }),
+  )
 }
 
 /** Описание плагина на языке приложения (или README.md); `null`: описания нет. */
@@ -1484,6 +1545,6 @@ export async function startPluginHost() {
     pluginFilesRevision.update((n) => n + 1)
     const wasActive = event.payload.filter((id) => active.has(id))
     await refresh()
-    await Promise.all(wasActive.filter((id) => active.has(id)).map(reload))
+    await reloadWhenIdle(wasActive)
   })
 }
