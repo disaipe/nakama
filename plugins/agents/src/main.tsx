@@ -39,6 +39,13 @@ export default definePlugin({
         options: TIME_FORMATS.map((f) => ({ value: f, label: t(f === "12h" ? "settings.time12" : "settings.time24") })),
       },
       sessionTabsSetting(ctx),
+      {
+        key: "monoAgentIcons",
+        type: "toggle",
+        label: t("settings.monoAgentIcons"),
+        description: t("settings.monoAgentIconsHint"),
+        default: false,
+      },
       ...chatViewSettings(ctx),
       {
         key: "notify",

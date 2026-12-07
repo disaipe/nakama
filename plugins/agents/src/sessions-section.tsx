@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
-import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { cn } from "cn"
+import { useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { ArchiveIcon, BotIcon, CopyIcon, EyeIcon, HashIcon } from "lucide-react"
 
@@ -27,6 +28,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
     )
     const sessions = store.treeSessions(active)
     const many = store.agents.length > 1
+    const [mono] = useSetting(ctx, "monoAgentIcons", false)
     const hidden = store.hiddenShown()
     // Ошибки запуска и чтения списка у каждого агента; «Запуск…», пока список пуст.
     const errors = store.agents.flatMap((a) => {
@@ -77,8 +79,13 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
     const badge = (s: AgentTreeSession) => {
       if (!many) return null
       const info = store.info(s.agent)
+      // Монохромные: логотип серый и приглушённый, у активной строки в цвете.
       return (
-        <span data-tree-agent={s.agent} className="inline-grid shrink-0">
+        <span
+          data-tree-agent={s.agent}
+          data-mono={mono || undefined}
+          className={cn("inline-grid shrink-0", mono && "opacity-55 grayscale transition-[opacity,filter] in-data-active:opacity-100 in-data-active:grayscale-0")}
+        >
           <AgentIcon source={info?.source} name={info?.name ?? ""} tag={hermesIconTag(info)} className="size-4" />
         </span>
       )
@@ -122,6 +129,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         viewItems={viewItems}
         filtered={hidden.length > 0}
         rowBadge={badge}
+        quiet={mono}
         grouping={grouping}
         projects={projects}
         sources={store.knownSources()}

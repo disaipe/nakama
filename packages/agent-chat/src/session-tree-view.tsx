@@ -117,6 +117,8 @@ export interface SessionTreeProps<S extends TreeSession> {
   filtered?: boolean
   /** Значок в строке сессии (агент): справа, перед точкой состояния. */
   rowBadge?: (s: S) => ReactNode
+  /** Спокойный вид: названия неактивных прочитанных сессий приглушены, на виду точки состояния. */
+  quiet?: boolean
   /** Проекты, источники и полосы worktree (у Hermes); без них: группы по папкам. */
   grouping?: TreeGrouping
   /** Все известные внешние источники (и скрытые): фильтр «Вида» → «Источники». */
@@ -247,7 +249,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                 {p.renaming === s.id ? (
                   <InlineRename ctx={ctx} initial={s.title} className={deep ? "pl-10" : "pl-6"} attr={{ "data-tree-rename": s.id }} onDone={(v) => actions.rename(s.id, v)} />
                 ) : (
-                  <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} stem={stem} deep={deep} />
+                  <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} quiet={p.quiet} stem={stem} deep={deep} />
                 )}
               </li>
             )
@@ -395,6 +397,7 @@ function SessionItem<S extends TreeSession>({
   status,
   actions,
   badge,
+  quiet = false,
   stem = null,
   deep = false,
 }: {
@@ -404,6 +407,7 @@ function SessionItem<S extends TreeSession>({
   status: SessionStatus
   actions: SessionTreeActions
   badge?: ReactNode
+  quiet?: boolean
   /** Отметка ветки под родителем. */
   stem?: BranchStem | null
   /** Внутри полосы worktree: отступ глубже. */
@@ -460,7 +464,12 @@ function SessionItem<S extends TreeSession>({
           {stem.last ? "└─" : "├─"}
         </span>
       )}
-      <span className={cn("min-w-0 flex-1 truncate", status === "unread" && "font-medium text-sidebar-accent-foreground")}>{s.title || t("tree.untitled")}</span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate",
+          status === "unread" ? "font-medium text-sidebar-accent-foreground" : quiet && !active && "text-muted-foreground",
+        )}
+      >{s.title || t("tree.untitled")}</span>
       {/*
         Состояние сразу за названием, в месте постоянной ширины (пустом без состояния): ход идёт, то крутилка,
         иначе точка (ждёт, новый ответ). Значок агента и название не сдвигаются при смене состояния.
