@@ -23,6 +23,8 @@ import {
   type Dispose,
   type IconComponent,
   type Label,
+  type SidebarItemBadge,
+  type SidebarItemSlot,
   type PluginContext,
   type PluginManifest,
   type PluginModule,
@@ -97,6 +99,31 @@ export interface SidebarEntry {
   order: number
   /** Полный ключ пространства. */
   space: string
+  slot: SidebarItemSlot
+  visible?: () => boolean
+  badge?: () => SidebarItemBadge | null
+}
+
+/** Пункт виден; ошибка в `visible()` плагина скрывает пункт и попадает в его ошибки. */
+export function isItemVisible(entry: SidebarEntry): boolean {
+  if (!entry.visible) return true
+  try {
+    return Boolean(entry.visible())
+  } catch (e) {
+    reportPluginError(entry.pluginId, e)
+    return false
+  }
+}
+
+/** Отметка пункта; ошибка в `badge()` плагина: без отметки. */
+export function itemBadge(entry: SidebarEntry): SidebarItemBadge | null {
+  if (!entry.badge) return null
+  try {
+    return entry.badge() ?? null
+  } catch (e) {
+    reportPluginError(entry.pluginId, e)
+    return null
+  }
 }
 
 export interface PageEntry {
@@ -779,6 +806,9 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             onSelect: item.onSelect ? guard(id, item.onSelect) : undefined,
             order: item.order ?? 100,
             space: spaceKey(item.space),
+            slot: item.slot === "footer" ? "footer" : "main",
+            visible: item.visible,
+            badge: item.badge,
           }),
         ),
       addSection: (section) =>

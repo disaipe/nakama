@@ -57,6 +57,25 @@ export interface SidebarItemSpec {
   order?: number
   /** Пространство, в котором виден пункт (см. `SpaceSpec`). По умолчанию «Главная». */
   space?: string
+  /**
+   * Где пункт: `"main"` (по умолчанию): группа «Плагины» в прокручиваемой части панели;
+   * `"footer"`: нижнее меню панели, над «Плагинами» и «Настройками» ядра (всегда на виду).
+   */
+  slot?: SidebarItemSlot
+  /** Виден ли пункт сейчас; ядро перечитывает при отрисовке и по `ctx.sidebar.refresh()`. */
+  visible?: () => boolean
+  /** Отметка справа (число, точка состояния); `null`: нет. Перечитывается как `visible()`. */
+  badge?: () => SidebarItemBadge | null
+}
+
+export type SidebarItemSlot = "main" | "footer"
+
+/** Отметка пункта меню: текст (число, «3 активных») и/или точка цвета состояния темы. */
+export interface SidebarItemBadge {
+  text?: string
+  dot?: "error" | "warning" | "success" | "info"
+  /** Подсказка к отметке (что считается, какая ошибка). */
+  tooltip?: string
 }
 
 /**

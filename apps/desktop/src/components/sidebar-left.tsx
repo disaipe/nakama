@@ -13,7 +13,7 @@ import { ResizeHandle } from "@/components/resize-handle"
 import { leftWidth, PANEL_DEFAULT, PANEL_MIN } from "@/lib/panel-sizes"
 import { useStore } from "@/lib/use-store"
 import { currentPage, navigate, openSettings, pluginInfoId, PLUGINS_PAGE, settingsDialog } from "@/plugins/host"
-import { PluginSidebarGroup } from "@/plugins/ui/plugin-sidebar-group"
+import { PluginFooterItems, PluginSidebarGroup } from "@/plugins/ui/plugin-sidebar-group"
 import { PluginSidebarSections } from "@/plugins/ui/plugin-sidebar-sections"
 
 export function SidebarLeft({
@@ -48,12 +48,13 @@ export function SidebarLeft({
   return (
     // Панель под верхней полосой (переключатель пространств в ней, ячейкой шириной с панель).
     <Sidebar className="top-(--app-header) h-auto border-r-0" data-app-sidebar="left" {...props}>
-      {/* Прокручиваются только секции и пункты; «Плагины» и «Настройки» всегда внизу. */}
+      {/* Прокручиваются только секции и пункты; нижнее меню (пункты плагинов, «Плагины», «Настройки») всегда внизу. */}
       <SidebarContent>
         <PluginSidebarSections />
         <PluginSidebarGroup />
       </SidebarContent>
-      <SidebarFooter className="p-0">
+      <SidebarFooter className="gap-0 p-0">
+        <PluginFooterItems />
         <NavSecondary items={navSecondary} data-testid="nav-secondary" />
       </SidebarFooter>
       {/* Вместо SidebarRail («клик по краю: свернуть»): край тянут; свернуть кнопкой в шапке или Ctrl+B. */}
