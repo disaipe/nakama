@@ -723,8 +723,16 @@ pub fn files_create_binary(
         .and_then(percent_decode)
         .and_then(|j| serde_json::from_str(&j).ok())
         .ok_or_else(|| invalid("missing x-nakama-args"))?;
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err(invalid("expected raw bytes"));
+    // На Android вызовы идут через postMessage (свой протокол там не принимает тело
+    // POST), и байты приходят JSON-массивом чисел.
+    let json_bytes;
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) => bytes,
+        tauri::ipc::InvokeBody::Json(value) => {
+            json_bytes = serde_json::from_value::<Vec<u8>>(value.clone())
+                .map_err(|_| invalid("expected bytes"))?;
+            &json_bytes
+        }
     };
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(FileError::new(
