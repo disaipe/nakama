@@ -1,7 +1,8 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { BotMessageSquareIcon, BlocksIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
+import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
-import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
+import { CronPage } from "@nakama/agent-chat/hermes/cron-page.tsx"
+import { cronBadge as cronBadgeOf } from "@nakama/agent-chat/hermes/cron-model.ts"
 
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
@@ -61,11 +62,23 @@ export default definePlugin({
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
-    ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BlocksIcon, page: AGENTS_PAGE, space: SPACE })
-    // «Расписание» Hermes (как у плагина hermes): страница и строка над «Сессиями», пока есть подключение Hermes.
+    // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes) и «Агенты» (настройка агентов).
     const cron = cronHost(ctx, s)
     ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE })
-    ctx.sidebar.addSection({ id: "cron", title: "", component: () => <CronRow ctx={ctx} host={cron} />, space: SPACE, order: 5, visible: () => hermesAgents(s).length > 0 })
+    /** Отметка «Расписания»: число активных задач, точка при ошибке последнего запуска. */
+    const cronBadge = () => cronBadgeOf(cron.targets().flatMap((x) => x.jobs.jobs), ctx.i18n.t)
+    ctx.sidebar.addItem({
+      id: "cron",
+      title: t("cron.title"),
+      icon: AlarmClockIcon,
+      page: CRON_PAGE,
+      space: SPACE,
+      slot: "footer",
+      order: 10,
+      visible: () => hermesAgents(s).length > 0,
+      badge: cronBadge,
+    })
+    ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BotIcon, page: AGENTS_PAGE, space: SPACE, slot: "footer", order: 20 })
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()
     ctx.onDispose(
@@ -108,12 +121,22 @@ export default definePlugin({
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        const key = JSON.stringify([shown(), hermesAgents(s).length > 0])
+        // Задачи расписания читаются, только пока пространство открыто (иначе запросы к Hermes впустую).
+        const open = ctx.spaces.isOpen(SPACE)
+        if (open) watchJobs()
+        const key = JSON.stringify([shown(), hermesAgents(s).length > 0, open && hermesAgents(s).length > 0 ? cronBadge() : null])
         if (key === lastShown) return
         lastShown = key
         ctx.sidebar.refresh()
       })
     }
+    // Задачи подключений: отметка «Расписания» обновляется вместе с ними.
+    const watched = new Map<string, () => void>()
+    const watchJobs = () => {
+      for (const target of cron.targets()) if (!watched.has(target.key)) watched.set(target.key, target.jobs.subscribe(syncPanel))
+    }
+    ctx.onDispose(() => watched.forEach((off) => off()))
+    ctx.onDispose(ctx.spaces.subscribe(syncPanel))
     ctx.onDispose(s.subscribe(syncPanel))
     ctx.onDispose(workMemory.subscribe(syncPanel))
     ctx.onDispose(ctx.tabs.subscribe(syncPanel))

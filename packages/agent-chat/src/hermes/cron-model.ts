@@ -88,6 +88,17 @@ export function cronSummary(jobs: readonly CronJob[]): { active: number; error: 
 }
 
 /**
+ * Отметка пункта «Расписание» в меню: число активных задач, точка при ошибке последнего запуска;
+ * полная фраза в подсказке. Нечего отмечать: `null`.
+ */
+export function cronBadge(jobs: readonly CronJob[], t: (key: string, values?: Record<string, unknown>) => string): { text?: string; dot?: "error"; tooltip: string } | null {
+  const sum = cronSummary(jobs)
+  if (!sum.active && !sum.error) return null
+  const tooltip = [sum.active ? t("cron.activeCount", { count: sum.active }) : "", sum.error ? t("cron.status.error") : ""].filter(Boolean).join(" · ")
+  return { text: sum.active ? String(sum.active) : undefined, dot: sum.error ? "error" : undefined, tooltip }
+}
+
+/**
  * Запуски задачи: сессии с источником `cron`. Поля связи у сессии нет: Hermes называет её
  * «<имя задачи> · <дата>», поэтому сопоставляется по началу названия. Свежие сверху.
  */

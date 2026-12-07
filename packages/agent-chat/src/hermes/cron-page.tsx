@@ -6,15 +6,15 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
 import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
-import { AlarmClockIcon, PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon, WandSparklesIcon } from "lucide-react"
+import { PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon, WandSparklesIcon } from "lucide-react"
 
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
 import { Button } from "../ui/button.tsx"
 import { Input } from "../ui/input.tsx"
 import { Textarea } from "../ui/textarea.tsx"
-import { CRON_PAGE, type CronForm, type CronJobs } from "./cron.ts"
-import { cronStatus, cronSummary, DELIVER_OPTIONS, formatWhen, jobTitle, parseRepeat, runsOf, SCHEDULE_PRESETS, visibleJobs, type CronJob, type CronStatus } from "./cron-model.ts"
+import { type CronForm, type CronJobs } from "./cron.ts"
+import { cronStatus, DELIVER_OPTIONS, formatWhen, jobTitle, parseRepeat, runsOf, SCHEDULE_PRESETS, visibleJobs, type CronJob, type CronStatus } from "./cron-model.ts"
 
 /** Сессия для списка запусков задачи (`source: "cron"`, время в секундах). */
 export interface CronRunSession {
@@ -95,32 +95,6 @@ function agentPrompt(t: (k: string, v?: Record<string, unknown>) => string, job?
     workdir: job.workdir || none,
     deliver: job.deliver || none,
   })
-}
-
-/** Строка «Расписание» над секцией «Сессии»: открывает страницу; число активных задач и отметка ошибки. */
-export function CronRow({ ctx, host }: { ctx: PluginContext; host: CronHost }) {
-  const t = useT(ctx)
-  const targets = useTargets(host)
-  const page = useSyncExternalStore(ctx.pages.subscribe, () => ctx.pages.current())
-  const sum = cronSummary(targets.flatMap((x) => x.jobs.jobs))
-  return (
-    <button
-      type="button"
-      data-testid="hermes-cron-row"
-      data-active={sum.active}
-      data-error={sum.error || undefined}
-      className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
-        page === CRON_PAGE && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
-      )}
-      onClick={() => ctx.pages.open(CRON_PAGE)}
-    >
-      <AlarmClockIcon className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{t("cron.title")}</span>
-      {sum.error && dot("error", t("cron.status.error"))}
-      {sum.active > 0 && <span className="shrink-0 text-xs text-muted-foreground">{t("cron.activeCount", { count: sum.active })}</span>}
-    </button>
-  )
 }
 
 /** Окно новой задачи (внутри страницы: CSS плагина живёт только в его области). */

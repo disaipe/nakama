@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { addParams, cronStatus, cronSummary, formatWhen, jobTitle, parseJobs, parseRepeat, runsOf, toolError, visibleJobs, type CronJob } from "../src/hermes/cron-model.ts"
+import { addParams, cronBadge, cronStatus, cronSummary, formatWhen, jobTitle, parseJobs, parseRepeat, runsOf, toolError, visibleJobs, type CronJob } from "../src/hermes/cron-model.ts"
 
 // Ответ `cron.manage {action: "list", include_disabled: true}` в форме живого Hermes (обезличен).
 const LIST = {
@@ -63,6 +63,12 @@ test("расписание: подпись, скрытие завершённы�
   assert.equal(visibleJobs(jobs, true).length, 3)
   assert.deepEqual(cronSummary(jobs), { active: 1, error: true })
   assert.deepEqual(cronSummary([]), { active: 0, error: false })
+})
+
+test("отметка «Расписания» в меню: число активных, точка ошибки, фраза в подсказке; без задач: нет", () => {
+  const t = (key: string, v?: Record<string, unknown>) => (v ? `${key}:${String(v.count)}` : key)
+  assert.deepEqual(cronBadge(jobs, t), { text: "1", dot: "error", tooltip: "cron.activeCount:1 · cron.status.error" })
+  assert.equal(cronBadge([], t), null)
 })
 
 test("расписание: запуски это сессии cron по началу названия, свежие сверху", () => {
