@@ -1362,6 +1362,7 @@ export class AgentsStore implements DriverHost {
     const session = this.session(key)
     chat.error = null
     if (!keep || !chat.state.items.length) chat.state = { ...emptyAcpChat(), title: session?.title ?? null }
+    chat.held = chat.state.items
     this.changed()
     // Прочитанная до подъёма остаётся прочитанной, пока в ленте нет нового (`untouched`).
     // Прочитана и время выросло только от выхода прежнего процесса (`quietSinceClose`): тоже прочитана.
@@ -1382,6 +1383,7 @@ export class AgentsStore implements DriverHost {
       this.driverOf(k.agent).checkAuth(c, e)
     } finally {
       chat.loading = false
+      chat.held = undefined
       this.changed()
     }
   }

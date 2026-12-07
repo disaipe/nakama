@@ -398,7 +398,7 @@ export function splitPreviews(text: string): AnswerPart[] {
 export function visibleItems(items: Item[], view: { tools: boolean; reasoning: boolean }): Item[] {
   return items.filter((it) => {
     if (it.kind === "tool") return view.tools
-    if (it.kind === "assistant") return !!it.text.trim() || !!it.outcome || !!it.error || (view.reasoning && !!it.reasoning?.trim())
+    if (it.kind === "assistant") return !!it.text.trim() || !!it.images?.length || !!it.outcome || !!it.error || (view.reasoning && !!it.reasoning?.trim())
     return true
   })
 }

@@ -324,7 +324,8 @@ export class AcpDriver implements AgentDriver {
         this.host.retitle(key)
       }
       if (chat) chat.state = applyUpdate(chat.state, update, chat.loading)
-      this.host.changed()
+      // Повтор истории: лента его не рисует (см. `ChatView`), перерисовка один раз в конце `open`.
+      if (!chat?.loading) this.host.changed()
     })
     this.ctx.agents.onRequest(agent, (r) => this.onRequest(c, r))
   }

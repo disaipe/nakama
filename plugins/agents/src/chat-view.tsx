@@ -804,10 +804,13 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
     if (connected) void store.open(sid)
   }, [store, sid, connected])
 
-  // Рассуждения прячет сам ответ (кнопка), поэтому в выборке они всегда есть. Служебные уведомления
-  // Hermes подряд идут одной группой (как в плагине hermes).
+  // Скрытые инструменты и рассуждения не дают строк: иначе ответ из одного рассуждения остаётся
+  // пустой строкой с отступом, и между сообщениями копятся пустоты. Служебные уведомления Hermes
+  // подряд идут одной группой (как в плагине hermes).
   const items = s.items
-  const rows = groupRuns(visibleItems(items, { tools, reasoning: true }), (it) => (it.kind === "machine" ? it : null))
+  // Пока грузится история, лента показывает отложенное (`chat.held`): повтор в неё не попадает.
+  const shown = chat.loading && chat.held ? chat.held : items
+  const rows = groupRuns(visibleItems(shown, { tools, reasoning }), (it) => (it.kind === "machine" ? it : null))
   const { answers, last } = turnEnds(items)
   // «Показать в чате» из правой панели («Файлы агента»).
   const reveal = store.revealRequest?.key === sid ? store.revealRequest : null
@@ -849,7 +852,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         ref={feed}
         ctx={ctx}
         rows={rows}
-        itemCount={s.items.length}
+        itemCount={shown.length}
         renderRow={(item) =>
           isRun(item) ? (
             <MachineRunView ctx={ctx} run={item} />

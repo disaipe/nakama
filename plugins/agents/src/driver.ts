@@ -7,7 +7,7 @@
 import type { AgentInfo, AgentStatus } from "@nakama/plugin-api"
 
 import type { AcpChat, AcpConfigOption, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
-import type { Attachment, CompletionItem, CompletionToken, Question, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import type { Attachment, CompletionItem, CompletionToken, Item, Question, UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { TreeProject } from "@nakama/agent-chat/session-tree.ts"
@@ -40,6 +40,11 @@ export interface Chat {
   state: AcpChat
   /** Идёт загрузка истории (у ACP: события повтора `session/load`). */
   loading: boolean
+  /**
+   * Что лента показывает, пока идёт загрузка: пусто у новой загрузки, прежняя лента у перезагрузки
+   * с `keep`. История рисуется один раз целиком, а не растёт на глазах, таща ленту вниз.
+   */
+  held?: Item[]
   loaded: boolean
   error: string | null
   permissions: Permission[]

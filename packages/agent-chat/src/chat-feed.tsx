@@ -15,8 +15,17 @@ export interface ChatFeedHandle {
   scrollToIndex(index: number): void
 }
 
-/** Лента у нижнего края: новые сообщения тянут её вниз. */
-const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 40
+/**
+ * Лента держится низа (новые сообщения тянут её вниз) после прокрутки из `prev` в текущее место:
+ * у нижнего края (до него меньше 40px), но движение вверх отпускает низ сразу. Иначе мелкие шаги
+ * тачпада и плавной прокрутки остаются в этих 40px, и любая перерисовка возвращает ленту вниз.
+ * Сдвиг вверх из-за того, что содержимое уменьшилось, оставляет ленту у самого низа: она держится дальше.
+ */
+function followsBottom(el: HTMLElement, prev: number): boolean {
+  const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+  if (el.scrollTop < prev - 0.5 && gap > 1) return false
+  return gap < 40
+}
 
 /**
  * Виртуальная лента чата: в DOM только видимые строки и запас вокруг (длинная сессия: тысячи
@@ -130,7 +139,7 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
     // Прокрутку сдвинули (библиотека перерисовывает ленту прямо из события прокрутки, раньше
     // `onScroll`): сначала понять, внизу ли теперь, и запомнить место, а не тянуть назад.
     if (Math.abs(el.scrollTop - placedAt.current) >= 1) {
-      stick.current = atBottom(el)
+      stick.current = followsBottom(el, placedAt.current)
       return capture()
     }
     if (stick.current) {
@@ -152,6 +161,26 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
     }
     placedAt.current = el.scrollTop
   })
+  // Первая раскладка невидима: строки сначала стоят по расчётной высоте, и ленту поправляют после
+  // замера. Показать, когда каждая нарисованная строка стоит на своей измеренной высоте (прокрутку к низу
+  // уже сделал эффект выше): до кадра, без задержек. Лента опустела (история грузится заново): снова ждать.
+  const [ready, setReady] = useState(false)
+  // Замер строки меняет список нарисованных (новый массив с новыми высотами): проверка снова.
+  const drawn = virt.getVirtualItems()
+  const empty = rows.length === 0
+  useLayoutEffect(() => {
+    if (empty) {
+      setReady(false)
+      return
+    }
+    const box = list.current
+    if (ready || !box || !drawn.length) return
+    const placed = drawn.every((v) => {
+      const row = box.querySelector<HTMLElement>(`:scope > [data-index="${v.index}"]`)
+      return !!row && Math.abs(row.getBoundingClientRect().height - v.size) < 1
+    })
+    if (placed) setReady(true)
+  }, [empty, ready, drawn])
   useImperativeHandle(
     ref,
     () => ({
@@ -178,9 +207,11 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
       style={style}
       onScroll={(e) => {
         const el = e.currentTarget
-        stick.current = atBottom(el)
-        // Отголосок своей же поправки: место уже верное.
-        if (Math.abs(el.scrollTop - placedAt.current) >= 1) capture()
+        // Отголосок своей же поправки или уже учтённая прокрутка (лента перерисовалась раньше
+        // `onScroll`): место и «держаться низа» уже верные.
+        if (Math.abs(el.scrollTop - placedAt.current) < 1) return
+        stick.current = followsBottom(el, placedAt.current)
+        capture()
       }}
     >
       <div className={cn("mx-auto w-full px-4", !wide && "max-w-3xl")}>
@@ -204,14 +235,14 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
           {!loading && !error && itemCount === 0 && <p className="text-sm text-muted-foreground">{t("history.empty")}</p>}
         </div>
         <KeptOpen.Provider value={opened}>
-          <div ref={list} className="relative w-full" style={{ height: virt.getTotalSize() }} {...rowsAttr}>
+          <div ref={list} className={cn("relative w-full", !ready && "invisible")} style={{ height: virt.getTotalSize() }} {...rowsAttr}>
             {virt.getVirtualItems().map((v) => (
               <div
                 key={v.key}
                 data-index={v.index}
                 data-key={v.key}
                 ref={virt.measureElement}
-                className="absolute top-0 left-0 flex w-full flex-col pb-3"
+                className="absolute top-0 left-0 flex w-full flex-col pb-3 empty:hidden"
                 style={{ transform: `translateY(${v.start - headHeight}px)` }}
               >
                 {renderRow(rows[v.index]!, v.index)}
@@ -219,7 +250,7 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
             ))}
           </div>
         </KeptOpen.Provider>
-        <div className="flex flex-col gap-3 has-[*]:pb-3">{footer}</div>
+        <div className={cn("flex flex-col gap-3 has-[*]:pb-3", rows.length > 0 && !ready && "invisible")}>{footer}</div>
       </div>
     </div>
   )
