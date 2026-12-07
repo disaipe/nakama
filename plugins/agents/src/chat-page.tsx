@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { RemoteFolderDialog } from "@nakama/agent-chat/hermes/remote-folder.tsx"
 
 import { AgentsPage } from "./agents-page.tsx"
+import { SkillsPage } from "./skills-page.tsx"
 import { AgentBanner, ChatView, NewSession } from "./chat-view.tsx"
 import { NEW_RESOURCE, splitKey, type AgentsStore } from "./store.ts"
 
@@ -43,5 +44,12 @@ export function createChatPage(ctx: PluginContext, store: AgentsStore) {
 export function createAgentsPage(ctx: PluginContext, store: AgentsStore) {
   return function AgentsListPage() {
     return <AgentsPage ctx={ctx} store={store} />
+  }
+}
+
+/** Страница «Навыки»: опись навыков агентов компьютера. */
+export function createSkillsPage(ctx: PluginContext) {
+  return function SkillsListPage() {
+    return <SkillsPage ctx={ctx} />
   }
 }

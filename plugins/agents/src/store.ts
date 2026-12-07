@@ -32,6 +32,8 @@ export const SPACE = "agents"
 export const CHAT_PAGE = "chat"
 /** Страница «Агенты»: каталог, установка, свои команды. */
 export const AGENTS_PAGE = "agents"
+/** Страница «Навыки»: опись навыков агентов компьютера. */
+export const SKILLS_PAGE = "skills"
 /** Ресурс вкладки новой сессии (папка ещё не выбрана). */
 export const NEW_RESOURCE = "new"
 

@@ -45,6 +45,16 @@ Open it with «Agents» at the bottom of the left panel (or the button on the no
 - **All agents run at once**: each card shows its own state («running, sessions: N», «sign-in needed»…) and «Restart»; restarting one agent does not touch the chats of the others. A tab remembers the agent of its session.
 - **Default for new sessions**: the agent the new session form starts with; by default the installed one.
 
+## The «Skills» page
+
+Open it with «Skills» at the bottom of the left panel. It answers what skills the agents of this computer have, which agent sees which, what each is for and whether it is used. Nothing is changed there.
+
+- **The list**: one row per skill name with its description from `SKILL.md`, the icons of the agents that see it (a dimmed icon: present but disabled for that agent), the number of calls and the last one. A click unfolds the folders it lives in (with the link target if the folder is a symlink) and the calls per agent; «Open» shows `SKILL.md` on the File page, the context menu also opens it to the side and copies the path.
+- **Folders**: shared `~/.agents/skills` (pi, Codex), `~/.claude/skills` and the skills of enabled Claude Code plugins, `~/.pi/agent/skills`, `~/.codex/skills`, `~/.hermes/skills` and the folders from `skills.external_dirs` of Hermes. The list of folders with the number of skills is at the bottom.
+- **Problems**: «different versions» (folders hold different files under one name, so agents follow different instructions) and «broken link».
+- **Filters**: search by name and description, an agent, «Used», «Unused», «Problems»; order: recently used, most used, by name.
+- **Usage is an estimate**: Hermes counts calls itself; for pi, Claude Code and Codex they are counted in session logs (reading `SKILL.md`, the Claude Code `Skill` tool, `/skill:` in pi). Project skills are not shown yet.
+
 ## Settings
 
 - **Time format**: 24-hour or 12-hour.

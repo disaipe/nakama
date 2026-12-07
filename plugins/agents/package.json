@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@nakama/agent-chat": "workspace:*",
+    "@tanstack/react-virtual": "3.14.31",
     "cn": "^0.5.2",
     "lucide-react": "^1.75.0"
   },

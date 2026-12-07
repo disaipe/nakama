@@ -1852,6 +1852,62 @@ export interface AgentInstallProgress {
   total?: number
 }
 
+/** Агент, чьи навыки описывает `ctx.agents.skills()`. */
+export type SkillAgent = "pi" | "claude" | "codex" | "hermes"
+
+/** Каталог навыков агента. */
+export interface SkillLocation {
+  /**
+   * `shared`: `~/.agents/skills` (Agent Skills, читают pi и Codex), `claude`: `~/.claude/skills`,
+   * `claude-plugin`: навыки включённого плагина Claude Code, `pi`: `~/.pi/agent/skills`,
+   * `codex`: `~/.codex/skills`, `hermes`: `~/.hermes/skills`, `hermes-external`: папка из `skills.external_dirs`.
+   */
+  kind: "shared" | "claude" | "claude-plugin" | "pi" | "codex" | "hermes" | "hermes-external"
+  path: string
+  /** Агенты, которые читают навыки отсюда. */
+  agents: SkillAgent[]
+  exists: boolean
+  /** Плагин Claude Code (`claude-plugin`). */
+  plugin?: string
+}
+
+/** Навык в каталоге (один и тот же файл через ссылки бывает в нескольких каталогах). */
+export interface SkillEntry {
+  /** Имя для агента: имя папки; у плагина Claude Code `<плагин>:<папка>`. */
+  name: string
+  /** Описание из frontmatter `SKILL.md`, в одну строку. */
+  description: string
+  /** Индекс в `SkillsReport.locations`. */
+  location: number
+  /** Папка навыка в каталоге (без разрешения ссылок). */
+  path: string
+  /** `SKILL.md` после разрешения ссылок; `null`: ссылка битая или файла нет. */
+  file: string | null
+  /** Папка навыка: ссылка сюда. */
+  link: string | null
+  /** Подпапка каталога (категория Hermes, `.system` Codex). */
+  category: string | null
+  /** Выключен у агента каталога (`skills.disabled` Hermes). */
+  disabled: boolean
+}
+
+/** Использование навыка агентом: оценка по журналам сессий, у Hermes его счётчик. */
+export interface SkillUsage {
+  agent: SkillAgent
+  skill: string
+  count: number
+  /** Последний вызов, ISO 8601 как записал агент. */
+  lastUsed: string | null
+}
+
+export interface SkillsReport {
+  /** Агенты, чья папка настроек есть в домашнем каталоге. */
+  agents: SkillAgent[]
+  locations: SkillLocation[]
+  skills: SkillEntry[]
+  usage: SkillUsage[]
+}
+
 /** Агент каталога ядра: последний релиз, установленная версия, нужные программы. */
 export interface AgentCatalogEntry {
   id: string
@@ -1990,6 +2046,12 @@ export interface PluginAgents {
   install(catalogId: string, options?: { envFile?: string; onProgress?: (p: AgentInstallProgress) => void }): Promise<AgentInfo>
   /** Удалить агента каталога (диалог ядра): запись, процесс и папку установки. Разговоры остаются у агента. */
   uninstall(catalogId: string): Promise<void>
+  /**
+   * Опись навыков агентов этого компьютера (pi, Claude Code, Codex, Hermes): каталоги, навыки
+   * с описанием и ссылками, оценка использования по журналам сессий. Только чтение; текст
+   * навыка не отдаётся (показать: `ctx.pages.openFile(file)`).
+   */
+  skills(): Promise<SkillsReport>
 }
 
 export interface PluginContext {

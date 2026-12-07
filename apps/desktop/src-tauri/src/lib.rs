@@ -268,6 +268,7 @@ pub fn run() {
             acp::agents_read_text,
             acp::agents_open_file,
             acp::agents_catalog,
+            acp::agents_skills,
             acp::agents_install,
             acp::agents_uninstall,
             hermes::hermes_program,

@@ -16,6 +16,7 @@ import {
   type ConfirmOptions,
   type Dispose,
   type PluginAgents,
+  type SkillsReport,
 } from "@nakama/plugin-api"
 
 import i18n, { type DetailKey } from "@/i18n"
@@ -181,6 +182,7 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     readText: (path) => call<{ path: string; text: string }>("agents_read_text", { plugin: id, path }),
     openFile: (path) => call<void>("agents_open_file", { plugin: id, path }),
     catalog: (options) => catalog(options?.refresh ?? false),
+    skills: () => call<SkillsReport>("agents_skills", {}),
     install: async (catalogId, options) => {
       const { entry, latest, program } = await installable(catalogId)
       const current = entry.agentId ? (await call<RawInfo[]>("agents_list", { plugin: id })).find((a) => a.id === entry.agentId) : undefined

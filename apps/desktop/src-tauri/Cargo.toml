@@ -51,6 +51,8 @@ flate2 = "1"
 semver = "1"
 # Сумма sha512 пакета npm (`integrity`).
 sha2.workspace = true
+# Опись навыков агентов (acp/skills.rs): frontmatter `SKILL.md` и `~/.hermes/config.yaml`.
+serde_yaml_ng = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

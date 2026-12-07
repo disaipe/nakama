@@ -21,6 +21,7 @@ pub mod conn;
 pub mod env_file;
 pub mod files;
 pub mod registry;
+pub mod skills;
 
 use std::collections::HashMap;
 use std::fs;
@@ -746,6 +747,18 @@ pub async fn agents_install(
             .install(&plugin, &id, &tag, env_file, &|p| {
                 let _ = events.send(p);
             })
+    })
+    .await
+    .map_err(join_err)?
+}
+
+/// Опись навыков агентов (`skills.rs`): каталоги, навыки, оценка использования. Только чтение.
+#[tauri::command]
+pub async fn agents_skills() -> Result<skills::Report> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home =
+            home().ok_or_else(|| AgentError::new(ErrorCode::NotFound, "no home directory"))?;
+        Ok(skills::report(&home))
     })
     .await
     .map_err(join_err)?

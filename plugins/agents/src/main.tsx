@@ -1,5 +1,5 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon } from "lucide-react"
+import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon, WandSparklesIcon } from "lucide-react"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
 import { CronPage } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import { cronBadge as cronBadgeOf } from "@nakama/agent-chat/hermes/cron-model.ts"
@@ -10,13 +10,13 @@ import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { chatViewSettings, defaultCwdSetting, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
 import { RemoteFilePage } from "./remote-file-page.tsx"
 import { REMOTE_FILE_PAGE } from "./remote-file.ts"
-import { createAgentsPage, createChatPage } from "./chat-page.tsx"
+import { createAgentsPage, createChatPage, createSkillsPage } from "./chat-page.tsx"
 import { translations } from "./i18n.ts"
 import { activeSession, createFilesSection, createSessionInfo, createWorkSection, panelContent } from "./info-panel.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
-import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, SPACE } from "./store.ts"
+import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
 
 let store: AgentsStore | null = null
 
@@ -62,7 +62,7 @@ export default definePlugin({
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
-    // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes) и «Агенты» (настройка агентов).
+    // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes), «Агенты» (настройка агентов) и «Навыки».
     const cron = cronHost(ctx, s)
     ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE })
     /** Отметка «Расписания»: число активных задач, точка при ошибке последнего запуска. */
@@ -79,6 +79,9 @@ export default definePlugin({
       badge: cronBadge,
     })
     ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BotIcon, page: AGENTS_PAGE, space: SPACE, slot: "footer", order: 20 })
+    // «Навыки»: опись навыков всех агентов компьютера (только просмотр).
+    ctx.pages.register({ id: SKILLS_PAGE, title: t("skills.title"), component: createSkillsPage(ctx), space: SPACE })
+    ctx.sidebar.addItem({ id: "skills", title: t("skills.title"), icon: WandSparklesIcon, page: SKILLS_PAGE, space: SPACE, slot: "footer", order: 30 })
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()
     ctx.onDispose(
