@@ -327,6 +327,7 @@ function hermesState(store: AgentsStore, connection: string): ConnectionState {
   const version = c.status?.agentInfo?.version ?? null
   if (c.connectError) return { state: "failed", reason: c.connectError, version }
   const s = c.status?.state
+  if (c.reconnecting) return { state: "reconnecting", reason: c.reconnecting.reason, version }
   if (c.connecting || s === "starting") return { state: "connecting", version }
   if (!s) return { state: "idle" }
   return { state: s === "connected" ? "connected" : s === "failed" ? "failed" : "closed", reason: c.status?.reason, version }

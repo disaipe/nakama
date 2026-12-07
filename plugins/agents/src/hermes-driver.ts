@@ -26,6 +26,7 @@ import {
 import { addRequest, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
 import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
 import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
+import { FolderAsk } from "@nakama/agent-chat/hermes/folder-ask.ts"
 import { HermesLiveInfo } from "@nakama/agent-chat/hermes/live-info.ts"
 import { busyMode, type BusyMode } from "@nakama/agent-chat/hermes/slash.ts"
 import { HERMES_SOURCE, sourceKey } from "@nakama/agent-chat/hermes/sources.ts"
@@ -141,6 +142,20 @@ export class HermesDriver implements AgentDriver {
     if (list) this.connections = list
   }
 
+  /** Окно выбора папки на хосте удалённого подключения (рисует страница чата). */
+  readonly folders = new FolderAsk("chat") // страница чата плагина (`CHAT_PAGE` в store.ts)
+
+  /**
+   * Выбрать папку для агента: у этого компьютера системный диалог, у удалённого подключения окно
+   * с папками хоста (системный диалог показал бы этот компьютер).
+   */
+  pickFolder(agent: string, title: string): Promise<string | null> {
+    const scope = this.scope(agent)
+    if (scope.connection === "local") return this.ctx.hermes.pickFolder({ title })
+    const c = this.connections.find((x) => x.id === scope.connection)
+    return this.folders.ask(this.ctx, scope, title, c?.name ?? scope.connection)
+  }
+
   /** Подключение можно запускать без диалога: одобрено (у этого компьютера: программа), у «адреса» есть пароль. */
   usable(c: HermesConnection): boolean {
     if (c.kind === "local") return !!this.program?.approved && !!this.program.path
@@ -243,7 +258,7 @@ export class HermesDriver implements AgentDriver {
       p = new HermesProjects({
         request: this.request(agent),
         t: (key, options) => this.ctx.i18n.t(key, options),
-        pickFolder: (title) => this.ctx.hermes.pickFolder({ title }),
+        pickFolder: (title) => this.pickFolder(agent, title),
         confirm: (options) => this.ctx.ui.confirm(options),
         error: (title, description) => this.ctx.ui.toast(title, { kind: "error", description }),
         refresh: () => this.host.refreshSessions(agent, true),
@@ -365,6 +380,7 @@ export class HermesDriver implements AgentDriver {
     try {
       const r = await modelOptions(this.request(agent), null)
       this.providers.set(agent, r.providers)
+      this.profileModels.set(agent, { model: r.model, provider: r.provider })
       this.host.changed()
     } catch {
       // Нет моделей: в окне только текущая модель сессии.
@@ -416,8 +432,26 @@ export class HermesDriver implements AgentDriver {
     }
   }
 
-  async create(c: AgentConn, cwd: string, title?: string): Promise<{ sessionId: string; state: AcpChat }> {
+  /** Модель профиля (без выбора в форме новая сессия берёт её). */
+  private readonly profileModels = new Map<string, { model: string; provider: string }>()
+
+  /** Форма новой сессии: модель и рассуждения те же, что в чате, по умолчанию: модель профиля. */
+  formConfig(agent: string): AcpConfigOption[] | null {
+    const p = this.profileModels.get(agent)
+    if (!p?.model) return null
+    return this.withConfig(agent, { ...emptyAcpChat(), ...emptyChat(), model: p.model, provider: p.provider || null, reasoning: null } as HermesChat).configOptions
+  }
+
+  async create(c: AgentConn, cwd: string, title?: string, config?: Record<string, string>): Promise<{ sessionId: string; state: AcpChat }> {
     const params: Record<string, unknown> = {}
+    // Модель и рассуждения, выбранные в форме; не выбраны: как в профиле.
+    const route = config?.model
+    if (route) {
+      const slash = route.indexOf("/")
+      if (slash > 0) params.provider = route.slice(0, slash)
+      params.model = slash > 0 ? route.slice(slash + 1) : route
+    }
+    if (config?.reasoning) params.reasoning = config.reasoning
     if (cwd.trim()) params.cwd = cwd.trim()
     if (title?.trim()) params.title = title.trim()
     const r = await this.request(c.id)<Record<string, unknown>>("session.create", params, { timeoutMs: 60_000 })
@@ -707,6 +741,8 @@ export class HermesDriver implements AgentDriver {
     const offStatus = this.ctx.hermes.onStatus((s) => {
       const was = c.status?.state
       c.status = toStatus(c.id, s)
+      c.reconnecting = s.state === "reconnecting" ? { reason: s.reason } : null
+      c.outdated = s.state === "connected" && s.outdated ? { version: s.version } : null
       if (c.status.state === "connected" && was !== "connected") {
         void this.host.refreshSessions(c.id)
         const live = this.live(c.id)

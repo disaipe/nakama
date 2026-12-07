@@ -6,7 +6,7 @@
  */
 import type { AgentInfo, AgentStatus } from "@nakama/plugin-api"
 
-import type { AcpChat, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
+import type { AcpChat, AcpConfigOption, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
 import type { Attachment, CompletionItem, CompletionToken, Question, UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
@@ -78,6 +78,10 @@ export class AgentConn {
   /** Идущее чтение списка сессий: открытие сессии ждёт его, а не запускает второе. */
   sessionsReady: Promise<void> | null = null
   wired = false
+  /** Связь потеряна, агент подключается заново (Hermes): плашка «Переподключение…», а не «Запуск…». */
+  reconnecting: { reason: string | null } | null = null
+  /** Hermes подключения старше этой версии nakama (часть функций недоступна): версия или пусто. */
+  outdated: { version: string | null } | null = null
 
   constructor(id: string) {
     this.id = id
@@ -90,6 +94,8 @@ export class AgentConn {
   /** Сброс после перезапуска или смены записи: прежние сессии и состояние не действуют. */
   reset() {
     this.status = null
+    this.reconnecting = null
+    this.outdated = null
     this.connectError = null
     this.needsLogin = false
     this.sessions = []
@@ -158,7 +164,16 @@ export interface AgentDriver {
   listSessions(c: AgentConn): Promise<AgentSession[]>
   /** История сессии в `chat.state`. */
   load(c: AgentConn, sid: string, session: AgentSession, chat: Chat): Promise<void>
-  create(c: AgentConn, cwd: string, title?: string): Promise<{ sessionId: string; state: AcpChat }>
+  /**
+   * Сессия у агента. `config`: выбранное в форме новой сессии (`id` настройки → значение из
+   * `formConfig`); агент, у которого формы нет, его не получает.
+   */
+  create(c: AgentConn, cwd: string, title?: string, config?: Record<string, string>): Promise<{ sessionId: string; state: AcpChat }>
+  /**
+   * Настройки, которые можно выбрать до создания сессии (модель, рассуждения: Hermes); `currentValue`:
+   * что будет без выбора (модель профиля). Нет (ACP: настройки приходят только с сессией): строки нет.
+   */
+  formConfig?(agent: string): AcpConfigOption[] | null
   /** Блоки сообщения; `null`: отправить нельзя (причину драйвер уже показал). */
   prepare(c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null>
   /**

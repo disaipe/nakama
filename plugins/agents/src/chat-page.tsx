@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react"
 import { usePagePlace, useSetting, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 
+import { RemoteFolderDialog } from "@nakama/agent-chat/hermes/remote-folder.tsx"
+
 import { AgentsPage } from "./agents-page.tsx"
 import { AgentBanner, ChatView, NewSession } from "./chat-view.tsx"
 import { NEW_RESOURCE, splitKey, type AgentsStore } from "./store.ts"
@@ -12,7 +14,7 @@ const fullHeight = "h-[calc(100svh-var(--app-header)-2rem)]"
 export function createChatPage(ctx: PluginContext, store: AgentsStore) {
   return function ChatPage() {
     useSyncExternalStore(store.subscribe, () => store.revision)
-    const { resource } = usePagePlace()
+    const { resource, primary } = usePagePlace()
     const [wide] = useSetting(ctx, "wide", false)
     // Ключ сессии `<агент>/<id>`; прежний ключ без агента ждёт переноса вкладки (`migrate`).
     const sid = resource && resource !== NEW_RESOURCE ? resource : null
@@ -30,6 +32,8 @@ export function createChatPage(ctx: PluginContext, store: AgentsStore) {
             <NewSession key={store.newFormKey} ctx={ctx} store={store} />
           </div>
         )}
+        {/* Окно выбора папки на хосте одно на приложение: его рисует главная копия страницы. */}
+        {primary && <RemoteFolderDialog ctx={ctx} asks={store.hermes.folders} />}
       </div>
     )
   }

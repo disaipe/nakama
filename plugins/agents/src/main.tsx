@@ -6,13 +6,16 @@ import { CronPage, CronRow } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
 import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
+import { chatViewSettings, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
+import { RemoteFilePage } from "./remote-file-page.tsx"
+import { REMOTE_FILE_PAGE } from "./remote-file.ts"
 import { createAgentsPage, createChatPage } from "./chat-page.tsx"
 import { translations } from "./i18n.ts"
 import { activeSession, createFilesSection, createSessionInfo, createWorkSection, panelContent } from "./info-panel.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
-import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, NEW_RESOURCE, SPACE } from "./store.ts"
+import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, SPACE } from "./store.ts"
 
 let store: AgentsStore | null = null
 
@@ -35,6 +38,8 @@ export default definePlugin({
         default: "24h",
         options: TIME_FORMATS.map((f) => ({ value: f, label: t(f === "12h" ? "settings.time12" : "settings.time24") })),
       },
+      sessionTabsSetting(ctx),
+      ...chatViewSettings(ctx),
       {
         key: "notify",
         type: "toggle",
@@ -46,6 +51,7 @@ export default definePlugin({
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotMessageSquareIcon, page: CHAT_PAGE })
     ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
+    ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
     ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BlocksIcon, page: AGENTS_PAGE, space: SPACE })
     // «Расписание» Hermes (как у плагина hermes): страница и строка над «Сессиями», пока есть подключение Hermes.
@@ -65,7 +71,7 @@ export default definePlugin({
       id: "sessions",
       title: t("sessions"),
       component: createSessionsSection(ctx, s),
-      action: { title: t("new.title"), icon: PlusIcon, onSelect: () => ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: ctx.i18n.t("untitled") }) },
+      action: { title: t("new.title"), icon: PlusIcon, onSelect: () => s.openNewForm() },
       space: SPACE,
       order: 10,
     })

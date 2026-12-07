@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore, type MouseEvent } from "react"
 import { useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
-import { CopyIcon } from "lucide-react"
+import { CopyIcon, FolderOpenIcon } from "lucide-react"
 
 import { InfoMeter, InfoRow } from "@nakama/agent-chat/chat-actions.tsx"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
@@ -59,6 +59,7 @@ export function createSessionInfo(ctx: PluginContext, store: AgentsStore) {
     const s = store.chats.get(key)?.state ?? null
     const agent = store.info(k.agent)
     const cwd = store.cwdOf(key)
+    const openFolder = store.folderOpener(key)
     const lang = ctx.i18n.language
     const menu = (items: MenuItem[]) => (e: MouseEvent<HTMLElement>) => {
       e.preventDefault()
@@ -128,7 +129,10 @@ export function createSessionInfo(ctx: PluginContext, store: AgentsStore) {
               value={shownCwd}
               title={cwd}
               mono
-              onClick={menu([{ label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, cwd, "pathCopied") }])}
+              onClick={menu([
+                ...(openFolder ? [{ label: t("project.openFolder"), icon: FolderOpenIcon, onSelect: () => openFolder(cwd) }] : []),
+                { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, cwd, "pathCopied") },
+              ])}
             />
           </div>
         )}

@@ -3,9 +3,9 @@
  * Все агенты работают одновременно; сессия в плагине: ключ `<агент>/<id сессии>` (вкладка, дерево,
  * настройки). Протокол агента скрыт за драйвером (`driver.ts`): сейчас ACP (`acp-driver.ts`).
  */
-import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext } from "@nakama/plugin-api"
+import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
-import { emptyAcpChat, setConfigValue } from "@nakama/agent-chat/acp-chat.ts"
+import { emptyAcpChat, setConfigValue, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { oneLine } from "@nakama/agent-chat/hermes/commands.ts"
 import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
@@ -21,7 +21,10 @@ import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGr
 
 import { AcpDriver } from "./acp-driver.ts"
 import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt } from "./driver.ts"
-import { hermesAgent, HermesDriver, isHermes } from "./hermes-driver.ts"
+import { connectionOf, hermesAgent, HermesDriver, isHermes } from "./hermes-driver.ts"
+import { libraryCompletions } from "@nakama/agent-chat/library-complete.ts"
+import { mediaName } from "@nakama/agent-chat/media.ts"
+import { REMOTE_FILE_PAGE, remoteFileResource } from "./remote-file.ts"
 
 export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
 
@@ -255,14 +258,9 @@ export class AgentsStore implements DriverHost {
       resolvePath: resolve,
       viewPath: (ref) =>
         void resolve(ref.path).then((path) => {
-          if (!path) return
-          if (viewKind(path) === "external") void this.openFile(path, key)
-          else this.ctx.pages.openFile(path, { ...(ref.line ? { line: ref.line } : {}), ...(ref.endLine ? { endLine: ref.endLine } : {}), side: true })
+          if (path) this.viewFile(key, { path, line: ref.line, endLine: ref.endLine })
         }),
-      openMedia: (path) => {
-        if (viewKind(path) === "external") void this.openFile(path, key)
-        else this.ctx.pages.openFile(path, { side: true })
-      },
+      openMedia: (path) => this.viewFile(key, { path }),
       openFile: (path) => void this.openFile(path, key),
       // Папка файла Hermes этого компьютера в файловом менеджере (как у плагина hermes).
       openFolder: this.isHermesSession(key) && this.hermes.projects(this.agentOf(key) ?? "").canOpenFolder ? (path) => void this.hermes.projects(this.agentOf(key) ?? "").openFolder(path) : undefined,
@@ -273,6 +271,22 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Файл из папки сессии программой по умолчанию (ядро: только внутри папок сессий, не исполняемые). */
+  /**
+   * Показать файл сессии соседней вкладкой: страница «Файл» ядра, а у удалённого подключения Hermes
+   * своя страница (файл читается с хоста). Двоичный: программой этого компьютера (с хоста: нельзя).
+   */
+  viewFile(key: string, ref: { path: string; line?: number; endLine?: number }) {
+    const { path, line, endLine } = ref
+    const remote = this.filesOf(key).remote
+    if (viewKind(path) === "external") {
+      if (remote) this.ctx.ui.toast(this.ctx.i18n.t("errors.remoteExternal"), { description: path })
+      else void this.openFile(path, key)
+    } else if (remote) {
+      const tab = { page: REMOTE_FILE_PAGE, resource: remoteFileResource({ key, path, line, endLine }), title: mediaName(path), tooltip: path }
+      this.ctx.tabs.open(tab, "keep", { side: true })
+    } else this.ctx.pages.openFile(path, { ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), side: true })
+  }
+
   async openFile(path: string, key: string): Promise<void> {
     const agent = this.agentOf(key) ?? ""
     try {
@@ -321,11 +335,19 @@ export class AgentsStore implements DriverHost {
     }
   }
 
-  /** Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро). */
+  /**
+   * Варианты дополнения: `/команда` агента сессии, `@путь` внутри папки сессии (записи читает ядро),
+   * а первыми документы markdown-library по `@имя` (агенту этого компьютера, и в форме новой сессии).
+   */
   async complete(key: string | null, token: CompletionToken): Promise<{ items: CompletionItem[]; replaceFrom: number | null }> {
     const k = key ? splitKey(key) : null
-    if (!key || !k) return { items: [], replaceFrom: null }
-    return this.driverOf(k.agent).complete(this.conn(k.agent), k.sid, this.chat(key).state, this.cwdOf(key), token)
+    const agent = k?.agent ?? this.active?.id ?? null
+    const local = !!agent && !(isHermes(agent) && connectionOf(agent) !== "local")
+    const [library, own] = await Promise.all([
+      local ? libraryCompletions(this.ctx, token) : [],
+      key && k ? this.driverOf(k.agent).complete(this.conn(k.agent), k.sid, this.chat(key).state, this.cwdOf(key), token) : { items: [], replaceFrom: null },
+    ])
+    return { items: [...library, ...own.items], replaceFrom: own.replaceFrom }
   }
 
   subscribe = (fn: () => void) => {
@@ -630,8 +652,34 @@ export class AgentsStore implements DriverHost {
     return sessionStatus({
       waiting: !!(chat?.permissions.length || chat?.forms.length || chat?.state.questions.length),
       running: !!chat?.state.running || (!chat && !!this.session(key)?.running),
+      background: this.background(key),
       unread: isUnread(this.marks, key, this.lastActive(key)),
     })
+  }
+
+  /** Настройки формы новой сессии агента (модель, рассуждения); нет: строки в форме нет. */
+  formConfig(agent: string | null): AcpConfigOption[] | null {
+    return agent ? (this.driverOf(agent).formConfig?.(agent) ?? null) : null
+  }
+
+  /** Выбрать папку для агента: у удалённого подключения Hermes папки хоста, иначе системный диалог. */
+  pickFolder(agent: string | null, title: string): Promise<string | null> {
+    if (agent && isHermes(agent)) return this.hermes.pickFolder(agent, title)
+    return this.ctx.agents.pickFolder({ title })
+  }
+
+  /** Открыть папку сессии в файловом менеджере: Hermes этого компьютера (как у плагина hermes); иначе нет. */
+  folderOpener(key: string): ((path: string) => void) | undefined {
+    const agent = this.agentOf(key)
+    if (!agent || !isHermes(agent)) return undefined
+    const ops = this.hermes.projects(agent)
+    return ops.canOpenFolder ? (path) => void ops.openFolder(path) : undefined
+  }
+
+  /** У сессии Hermes после хода работают субагенты или фоновые процессы (`subagent.roster`). */
+  private background(key: string): boolean {
+    const k = splitKey(key)
+    return !!k && isHermes(k.agent) && this.hermes.live(k.agent).hasLiveWork(k.sid)
   }
 
   /** Сессия открыта во вкладке: в свёрнутой группе видна всегда. */
@@ -661,9 +709,14 @@ export class AgentsStore implements DriverHost {
     this.changed()
   }
 
-  /** Отметка пространства «Агенты»: сессии в работе и ждущие ответа у всех агентов. */
+  /** Отметка пространства «Агенты»: сессии в работе (и с фоновой работой Hermes) и ждущие ответа у всех агентов. */
   private syncBadge() {
-    const c = countWork([...this.chats.keys()].map((id) => this.statusOf(id)))
+    const keys = new Set(this.chats.keys())
+    for (const c of this.conns.values()) {
+      for (const s of c.sessions) if (s.running) keys.add(sessionKey(c.id, s.sessionId))
+      if (isHermes(c.id)) for (const sid of this.hermes.live(c.id).roster.keys()) keys.add(sessionKey(c.id, sid))
+    }
+    const c = countWork([...keys].map((id) => this.statusOf(id)))
     const t = this.ctx.i18n.t
     const tooltip = [c.working ? t("badge.working", { count: c.working }) : "", c.waiting ? t("badge.waiting", { count: c.waiting }) : ""].filter(Boolean).join(", ")
     const badge = { count: c.working + c.waiting, attention: c.waiting > 0, busy: c.working > 0, tooltip }
@@ -813,7 +866,7 @@ export class AgentsStore implements DriverHost {
     if (text !== undefined) this.ctx.settings.set("drafts", { ...this.ctx.settings.get<Record<string, string>>("drafts", {}), [NEW_RESOURCE]: text })
     this.ctx.settings.set("lastCwd", cwd)
     this.newFormKey++
-    this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") })
+    this.openNewForm()
     this.changed()
   }
 
@@ -1266,11 +1319,11 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Новая сессия агента в папке; ответ: ключ сессии. */
-  async newSession(agent: string, cwd: string, title?: string): Promise<string | null> {
+  async newSession(agent: string, cwd: string, title?: string, config?: Record<string, string>): Promise<string | null> {
     const c = this.conn(agent)
     const driver = this.driverOf(agent)
     try {
-      const r = await driver.create(c, cwd, title)
+      const r = await driver.create(c, cwd, title, config)
       const key = sessionKey(agent, r.sessionId)
       const chat = this.chat(key)
       chat.state = r.state
@@ -1394,8 +1447,18 @@ export class AgentsStore implements DriverHost {
     }
   }
 
+  /** Как открывать сессию щелчком: своя вкладка или текущая вкладка чата (настройка «Открывать вкладки для сессий»). */
+  get openHow(): TabOpenMode {
+    return this.ctx.settings.get("sessionTabs", true) ? "keep" : "replace"
+  }
+
+  /** Форма новой сессии: своя вкладка, а без вкладок для сессий: текущая вкладка чата. */
+  openNewForm() {
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") }, this.openHow)
+  }
+
   /** Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). */
-  openTab(key: string, how?: "new") {
+  openTab(key: string, how: TabOpenMode = this.openHow) {
     this.ctx.tabs.open({ page: CHAT_PAGE, resource: key, title: this.titleOf(key), tooltip: this.tooltipOf(key) }, how)
   }
 

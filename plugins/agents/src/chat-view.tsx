@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
@@ -20,6 +20,7 @@ import {
   ShieldQuestionIcon,
   TerminalIcon,
   TextCursorInputIcon,
+  TriangleAlertIcon,
 } from "lucide-react"
 
 import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
@@ -27,7 +28,9 @@ import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
 import { splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { ContextMeter, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { ContextMeter, MachineRunView, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
+import { chatFontVars, CHAT_FONT_SIZE_DEFAULT } from "@nakama/agent-chat/chat-font.ts"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { Composer } from "@nakama/agent-chat/composer.tsx"
 import { useChatDraft } from "@nakama/agent-chat/draft.ts"
@@ -97,7 +100,22 @@ export function AgentBanner({ ctx, store, agent }: { ctx: PluginContext; store: 
     return (
       <div data-testid="agents-banner" data-kind="starting" className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
         <Spinner className="size-4" />
-        {store.agents.length > 1 && info ? t("connect.startingName", { name: info.name }) : t("connect.starting")}
+        {c?.reconnecting
+          ? t("connect.reconnecting", { name: info?.name ?? "", reason: c.reconnecting.reason ?? "" })
+          : store.agents.length > 1 && info
+            ? t("connect.startingName", { name: info.name })
+            : t("connect.starting")}
+      </div>
+    )
+  }
+  if (c?.connected && c.outdated) {
+    // Hermes старше этой версии nakama: работает, но часть функций недоступна (как у плагина hermes).
+    return (
+      <div data-testid="agents-banner" data-kind="outdated" className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+        <p>
+          {t("connect.outdated", { name: info?.name ?? "Hermes", version: c.outdated.version ? ` ${c.outdated.version}` : "" })} <code className="text-xs">hermes update</code>
+        </p>
       </div>
     )
   }
@@ -151,6 +169,10 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
   const [busy, setBusy] = useState(false)
   const agent = store.active
   const conn = agent ? store.conn(agent.id) : null
+  // Модель и рассуждения, выбранные в форме (у своего агента); не выбраны: как у агента по умолчанию.
+  const [picked, setPicked] = useState<{ agent: string; values: Record<string, string> } | null>(null)
+  const config = picked && picked.agent === agent?.id ? picked.values : {}
+  const setConfig = (id: string, value: string) => agent && setPicked({ agent: agent.id, values: { ...config, [id]: value } })
   const start = async () => {
     const path = cwd.trim()
     if (!path.startsWith("/")) {
@@ -159,7 +181,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
     }
     if (busy || !agent || (!text.trim() && !attachments.length)) return
     setBusy(true)
-    const sid = await store.newSession(agent.id, path)
+    const sid = await store.newSession(agent.id, path, undefined, config)
     setBusy(false)
     if (!sid) return
     ctx.settings.set("lastCwd", path)
@@ -170,8 +192,12 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
     ctx.settings.set("drafts", drafts)
     setText("")
     store.setAttachments(NEW_RESOURCE, [])
-    ctx.tabs.close(CHAT_PAGE_ID, NEW_RESOURCE)
-    store.openTab(sid)
+    // Без вкладок для сессий сессия занимает вкладку формы (она текущая), иначе форма закрывается.
+    if (store.openHow === "replace") store.openTab(sid)
+    else {
+      ctx.tabs.close(CHAT_PAGE_ID, NEW_RESOURCE)
+      store.openTab(sid)
+    }
     void store.send(sid, body, attachments)
   }
   // Агент новой сессии: выбор запоминается (тот же, что «По умолчанию» на странице «Агенты»).
@@ -188,7 +214,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
     if (r && r.id !== agent?.id) store.use(r.id)
   }
   const browse = async () => {
-    const picked = await ctx.agents.pickFolder({ title: t("new.pickTitle") })
+    const picked = await store.pickFolder(agent?.id ?? null, t("new.pickTitle"))
     if (picked) setCwd(picked)
   }
   return (
@@ -213,6 +239,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
           {t("new.browse")}
         </Button>
       </label>
+      <NewModelRow ctx={ctx} options={store.formConfig(agent?.id ?? null)} config={config} onPick={setConfig} />
       <Composer
         ctx={ctx}
         host={store.composerHostOf(`${agent?.id ?? ""}/`)}
@@ -233,6 +260,62 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
 }
 
 const CHAT_PAGE_ID = "chat"
+
+/**
+ * Модель и рассуждения новой сессии (у агента с `formConfig`: Hermes): то же окно выбора, что в
+ * чате; выбранное уходит в создание сессии. Не выбрано: модель агента по умолчанию.
+ */
+function NewModelRow({ ctx, options, config, onPick }: { ctx: PluginContext; options: AcpConfigOption[] | null; config: Record<string, string>; onPick: (id: string, value: string) => void }) {
+  const t = useT(ctx)
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const model = options?.find((o) => o.category === "model")
+  if (!model) return null
+  const level = options?.find((o) => o.category === "thought_level")
+  const modelValue = config[model.id] ?? null
+  const levelValue = level ? (config[level.id] ?? null) : null
+  const nameOf = (o: AcpConfigOption, v: string) => o.options.find((x) => x.value === v)?.name ?? v
+  const label = modelValue ? nameOf(model, modelValue) : t("new.modelDefault", { model: nameOf(model, model.currentValue) })
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <BrainIcon className="size-4 shrink-0 text-muted-foreground" />
+      <span className="shrink-0 text-muted-foreground">{t("new.model")}</span>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-8 min-w-0 justify-start gap-1 font-normal"
+        data-testid="agents-new-model"
+        data-model={modelValue ?? undefined}
+        data-reasoning={levelValue ?? undefined}
+        aria-expanded={!!anchor}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+      >
+        <span className="min-w-0 truncate">{label}</span>
+        {level && levelValue && <span className="rounded bg-muted px-1 text-[10px]">{nameOf(level, levelValue)}</span>}
+        <ChevronDownIcon className="size-3 shrink-0" />
+      </Button>
+      {anchor && (
+        <ModelPicker
+          ctx={ctx}
+          anchor={anchor}
+          load={async () => acpModelGroups(model)}
+          current={modelValue ?? model.currentValue}
+          onPick={(v) => onPick(model.id, v)}
+          onClose={() => setAnchor(null)}
+          levels={
+            level
+              ? {
+                  title: level.name || t("picker.reasoning"),
+                  options: level.options.map((o) => ({ value: o.value, label: o.name })),
+                  current: levelValue,
+                  onPick: (v) => onPick(level.id, v),
+                }
+              : undefined
+          }
+        />
+      )}
+    </div>
+  )
+}
 
 /** Настройка сессии агента кнопкой: выбор из списка ядра (поиск). */
 function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; option: AcpConfigOption; icon?: React.ReactNode; onPick: (value: string) => void }) {
@@ -575,6 +658,8 @@ const ItemView = memo(function ItemView({
       )
     case "notice":
       return <Notice ctx={ctx} item={item} />
+    case "machine":
+      return null // рисует MachineRunView (подряд идущие одной группой)
     default:
       return null
   }
@@ -689,6 +774,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const [tools] = useSetting(ctx, "showTools", true)
   const [reasoning] = useSetting(ctx, "showReasoning", false)
   const [wide] = useSetting(ctx, "wide", false)
+  const [fontSize] = useSetting<number | null>(ctx, "chatFontSize", CHAT_FONT_SIZE_DEFAULT)
+  const [font] = useSetting<string>(ctx, "chatFont", "app")
+  const fontVars = chatFontVars(fontSize, font) as CSSProperties
   const feed = useRef<ChatFeedHandle>(null)
   const conn = store.connOf(sid)
   const connected = !!conn?.connected
@@ -697,9 +785,10 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
     if (connected) void store.open(sid)
   }, [store, sid, connected])
 
-  // Рассуждения прячет сам ответ (кнопка), поэтому в выборке они всегда есть.
+  // Рассуждения прячет сам ответ (кнопка), поэтому в выборке они всегда есть. Служебные уведомления
+  // Hermes подряд идут одной группой (как в плагине hermes).
   const items = s.items
-  const rows = visibleItems(items, { tools, reasoning: true })
+  const rows = groupRuns(visibleItems(items, { tools, reasoning: true }), (it) => (it.kind === "machine" ? it : null))
   const { answers, last } = turnEnds(items)
   // «Показать в чате» из правой панели («Файлы агента»).
   const reveal = store.revealRequest?.key === sid ? store.revealRequest : null
@@ -742,18 +831,22 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         ctx={ctx}
         rows={rows}
         itemCount={s.items.length}
-        renderRow={(item) => (
+        renderRow={(item) =>
+          isRun(item) ? (
+            <MachineRunView ctx={ctx} run={item} />
+          ) : (
           <ItemView
             ctx={ctx}
             store={store}
             sid={sid}
-            item={item as Item}
+            item={item}
             reasoning={reasoning}
-            answer={answers.has((item as Item).id)}
-            last={(item as Item).id === last}
+            answer={answers.has(item.id)}
+            last={item.id === last}
             busy={s.running}
           />
-        )}
+          )
+        }
         hasOlder={!!chat.olderCursor}
         loadingOlder={chat.loadingOlder}
         onLoadOlder={() => void store.loadOlder(sid)}
@@ -783,9 +876,10 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
           </>
         }
         wide={wide}
+        style={fontVars}
         testPrefix="agents"
       />
-      <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")}>
+      <div className={cn("hm-chat mx-auto w-full", !wide && "max-w-3xl")} style={fontVars}>
         <WorkStack ctx={ctx} work={store.isHermesSession(sid) ? store.workSource : undefined} id={sid} running={s.running} status={turnStatus(s)} />
         <Composer
           ctx={ctx}
