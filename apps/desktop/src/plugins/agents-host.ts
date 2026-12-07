@@ -45,6 +45,8 @@ type Message =
   | { kind: "status"; status: AgentStatus }
   | { kind: "event"; method: string; params: Record<string, unknown> | null }
   | { kind: "request"; id: string; method: string; params: Record<string, unknown> | null }
+  /** Агент ответил на запрос с этой меткой; все уведомления до ответа уже пришли этим каналом. */
+  | { kind: "reply"; ticket: string }
 
 /** Запись с отпечатком: отпечаток нужен только ядру для одобрения. `source` Rust не пишет, если его нет. */
 type RawInfo = Omit<AgentInfo, "source"> & { fingerprint: string | null; source?: string | null }
@@ -77,6 +79,15 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
   const eventListeners = new Map<string, Set<(e: AgentEvent) => void>>()
   const requestListeners = new Map<string, Set<(r: AgentRequest) => void>>()
   let connected = false
+  // Метки ответа (`reply`): результат `invoke` и канал событий доставляются разными путями, и ответ
+  // может обогнать хвост уведомлений (повтор истории `session/load`). `request` отдаёт ответ плагину
+  // только после метки. Метка может прийти и раньше результата `invoke`: тогда она ждёт в `marked`.
+  const waiting = new Map<string, () => void>()
+  const marked = new Set<string>()
+  const replyMark = (ticket: string): Promise<void> => {
+    if (marked.delete(ticket)) return Promise.resolve()
+    return new Promise((resolve) => waiting.set(ticket, resolve))
+  }
 
   const listen = <T>(map: Map<string, Set<(v: T) => void>>, agent: string, listener: (v: T) => void): Dispose => {
     const fn = guard(listener)
@@ -89,7 +100,12 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
   }
 
   const receive = (agent: string) => (m: Message) => {
-    if (m.kind === "status") {
+    if (m.kind === "reply") {
+      const resolve = waiting.get(m.ticket)
+      waiting.delete(m.ticket)
+      if (resolve) resolve()
+      else marked.add(m.ticket)
+    } else if (m.kind === "status") {
       statuses.set(agent, m.status)
       statusListeners.get(agent)?.forEach((fn) => fn(m.status))
     } else if (m.kind === "event") {
@@ -163,8 +179,13 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     },
     status: async (agentId) => statuses.get(agentId) ?? (await call<AgentStatus | null>("agents_status", { plugin: id, agent: agentId })),
     onStatus: (agentId, listener) => listen(statusListeners, agentId, listener),
-    request: <T>(agentId: string, method: string, params?: object, options?: { timeoutMs?: number }) =>
-      call<T>("agents_request", { plugin: id, agent: agentId, method, params: params ?? null, timeoutMs: options?.timeoutMs ?? null }),
+    request: async <T>(agentId: string, method: string, params?: object, options?: { timeoutMs?: number }) => {
+      const ticket = crypto.randomUUID()
+      const result = await call<T>("agents_request", { plugin: id, agent: agentId, method, params: params ?? null, timeoutMs: options?.timeoutMs ?? null, ticket })
+      // Ответ есть: метка уже отправлена в канал до него, ждём лишь доставки событий перед ней.
+      await replyMark(ticket)
+      return result
+    },
     onEvent: (agentId, listener) => listen(eventListeners, agentId, listener),
     onRequest: (agentId, listener) => listen(requestListeners, agentId, listener),
     respond: (agentId, requestId, answer) => call("agents_respond", { plugin: id, agent: agentId, id: requestId, body: answer }),

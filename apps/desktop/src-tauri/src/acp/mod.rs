@@ -414,6 +414,7 @@ impl AgentsState {
         method: &str,
         params: Value,
         timeout: Option<u64>,
+        ticket: Option<String>,
     ) -> Result<Value> {
         let params = prepare(method, params)?;
         let conn = self.live(plugin, agent).ok_or_else(|| {
@@ -421,13 +422,17 @@ impl AgentsState {
         })?;
         if NOTIFICATIONS.contains(&method) {
             conn.notify(method, params)?;
+            // Ответа агента нет: метка сразу, окно не ждёт.
+            if let Some(ticket) = ticket {
+                conn.reply_mark(&ticket);
+            }
             return Ok(Value::Null);
         }
         let timeout = timeout
             .map(Duration::from_millis)
             .unwrap_or(REQUEST_TIMEOUT)
             .min(REQUEST_TIMEOUT_MAX);
-        let result = conn.call(method, params.clone(), timeout)?;
+        let result = conn.call(method, params.clone(), timeout, ticket)?;
         // Папки, открытые агенту: в них поле ввода дополняет `@путь`.
         if WITH_CWD.contains(&method) {
             self.files.grant_session_dirs(plugin, &params);
@@ -563,6 +568,7 @@ pub async fn agents_request(
     method: String,
     params: Option<Value>,
     timeout_ms: Option<u64>,
+    ticket: Option<String>,
 ) -> Result<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<AgentsState>().request(
@@ -571,6 +577,7 @@ pub async fn agents_request(
             &method,
             params.unwrap_or(Value::Null),
             timeout_ms,
+            ticket,
         )
     })
     .await

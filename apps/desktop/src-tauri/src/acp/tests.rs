@@ -239,6 +239,7 @@ fn turn_with_events_permission_and_refused_request() {
             "session/new",
             json!({"cwd": "/tmp", "mcpServers": [{"x": 1}]}),
             None,
+            None,
         )
         .unwrap();
     assert_eq!(new["sessionId"], "s1");
@@ -255,6 +256,7 @@ fn turn_with_events_permission_and_refused_request() {
             "session/prompt",
             json!({"sessionId": "s1", "prompt": []}),
             Some(10_000),
+            Some("t1".into()),
         )
     });
     let mut seen = Vec::new();
@@ -293,6 +295,17 @@ fn turn_with_events_permission_and_refused_request() {
     );
     let done = turn.join().unwrap().unwrap();
     assert_eq!(done["stopReason"], "end_turn");
+    // Метка ответа в канале окна: после всех уведомлений хода (они уже в `seen`).
+    let mark = loop {
+        let m = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("reply mark");
+        if m["kind"] == "reply" {
+            break m;
+        }
+    };
+    assert_eq!(mark["ticket"], "t1");
+    assert!(seen.iter().all(|m| m["kind"] != "reply"));
     assert_eq!(done["_meta"]["answerId"], "perm-1");
     assert_eq!(done["_meta"]["answer"]["outcome"]["outcome"], "cancelled");
     assert_eq!(done["_meta"]["refused"], -32601);
@@ -307,19 +320,25 @@ fn turn_with_events_permission_and_refused_request() {
                 &f.id,
                 "session/cancel",
                 json!({"sessionId": "s1"}),
-                None
+                None,
+                Some("t2".into())
             )
             .unwrap(),
         Value::Null
     );
+    // Уведомление без ответа агента: метка сразу.
+    let mark = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(10)).ok())
+        .find(|m| m["kind"] == "reply")
+        .unwrap();
+    assert_eq!(mark["ticket"], "t2");
     let list = state
-        .request("agents", &f.id, "session/list", json!({}), None)
+        .request("agents", &f.id, "session/list", json!({}), None, None)
         .unwrap();
     assert_eq!(list["_meta"]["cancelled"], json!(["s1"]));
 
     // Ошибка агента с его кодом.
     let err = state
-        .request("agents", &f.id, "session/set_mode", json!({}), None)
+        .request("agents", &f.id, "session/set_mode", json!({}), None, None)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::Agent);
     assert_eq!(err.agent.unwrap()["code"], -32601);
@@ -332,6 +351,7 @@ fn turn_with_events_permission_and_refused_request() {
             "session/list",
             json!({"slow": true}),
             Some(200),
+            None,
         )
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::Timeout);
@@ -362,6 +382,7 @@ fn reload_keeps_the_process_and_disconnect_kills_the_group() {
             "session/prompt",
             json!({"sessionId": "s1"}),
             Some(5000),
+            None,
         );
     });
     let m = rx.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -374,7 +395,7 @@ fn reload_keeps_the_process_and_disconnect_kills_the_group() {
     );
     assert_eq!(
         state
-            .request("agents", &f.id, "session/list", json!({}), None)
+            .request("agents", &f.id, "session/list", json!({}), None, None)
             .unwrap_err()
             .code,
         ErrorCode::Disconnected
@@ -394,6 +415,7 @@ fn crash_is_reported_and_connect_restarts() {
             &f.id,
             "session/delete",
             json!({"sessionId": "s1"}),
+            None,
             None,
         )
         .unwrap_err();
@@ -777,6 +799,7 @@ fn live_agent_turn() {
             "session/new",
             json!({"cwd": work}),
             Some(120_000),
+            None,
         )
         .unwrap();
     let session = new["sessionId"].as_str().unwrap().to_string();
@@ -787,6 +810,7 @@ fn live_agent_turn() {
             "session/prompt",
             json!({"sessionId": session, "prompt": [{"type": "text", "text": "Reply with the single word: pong"}]}),
             Some(300_000),
+            None,
         )
         .unwrap();
     let text: String = rx
@@ -808,6 +832,7 @@ fn live_agent_turn() {
         &id,
         "session/delete",
         json!({"sessionId": session}),
+        None,
         None,
     );
     println!("delete: {deleted:?}");

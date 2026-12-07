@@ -5,7 +5,10 @@
 //! Свои потоки на процесс (чтение stdout, хвост stderr, ожидание выхода), без tokio.
 //! Процесс запускается своей группой: закрытие убивает и его потомков (`pi-acp` → `pi`).
 //!
-//! В окно уходят сообщения `{kind: "status" | "event" | "request", …}`. Запросы агента к клиенту
+//! В окно уходят сообщения `{kind: "status" | "event" | "request" | "reply", …}`. `reply`: метка
+//! ответа агента на запрос окна (`ticket` из `agents_request`), идёт в том же канале после всех
+//! уведомлений, пришедших до ответа. Ответ `invoke` и канал окна доставляются разными путями, и
+//! ответ может обогнать хвост уведомлений (повтор истории `session/load`): окно ждёт метку. Запросы агента к клиенту
 //! из списка (`AGENT_REQUESTS`) ждут ответа плагина, прочие сразу получают `-32601`.
 //! Текст сообщений в журнал не пишется: только метод, итог, длительность и id сессии.
 
@@ -62,7 +65,14 @@ pub struct Status {
     pub busy: bool,
 }
 
-type Pending = HashMap<u64, Sender<std::result::Result<Value, AgentError>>>;
+/// Ждущие ответа запросы: куда отдать ответ и метка окна (`reply`), если она нужна.
+type Pending = HashMap<
+    u64,
+    (
+        Sender<std::result::Result<Value, AgentError>>,
+        Option<String>,
+    ),
+>;
 
 pub struct Conn {
     label: String,
@@ -154,7 +164,7 @@ impl Conn {
             },
             "clientInfo": { "name": "nakama", "version": env!("CARGO_PKG_VERSION") },
         });
-        match conn.call("initialize", init, INITIALIZE_TIMEOUT) {
+        match conn.call("initialize", init, INITIALIZE_TIMEOUT, None) {
             Ok(r) => {
                 let mut s = conn.status.lock().unwrap();
                 if s.state == State::Starting {
@@ -197,6 +207,11 @@ impl Conn {
         *self.sink.lock().unwrap() = Some(sink);
     }
 
+    /// Метка `reply` в канал окна (`ticket` из `agents_request`).
+    pub fn reply_mark(&self, ticket: &str) {
+        self.emit(json!({ "kind": "reply", "ticket": ticket }));
+    }
+
     fn emit(&self, message: Value) {
         let mut sink = self.sink.lock().unwrap();
         // Окно закрыто или перезагружено: ждём нового подключения.
@@ -229,11 +244,17 @@ impl Conn {
             })
     }
 
-    /// Запрос агенту и ожидание ответа.
-    pub fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+    /// Запрос агенту и ожидание ответа. `ticket`: метка `reply` в канал окна, когда ответ придёт.
+    pub fn call(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        ticket: Option<String>,
+    ) -> Result<Value> {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (reply, rx) = mpsc::channel();
-        self.pending.lock().unwrap().insert(id, reply);
+        self.pending.lock().unwrap().insert(id, (reply, ticket));
         let prompt = method == "session/prompt";
         if prompt && self.prompts.fetch_add(1, Ordering::SeqCst) == 0 {
             self.set_busy(true);
@@ -379,9 +400,13 @@ impl Conn {
             // Ответ на наш запрос.
             (None, Some(id)) => {
                 let Some(n) = id.as_u64() else { return };
-                let Some(reply) = self.pending.lock().unwrap().remove(&n) else {
+                let Some((reply, ticket)) = self.pending.lock().unwrap().remove(&n) else {
                     return;
                 };
+                // Метка в канал окна до ответа: уведомления до неё уже ушли тем же каналом.
+                if let Some(ticket) = ticket {
+                    self.reply_mark(&ticket);
+                }
                 let result = match message.get("error") {
                     Some(error) => Err(AgentError::agent(error.clone())),
                     None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
