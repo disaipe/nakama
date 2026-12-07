@@ -63,6 +63,14 @@ test("свёрнутая группа: последние три и важные
   assert.equal(previewSessions(list, () => false, previewLimit("active")).shown.length, 1)
 })
 
+test("свёрнутая группа: активная сессия из первой тройки не открывает следующую", () => {
+  const list = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, pinned: false }))
+  const ids = (sticky: (x: { id: string }) => boolean) => previewSessions(list, sticky).shown.map((x) => x.id)
+  assert.deepEqual(ids(() => false), ["a", "b", "c"])
+  assert.deepEqual(ids((x) => x.id === "b"), ["a", "b", "c"])
+  assert.deepEqual(ids((x) => x.id === "b" || x.id === "e"), ["a", "b", "c", "e"])
+})
+
 test("TreeSettings: сворачивание, «Показать ещё» и режим в настройках", () => {
   const store = new Map<string, unknown>()
   let changes = 0

@@ -27,13 +27,14 @@ export function previewLimit(mode: SessionsShown): number {
 }
 
 /**
- * Свёрнутый список группы: закреплённые и «живые» (работают, открыты во вкладке) видны всегда,
- * из остальных первые `limit`; порядок списка не меняется. `hidden`: сколько скрыто. Одну
- * сессию не прячем: строка «Показать ещё 1» заняла бы столько же места.
+ * Свёрнутый список группы: закреплённые и первые `limit` остальных по порядку списка видны всегда,
+ * «живые» (работают, открыты во вкладке) ниже них тоже; порядок списка не меняется. «Живая» сессия
+ * среди первых `limit` занимает своё место: открыв видимую сессию, список не прибавляет следующую.
+ * `hidden`: сколько скрыто. Одну сессию не прячем: строка «Показать ещё 1» заняла бы столько же места.
  */
 export function previewSessions<S extends { id: string; pinned: boolean }>(sessions: S[], sticky: (s: S) => boolean, limit = PREVIEW_COUNT): { shown: S[]; hidden: number } {
   let rest = 0
-  const shown = sessions.filter((s) => s.pinned || sticky(s) || rest++ < limit)
+  const shown = sessions.filter((s) => s.pinned || rest++ < limit || sticky(s))
   const hidden = sessions.length - shown.length
   return hidden > 1 ? { shown, hidden } : { shown: sessions, hidden: 0 }
 }
