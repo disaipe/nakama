@@ -3,7 +3,7 @@
  * своё имя и закрепление. Чистые функции без `ctx` (кроме `TreeSettings`), с модульными тестами.
  */
 import { nestBranches } from "./hermes/branches.ts"
-import { splitByLane, type Lane } from "./hermes/projects-model.ts"
+import { moveProject, PROJECT_SORTS, splitByLane, type Lane, type Project, type ProjectSort } from "./hermes/projects-model.ts"
 import type { SessionStatus } from "./session-status.ts"
 
 /** Сколько последних сессий видно в свёрнутой группе (как в Hermes desktop). */
@@ -69,6 +69,8 @@ export interface TreeProject {
   folders: string[]
   /** Основной каталог репозитория и worktree: полосы внутри группы. */
   lanes: Lane[]
+  /** Проект Hermes целиком (папки с основной, цвет, значок): меню правки проекта. */
+  hermes?: Project
 }
 
 /** Чем дерево делит сессии сверх папок: проекты, источники, полосы worktree. */
@@ -78,6 +80,12 @@ export interface TreeGrouping {
   splitSources: boolean
   /** Полосы worktree внутри проекта (если их две и больше). */
   byLane: boolean
+  /** Порядок групп (кроме источников): по активности (по умолчанию), по имени, вручную. */
+  sort?: ProjectSort
+  /** Ручной порядок: ключи групп (`project:…`, `dir:…`); новых в нём нет: они сверху по активности. */
+  order?: readonly string[]
+  /** Скрытые проекты (ключи `TreeProject.key`): не видны вместе со своими сессиями, и в поиске. */
+  hidden?: readonly string[]
 }
 
 const inside = (cwd: string, folder: string) => {
@@ -117,20 +125,25 @@ export function matchesQuery(s: TreeSession, query: string): boolean {
 /**
  * Сессии по группам: проект (папка сессии под его папкой), иначе папка; с `splitSources` сессии
  * внешних источников своими группами в конце. Внутри закреплённые сверху, затем по активности,
- * ветки сразу под родителем. Группы по самой свежей сессии, при равенстве по имени. Поиск
- * оставляет только совпавшие (пустых групп нет).
+ * ветки сразу под родителем. Группы по `grouping.sort`: по самой свежей сессии (при равенстве по
+ * имени), по имени или вручную. Проекты без сессий видны (в них можно начать сессию), кроме поиска:
+ * поиск оставляет только совпавшие. Сессий скрытого проекта не видно нигде.
  */
 export function folderGroups<S extends TreeSession>(sessions: readonly S[], query = "", grouping?: TreeGrouping): TreeGroup<S>[] {
   const groups = new Map<string, TreeGroup<S>>()
+  const hidden = new Set(grouping?.hidden ?? [])
+  const searching = !!query.trim()
+  if (!searching) for (const p of grouping?.projects ?? []) if (!hidden.has(p.key)) groups.set(`project:${p.key}`, { key: `project:${p.key}`, cwd: p.path, project: p, sessions: [] })
   for (const s of sessions) {
     if (!matchesQuery(s, query)) continue
     const project = grouping ? projectOf(grouping.projects, s.cwd) : null
-    const g: Omit<TreeGroup<S>, "sessions"> =
-      grouping?.splitSources && s.source
-        ? { key: `source:${s.source}`, cwd: "", source: s.source }
-        : project
-          ? { key: `project:${project.key}`, cwd: project.path, project }
-          : { key: `dir:${s.cwd}`, cwd: s.cwd }
+    const split = grouping?.splitSources && s.source
+    if (!split && project && hidden.has(project.key)) continue
+    const g: Omit<TreeGroup<S>, "sessions"> = split
+      ? { key: `source:${s.source}`, cwd: "", source: s.source }
+      : project
+        ? { key: `project:${project.key}`, cwd: project.path, project }
+        : { key: `dir:${s.cwd}`, cwd: s.cwd }
     const at = groups.get(g.key) ?? { ...g, sessions: [] }
     at.sessions.push(s)
     groups.set(g.key, at)
@@ -138,11 +151,26 @@ export function folderGroups<S extends TreeSession>(sessions: readonly S[], quer
   const order = (a: S, b: S) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
   const latest = (list: S[]) => list.reduce((m, s) => Math.max(m, s.lastActive), 0)
   const name = (g: TreeGroup<S>) => g.project?.name ?? g.source ?? folderName(g.cwd)
+  const byName = (a: TreeGroup<S>, b: TreeGroup<S>) => name(a).localeCompare(name(b), undefined, { numeric: true, sensitivity: "base" })
+  const byActivity = (a: TreeGroup<S>, b: TreeGroup<S>) => latest(b.sessions) - latest(a.sessions) || byName(a, b)
+  const rank = new Map((grouping?.order ?? []).map((k, i) => [k, i]))
+  const compare =
+    grouping?.sort === "name"
+      ? byName
+      : grouping?.sort === "manual"
+        ? (a: TreeGroup<S>, b: TreeGroup<S>) => (rank.get(a.key) ?? -1) - (rank.get(b.key) ?? -1) || byActivity(a, b)
+        : byActivity
   const parents = new Map(sessions.flatMap((s) => (s.parent ? [[s.id, s.parent] as [string, string]] : [])))
   return [...groups.values()]
     .map((g) => ({ ...g, sessions: nestBranches(g.sessions.sort(order), parents) }))
-    .sort((a, b) => Number(!!a.source) - Number(!!b.source) || (a.source && b.source ? a.source.localeCompare(b.source) : latest(b.sessions) - latest(a.sessions) || name(a).localeCompare(name(b))))
+    .sort((a, b) => Number(!!a.source) - Number(!!b.source) || (a.source && b.source ? a.source.localeCompare(b.source) : compare(a, b)))
 }
+
+/** Ключи переставляемых групп (все, кроме источников) в показанном порядке. */
+export const movableGroups = (groups: readonly TreeGroup<TreeSession>[]) => groups.flatMap((g) => (g.source ? [] : [g.key]))
+
+/** Ручной порядок после перетаскивания или «Выше»/«Ниже» (`moveProject` Hermes на ключах групп). */
+export { moveProject as moveGroup, shiftProject as shiftGroup, PROJECT_SORTS as GROUP_SORTS, type ProjectSort as GroupSort } from "./hermes/projects-model.ts"
 
 /** Полосы проекта для показанных строк (`null`: без полос). */
 export function groupLanes<S extends TreeSession>(group: TreeGroup<S>, rows: S[], grouping?: TreeGrouping): { lane: Lane | null; sessions: S[] }[] | null {
@@ -239,6 +267,42 @@ export class TreeSettings {
 
   setHiddenSources(list: string[]) {
     this.settings.set("hiddenSources", list)
+    this.changed()
+  }
+
+  /** Порядок групп («Вид» → «Порядок групп»), как «Порядок проектов» у hermes. */
+  sort(): ProjectSort {
+    const v = this.settings.get<string>("projectSort", "activity")
+    return (PROJECT_SORTS as readonly string[]).includes(v) ? (v as ProjectSort) : "activity"
+  }
+
+  /** Сменить порядок; ручной начинается с того, что видно сейчас (`shown`). */
+  setSort(sort: ProjectSort, shown: string[]) {
+    if (sort === "manual") this.settings.set("projectOrder", moveProject(this.order(), shown, "", "", false))
+    this.settings.set("projectSort", sort)
+    this.changed()
+  }
+
+  order(): string[] {
+    return this.settings.get<string[]>("projectOrder", [])
+  }
+
+  /** Перетаскивание и «Выше»/«Ниже»: порядок становится ручным. */
+  reorder(order: string[]) {
+    this.settings.set("projectOrder", order)
+    this.settings.set("projectSort", "manual")
+    this.changed()
+  }
+
+  /** Скрытые проекты (ключи `TreeProject.key`). */
+  hiddenProjects(): string[] {
+    const v = this.settings.get<unknown>("hiddenProjects", [])
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []
+  }
+
+  setProjectHidden(key: string, on: boolean) {
+    const rest = this.hiddenProjects().filter((x) => x !== key)
+    this.settings.set("hiddenProjects", on ? [...rest, key] : rest)
     this.changed()
   }
 

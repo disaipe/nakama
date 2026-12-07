@@ -1,26 +1,20 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { sidebarPx, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   ArchiveIcon,
-  ArrowDownIcon,
   MailCheckIcon,
   MailIcon,
   ArrowDownUpIcon,
   EyeIcon,
-  ArrowUpIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
   ClockIcon,
   CopyIcon,
   EyeOffIcon,
   FolderIcon,
-  FolderInputIcon,
-  FolderMinusIcon,
   FolderOpenIcon,
   FolderPlusIcon,
-  CircleSlashIcon,
-  PaletteIcon,
   FolderGit2Icon,
   GitBranchIcon,
   HomeIcon,
@@ -32,7 +26,6 @@ import {
   RadioTowerIcon,
   ServerIcon,
   SquareArrowOutUpRightIcon,
-  StarIcon,
   Trash2Icon,
   UserIcon,
 } from "lucide-react"
@@ -56,7 +49,8 @@ import {
   type Lane,
   type Project,
 } from "./projects-model.ts"
-import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "@nakama/agent-chat/hermes/project-look.tsx"
+import { projectIcon } from "@nakama/agent-chat/hermes/project-look.tsx"
+import { dndHandlers, dropLook, moveToProjectMenu, projectMenu, useGroupDnd, type GroupDnd, type GroupPlace } from "@nakama/agent-chat/hermes/project-menu.ts"
 import { HERMES_SOURCE, knownSources, sourceKey, sourceLabel, toggleSource, visibleSessions } from "./sources.ts"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 
@@ -64,23 +58,6 @@ const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
   "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 const activeRow = "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-
-/** Перетаскивание заголовка проекта: что тянут и куда упадёт (перед/после проекта). */
-interface ProjectDnd {
-  dragging: string | null
-  drop: { id: string; after: boolean } | null
-  start: (id: string) => void
-  over: (id: string, after: boolean) => void
-  end: () => void
-  /** Отпустили над проектом: новый ручной порядок. */
-  finish: (target: string, after: boolean) => void
-}
-
-/** Место проекта в видимом списке для «Выше»/«Ниже»; `null`: переставлять нельзя (поиск, «Без проекта»). */
-interface ProjectPlace {
-  index: number
-  shown: string[]
-}
 
 /** Секция «Сессии»: дерево проектов Hermes (по последней активности), внутри закреплённые сверху. */
 export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
@@ -264,15 +241,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
         status === "unread"
           ? { label: t("markRead"), icon: MailCheckIcon, onSelect: () => agent.setUnread(s.id, false) }
           : { label: t("markUnread"), icon: MailIcon, onSelect: () => agent.setUnread(s.id, true) },
-        ...(projects.length
-          ? [
-              {
-                label: t("project.move"),
-                icon: FolderInputIcon,
-                items: projects.map((p) => ({ label: p.name, checked: agent.sessionProject.get(s.id) === p.id, onSelect: () => void agent.moveToProject(s.id, p.id) })),
-              },
-            ]
-          : []),
+        ...moveToProjectMenu(t, projects, agent.sessionProject.get(s.id) ?? null, (id) => void agent.moveToProject(s.id, id)),
         { label: t("archive"), icon: ArchiveIcon, onSelect: () => void agent.archive(s.id) },
         { type: "separator" },
         { label: t("remove.menu"), icon: Trash2Icon, danger: true, shortcut: "Del", onSelect: () => void agent.remove(s.id) },
@@ -346,8 +315,8 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     open: boolean
     /** Свёрнутый проект: самое громкое состояние его сессий (точка на заголовке). */
     hiddenStatus: SessionStatus
-    place: ProjectPlace | null
-    dnd: ProjectDnd
+    place: GroupPlace | null
+    dnd: GroupDnd
   }) {
     const t = useT(ctx)
     const key = project?.id ?? "__none__"
@@ -363,90 +332,31 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     }
     const menu = (e: MouseEvent, p: Project): MenuItem[] => {
       e.preventDefault()
-      const folders: MenuItem[] = p.folders.map((f) => ({
-        label: f.path,
-        icon: f.primary ? StarIcon : FolderIcon,
-        items: [
-          // Папка на другой машине: файловым менеджером этого компьютера не открыть.
-          ...(agent.remote ? [] : [{ label: t("project.openFolder"), icon: FolderOpenIcon, onSelect: () => void agent.openFolder(f.path) }]),
-          { label: t("project.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, f.path, "pathCopied") },
-          { type: "separator" },
-          { label: t("project.setPrimary"), icon: StarIcon, disabled: f.primary, onSelect: () => void agent.setProjectPrimary(p.id, f.path) },
-          { label: t("project.removeFolder"), icon: FolderMinusIcon, danger: true, disabled: p.folders.length < 2, onSelect: () => void agent.removeProjectFolder(p.id, f.path) },
-        ],
-      }))
-      const shift = (delta: -1 | 1) => place && agent.reorderProjects(shiftProject(agent.projectView().order, place.shown, p.id, delta))
-      return [
-        { label: t("project.newSession"), icon: PlusIcon, onSelect: () => agent.newDraftIn(p.id) },
-        { label: t("project.rename"), icon: PencilIcon, shortcut: "F2", onSelect: () => agent.startRenameProject(p.id) },
-        { label: t("project.moveUp"), icon: ArrowUpIcon, disabled: !place || place.index === 0, onSelect: () => shift(-1) },
-        { label: t("project.moveDown"), icon: ArrowDownIcon, disabled: !place || place.index === place.shown.length - 1, onSelect: () => shift(1) },
-        {
-          label: t("project.color"),
-          icon: PaletteIcon,
-          items: [
-            { label: t("project.noColor"), icon: CircleSlashIcon, checked: !p.color, onSelect: () => void agent.setProjectLook(p.id, { color: null }) },
-            { type: "separator" },
-            ...PROJECT_COLORS.map((c, i) => ({ label: t(`color.${i}`), icon: colorSwatch(c), checked: p.color === c, onSelect: () => void agent.setProjectLook(p.id, { color: c }) })),
-          ],
-        },
-        {
-          label: t("project.icon"),
-          icon: projectIcon(p.icon) ?? FolderIcon,
-          items: [
-            { label: t("project.noIcon"), icon: FolderIcon, checked: !p.icon, onSelect: () => void agent.setProjectLook(p.id, { icon: null }) },
-            { type: "separator" },
-            ...PROJECT_ICONS.map(([name, Icon]) => ({ label: t(`icon.${name}`), icon: Icon, checked: p.icon === name, onSelect: () => void agent.setProjectLook(p.id, { icon: name }) })),
-          ],
-        },
-        { label: t("project.folders"), icon: FolderIcon, items: [...folders, { type: "separator" }, { label: t("project.addFolder"), icon: FolderPlusIcon, onSelect: () => void agent.addProjectFolder(p.id) }] },
-        { label: t("project.hide"), icon: EyeOffIcon, onSelect: () => agent.setProjectHidden(p.id, true) },
-        { label: t("project.archive"), icon: ArchiveIcon, onSelect: () => void agent.archiveProject(p.id) },
-        { type: "separator" },
-        { label: t("project.delete"), icon: Trash2Icon, danger: true, onSelect: () => void agent.deleteProject(p.id) },
-      ]
+      return projectMenu(t, p, place, {
+        newSession: () => agent.newDraftIn(p.id),
+        startRename: () => agent.startRenameProject(p.id),
+        shift: (delta) => place && agent.reorderProjects(shiftProject(agent.projectView().order, place.shown, p.id, delta)),
+        setLook: (look) => void agent.setProjectLook(p.id, look),
+        // Папка на другой машине: файловым менеджером этого компьютера не открыть.
+        openFolder: agent.remote ? undefined : (path) => void agent.openFolder(path),
+        copyPath: (path) => void copyText(ctx, path, "pathCopied"),
+        setPrimary: (path) => void agent.setProjectPrimary(p.id, path),
+        removeFolder: (path) => void agent.removeProjectFolder(p.id, path),
+        addFolder: () => void agent.addProjectFolder(p.id),
+        hide: () => agent.setProjectHidden(p.id, true),
+        archive: () => void agent.archiveProject(p.id),
+        remove: () => void agent.deleteProject(p.id),
+      })
     }
-    // Половина строки под указателем: верхняя: встать перед проектом, нижняя: после.
-    const afterOf = (e: DragEvent) => {
-      const r = e.currentTarget.getBoundingClientRect()
-      return e.clientY > r.top + r.height / 2
-    }
-    const target = project && place && dnd.dragging && dnd.dragging !== project.id
-    const drop = project && dnd.drop?.id === project.id ? (dnd.drop.after ? "after" : "before") : undefined
+    const look = dropLook(dnd, project?.id ?? null)
+    const drag = dndHandlers(dnd, project?.id ?? null, !!place, project?.name ?? "")
     return (
-      <div
-        className={cn(
-          "group/project relative",
-          drop && "before:pointer-events-none before:absolute before:inset-x-1 before:h-0.5 before:rounded-full before:bg-sidebar-ring",
-          drop === "before" ? "before:-top-px" : "before:-bottom-px",
-          project && dnd.dragging === project.id && "opacity-50",
-        )}
-        data-hermes-project={key}
-        data-drop={drop}
-        onDragOver={(e) => {
-          if (!target) return
-          e.preventDefault()
-          e.dataTransfer.dropEffect = "move"
-          dnd.over(project.id, afterOf(e))
-        }}
-        onDrop={(e) => {
-          if (!target) return
-          e.preventDefault()
-          dnd.finish(project.id, afterOf(e))
-        }}
-      >
+      <div className={cn("group/project relative", look.className)} data-hermes-project={key} data-drop={look.drop} {...drag.wrapper}>
         <button
           type="button"
           className={cn(row, "pr-7 text-xs font-medium text-muted-foreground")}
           aria-expanded={open}
-          draggable={!!(project && place)}
-          onDragStart={(e) => {
-            if (!project || !place) return
-            e.dataTransfer.effectAllowed = "move"
-            e.dataTransfer.setData("text/plain", project.name)
-            dnd.start(project.id)
-          }}
-          onDragEnd={() => dnd.end()}
+          {...drag.source}
           onClick={() => agent.toggleProject(key)}
           onKeyDown={(e) => {
             if (project && e.key === "F2") {
@@ -584,23 +494,7 @@ export function createSessionsSection(ctx: PluginContext, profiles: Profiles) {
     const shown = groups?.flatMap((g) => (g.project ? [g.project.id] : [])) ?? []
     const showAll = searching || agent.showAllSessions()
     const expanded = new Set(agent.expanded())
-    const [dragging, setDragging] = useState<string | null>(null)
-    const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
-    const dnd: ProjectDnd = {
-      dragging,
-      drop,
-      start: (id) => setDragging(id),
-      over: (id, after) => (drop?.id !== id || drop.after !== after) && setDrop({ id, after }),
-      end: () => {
-        setDragging(null)
-        setDrop(null)
-      },
-      finish: (target, after) => {
-        if (dragging) agent.reorderProjects(moveProject(view.order, shown, dragging, target, after))
-        setDragging(null)
-        setDrop(null)
-      },
-    }
+    const dnd = useGroupDnd((id, target, after) => agent.reorderProjects(moveProject(view.order, shown, id, target, after)))
     const s = agent.status
     const state = agent.connectError ? "failed" : (s?.state ?? "connecting")
     // Подключение сворачивается, как проект (запоминается; поиск раскрывает).

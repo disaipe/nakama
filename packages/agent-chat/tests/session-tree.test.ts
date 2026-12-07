@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { countWork, isUnread, nextMarks, sessionStatus } from "../src/session-status.ts"
-import { folderGroups, folderName, groupLanes, projectOf, type TreeGrouping, type TreeProject, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, toggleHidden, TreeSettings, type TreeSession } from "../src/session-tree.ts"
+import { folderGroups, folderName, groupLanes, movableGroups, moveGroup, shiftGroup, projectOf, type TreeGrouping, type TreeProject, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, toggleHidden, TreeSettings, type TreeSession } from "../src/session-tree.ts"
 
 const s = (id: string, cwd: string, lastActive: number, extra: Partial<TreeSession> = {}): TreeSession => ({ id, title: id, cwd, pinned: false, lastActive, ...extra })
 
@@ -125,6 +125,8 @@ test("проекты: сессии любого агента под папкой
     [
       ["dir:/w/other", ["pi1/e"]],
       ["project:fo", ["hermes-local/a", "hermes-local/f", "pi1/b", "hermes-local/c"]],
+      // Проект без сессий виден (в нём можно начать сессию), после проектов с сессиями.
+      ["project:agent", []],
       ["source:cron", ["hermes-local/d"]],
     ],
   )
@@ -135,6 +137,49 @@ test("проекты: сессии любого агента под папкой
   ])
   // Без отдельных источников: cron в группе проекта; без полос: одной группой.
   const plain = folderGroups([s("hermes-local/d", "/w/fo", 90, { source: "cron" })], "", { ...grouping, splitSources: false, byLane: false })
-  assert.deepEqual(plain.map((g) => g.key), ["project:fo"])
+  assert.deepEqual(plain.map((g) => g.key), ["project:fo", "project:agent"])
   assert.equal(groupLanes(plain[0]!, plain[0]!.sessions, { ...grouping, byLane: false }), null)
+})
+
+test("порядок групп: по имени, вручную (новые сверху), скрытый проект не виден нигде, пустые проекты не в поиске", () => {
+  const grouping: TreeGrouping = { projects: [proj("zeta", ["/w/z"]), proj("alpha", ["/w/a"]), proj("empty", ["/w/e"])], splitSources: true, byLane: false }
+  const list = [s("z1", "/w/z", 30), s("a1", "/w/a", 10), s("o1", "/w/other", 20), s("c1", "/w/a", 90, { source: "cron" })]
+  const keys = (g: TreeGrouping, q = "") => folderGroups(list, q, g).map((x) => x.key)
+  assert.deepEqual(keys(grouping), ["project:zeta", "dir:/w/other", "project:alpha", "project:empty", "source:cron"])
+  assert.deepEqual(keys({ ...grouping, sort: "name" }), ["project:alpha", "project:empty", "dir:/w/other", "project:zeta", "source:cron"])
+  // Вручную: сохранённый порядок; группы, которых в нём нет, сверху по активности.
+  assert.deepEqual(keys({ ...grouping, sort: "manual", order: ["project:alpha", "project:zeta"] }), ["dir:/w/other", "project:empty", "project:alpha", "project:zeta", "source:cron"])
+  // Скрытый проект: ни группы, ни его сессий (и в поиске), в «папку» сессии не уходят.
+  assert.deepEqual(keys({ ...grouping, hidden: ["alpha"] }), ["project:zeta", "dir:/w/other", "project:empty", "source:cron"])
+  assert.deepEqual(keys({ ...grouping, hidden: ["alpha"] }, "a1"), [])
+  // Поиск: пустые проекты не видны.
+  assert.deepEqual(keys(grouping, "z1"), ["project:zeta"])
+  assert.deepEqual(movableGroups(folderGroups(list, "", grouping)), ["project:zeta", "dir:/w/other", "project:alpha", "project:empty"])
+})
+
+test("перестановка групп: перетаскивание и «Выше»/«Ниже», чужие ключи сохраняются в конце", () => {
+  const shown = ["project:a", "dir:/x", "project:b"]
+  assert.deepEqual(moveGroup(["gone"], shown, "project:b", "project:a", false), ["project:b", "project:a", "dir:/x", "gone"])
+  assert.deepEqual(moveGroup([], shown, "project:a", "project:b", true), ["dir:/x", "project:b", "project:a"])
+  assert.deepEqual(shiftGroup([], shown, "dir:/x", -1), ["dir:/x", "project:a", "project:b"])
+  assert.deepEqual(shiftGroup([], shown, "project:b", 1), shown)
+})
+
+test("настройки дерева: порядок групп, ручной с видимого, скрытые проекты", () => {
+  const store = new Map<string, unknown>()
+  let changes = 0
+  const view = new TreeSettings({ get: <T,>(k: string, f: T) => (store.has(k) ? (store.get(k) as T) : f), set: (k, v) => void store.set(k, v) }, () => changes++)
+  assert.equal(view.sort(), "activity")
+  view.setSort("manual", ["project:a", "dir:/x"])
+  assert.deepEqual([view.sort(), view.order()], ["manual", ["project:a", "dir:/x"]])
+  view.setSort("name", [])
+  view.reorder(["dir:/x", "project:a"])
+  assert.deepEqual([view.sort(), view.order()], ["manual", ["dir:/x", "project:a"]])
+  store.set("projectSort", "junk")
+  assert.equal(view.sort(), "activity")
+  view.setProjectHidden("a", true)
+  view.setProjectHidden("b", true)
+  view.setProjectHidden("a", false)
+  assert.deepEqual(view.hiddenProjects(), ["b"])
+  assert.ok(changes >= 5)
 })

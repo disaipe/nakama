@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { Item } from "@nakama/agent-chat/chat-model.ts"
-import { agentFiles, parseStats, sameFiles, sessionFacts } from "../src/session-stats.ts"
+import type { Item } from "../src/chat-model.ts"
+import { agentFiles, parseStats, sameFiles, sessionFacts } from "../src/hermes/session-stats.ts"
 
 // Живой ответ session.stats (Hermes, 27.11.2026).
 const LIVE = {

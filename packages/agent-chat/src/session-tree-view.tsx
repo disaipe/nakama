@@ -3,7 +3,11 @@ import { sidebarPx, useT, type MenuItem, type PluginContext } from "@nakama/plug
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import {
+  ArrowDownIcon,
+  ArrowDownUpIcon,
+  ArrowUpIcon,
   ChevronRightIcon,
+  FolderPlusIcon,
   ClockIcon,
   CopyIcon,
   EyeOffIcon,
@@ -26,19 +30,25 @@ import {
 import { copyText } from "./clipboard.ts"
 import { branchStems, type BranchStem } from "./hermes/branches.ts"
 import { projectIcon } from "./hermes/project-look.tsx"
+import { dndHandlers, dropLook, projectMenu, useGroupDnd, type GroupDnd, type GroupPlace, type ProjectMenuOps } from "./hermes/project-menu.ts"
 import type { Lane } from "./hermes/projects-model.ts"
 import { sourceLabel, toggleSource } from "./hermes/sources.ts"
 import type { SessionStatus } from "./session-status.ts"
 import {
   folderGroups,
   folderName,
+  GROUP_SORTS,
   groupLanes,
   loudest,
+  moveGroup,
+  movableGroups,
+  shiftGroup,
   previewLimit,
   previewSessions,
   SESSIONS_SHOWN,
   type TreeGroup,
   type TreeGrouping,
+  type TreeProject,
   type TreeSession,
   type TreeSettings,
 } from "./session-tree.ts"
@@ -48,6 +58,20 @@ const row =
   "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-2 text-left text-sm text-sidebar-foreground outline-none " +
   "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
 const activeRow = "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+
+/**
+ * Проекты (у Hermes; данные хранит Hermes): меню правки, имя прямо в строке, новый проект. Сдвиг,
+ * «Скрыть» (настройки плагина) и «Новая сессия» дерево делает само.
+ */
+export interface SessionTreeProjects {
+  ops: (p: TreeProject) => Omit<ProjectMenuOps, "shift" | "hide" | "newSession" | "startRename">
+  /** Проект в режиме переименования (`TreeProject.key`). */
+  renaming: string | null
+  startRename: (key: string | null) => void
+  rename: (key: string, name: string) => void
+  /** «Новый проект из папки»; нет: кнопки нет. */
+  create?: () => void
+}
 
 /** Что дерево умеет делать с сессией: даёт плагин (хранилище агента). */
 export interface SessionTreeActions {
@@ -96,6 +120,7 @@ export interface SessionTreeProps<S extends TreeSession> {
   grouping?: TreeGrouping
   /** Все известные внешние источники (и скрытые): фильтр «Вида» → «Источники». */
   sources?: string[]
+  projects?: SessionTreeProjects
 }
 
 /**
@@ -106,7 +131,14 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
   const { ctx, testPrefix, view, actions } = p
   const t = useT(ctx)
   const searching = !!p.query.trim()
-  const groups = folderGroups(p.sessions, p.query, p.grouping)
+  // Порядок групп и скрытые проекты: настройки плагина («Вид», меню группы).
+  const grouping: TreeGrouping = { projects: [], splitSources: false, byLane: false, ...p.grouping, sort: view.sort(), order: view.order(), hidden: view.hiddenProjects() }
+  const groups = folderGroups(p.sessions, p.query, grouping)
+  // Переставляемые группы по порядку: от них «Выше»/«Ниже» и перетаскивание (при поиске нельзя: видна часть).
+  const shown = movableGroups(groups)
+  const dnd = useGroupDnd((id, target, after) => view.reorder(moveGroup(view.order(), shown, id, target, after)))
+  const shift = (key: string, delta: -1 | 1) => view.reorder(shiftGroup(view.order(), shown, key, delta))
+  const hiddenProjects = (p.grouping?.projects ?? []).filter((x) => view.hiddenProjects().includes(x.key))
   const collapsed = new Set(view.collapsed())
   const expanded = new Set(view.expanded())
   const mode = view.shown()
@@ -137,6 +169,26 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
         icon: EyeIcon,
         items: SESSIONS_SHOWN.map((m) => ({ label: t(`tree.view.sessions.${m}`), checked: mode === m, onSelect: () => view.setShown(m) })),
       },
+      {
+        label: t("tree.view.sort"),
+        icon: ArrowDownUpIcon,
+        items: GROUP_SORTS.map((sort) => ({ label: t(`view.sort.${sort}`), checked: view.sort() === sort, onSelect: () => view.setSort(sort, shown) })),
+      },
+      ...(p.projects
+        ? ([
+            { type: "separator" },
+            {
+              label: t("project.hidden"),
+              icon: EyeOffIcon,
+              items: [
+                ...hiddenProjects.map((x) => ({ label: x.name, icon: projectIcon(x.icon) ?? FolderIcon, onSelect: () => view.setProjectHidden(x.key, false) })),
+                ...(hiddenProjects.length > 1
+                  ? ([{ type: "separator" }, { label: t("project.unhideAll"), icon: EyeIcon, onSelect: () => hiddenProjects.forEach((x) => view.setProjectHidden(x.key, false)) }] as MenuItem[])
+                  : []),
+              ],
+            },
+          ] as MenuItem[])
+        : []),
     ])
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-testid={`${testPrefix}-sessions`}>
@@ -156,6 +208,19 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
             <ListFilterIcon className="size-4" />
           </button>
         </Tip>
+        {p.projects?.create && (
+          <Tip content={t("project.create")}>
+            <button
+              type="button"
+              className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+              aria-label={t("project.create")}
+              data-testid={`${testPrefix}-project-create`}
+              onClick={p.projects.create}
+            >
+              <FolderPlusIcon className="size-4" />
+            </button>
+          </Tip>
+        )}
       </div>
       {p.notice}
       {groups.length === 0 && !p.notice && (
@@ -189,18 +254,45 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
               const stems = branchStems(list, parents)
               return list.map((s) => item(s, stems.get(s.id) ?? null, deep))
             }
+            const place = !searching && !g.source ? { index: shown.indexOf(g.key), shown } : null
+            const project = g.project
+            const projects = p.projects
+            const menu =
+              project?.hermes && projects
+                ? projectMenu(t, project.hermes, place, {
+                    ...projects.ops(project),
+                    newSession: () => actions.newIn(g.cwd),
+                    startRename: () => projects.startRename(project.key),
+                    shift: (delta) => shift(g.key, delta),
+                    hide: () => view.setProjectHidden(project.key, true),
+                  })
+                : null
             return (
               <li key={g.key}>
-                <GroupHeader
-                  ctx={ctx}
-                  group={g}
-                  count={g.sessions.length}
-                  open={open}
-                  hiddenStatus={hiddenStatus}
-                  onToggle={() => view.toggle(g.key)}
-                  onNew={() => actions.newIn(g.cwd)}
-                  onHide={() => g.source && view.setHiddenSources(toggleSource(hiddenSources, g.source))}
-                />
+                {project && projects?.renaming === project.key ? (
+                  <InlineRename
+                    ctx={ctx}
+                    initial={project.name}
+                    attr={{ "data-tree-project-rename": project.key }}
+                    onDone={(v) => (v == null ? projects.startRename(null) : projects.rename(project.key, v))}
+                  />
+                ) : (
+                  <GroupHeader
+                    ctx={ctx}
+                    group={g}
+                    count={g.sessions.length}
+                    open={open}
+                    hiddenStatus={hiddenStatus}
+                    place={place}
+                    dnd={dnd}
+                    menu={menu}
+                    onShift={(delta) => shift(g.key, delta)}
+                    onRename={menu && project ? () => projects?.startRename(project.key) : undefined}
+                    onToggle={() => view.toggle(g.key)}
+                    onNew={() => actions.newIn(g.cwd)}
+                    onHide={() => g.source && view.setHiddenSources(toggleSource(hiddenSources, g.source))}
+                  />
+                )}
                 {open && (
                   <ul className="flex flex-col gap-0.5">
                     {parts
@@ -395,13 +487,22 @@ function GroupIcon<S extends TreeSession>({ group }: { group: TreeGroup<S> }) {
   })
 }
 
-/** Заголовок группы: свернуть/развернуть, «+»: новая сессия в папке группы, меню: новая сессия, путь. Источник: меню «Скрыть». */
+/**
+ * Заголовок группы: свернуть/развернуть, «+»: новая сессия в папке группы. Меню: у проекта Hermes
+ * правка проекта, у папки новая сессия, путь и «Выше»/«Ниже»; источник: «Скрыть». Группы, кроме
+ * источников, переставляются перетаскиванием (линия вставки по половине строки).
+ */
 function GroupHeader<S extends TreeSession>({
   ctx,
   group,
   count,
   open,
   hiddenStatus,
+  place,
+  dnd,
+  menu,
+  onShift,
+  onRename,
   onToggle,
   onNew,
   onHide,
@@ -411,6 +512,14 @@ function GroupHeader<S extends TreeSession>({
   count: number
   open: boolean
   hiddenStatus: SessionStatus
+  /** Место среди переставляемых; `null`: нельзя (поиск, источник). */
+  place: GroupPlace | null
+  dnd: GroupDnd
+  /** Меню проекта (готовое); нет: меню папки. */
+  menu: MenuItem[] | null
+  onShift: (delta: -1 | 1) => void
+  /** F2: переименовать проект. */
+  onRename?: () => void
   onToggle: () => void
   onNew: () => void
   /** Скрыть источник группы (фильтр «Вида»). */
@@ -419,26 +528,41 @@ function GroupHeader<S extends TreeSession>({
   const t = useT(ctx)
   const cwd = group.cwd
   const label = group.project?.name ?? (group.source ? sourceLabel(group.source) : folderName(cwd) || t("tree.noFolder"))
+  const id = group.source ? null : group.key
+  const look = dropLook(dnd, id)
+  const drag = dndHandlers(dnd, id, !!place, label)
   return (
     <div
-      className="group/project relative"
+      className={cn("group/project relative", look.className)}
       data-tree-group={group.key}
       data-cwd={cwd || undefined}
       data-tree-project={group.project?.key}
       data-tree-source={group.source}
+      data-drop={look.drop}
+      {...drag.wrapper}
     >
       <button
         type="button"
         className={cn(row, cwd && "pr-7", "text-xs font-medium text-muted-foreground")}
         aria-expanded={open}
+        {...drag.source}
         onClick={onToggle}
+        onKeyDown={(e) => {
+          if (onRename && e.key === "F2") {
+            e.preventDefault()
+            onRename()
+          }
+        }}
         onContextMenu={(e) => {
           e.preventDefault()
           if (group.source) return ctx.ui.contextMenu(e, [{ label: t("tree.hideSource", { source: label }), icon: EyeOffIcon, onSelect: onHide }])
+          if (menu) return ctx.ui.contextMenu(e, menu)
           if (!cwd) return
           ctx.ui.contextMenu(e, [
             { label: t("tree.newInFolder"), icon: PlusIcon, onSelect: onNew },
             { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, cwd, "pathCopied") },
+            { label: t("project.moveUp"), icon: ArrowUpIcon, disabled: !place || place.index === 0, onSelect: () => onShift(-1) },
+            { label: t("project.moveDown"), icon: ArrowDownIcon, disabled: !place || place.index === place.shown.length - 1, onSelect: () => onShift(1) },
           ])
         }}
       >

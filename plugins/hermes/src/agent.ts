@@ -31,12 +31,14 @@ import {
   type SlashCatalog,
 } from "./slash.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
-import { countWork, isUnread, keepSubscribed, nextMarks, parseRoster, sameRoster, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
+import { countWork, isUnread, keepSubscribed, nextMarks, sessionStatus, type LiveWork, type ReadMarks, type SessionStatus, type WorkCounts } from "./status.ts"
 
-import { EMPTY_WORK, parseWork, sameWork, type SessionWork } from "@nakama/agent-chat/work.ts"
-import { parseStats, sameStats, type SessionStats } from "./session-stats.ts"
+import type { SessionWork } from "@nakama/agent-chat/work.ts"
+import type { SessionStats } from "./session-stats.ts"
 import { matchRows, openTreeSessions } from "./tree-sessions.ts"
 import { HermesCommands, oneLine } from "@nakama/agent-chat/hermes/commands.ts"
+import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
+import { HermesLiveInfo } from "@nakama/agent-chat/hermes/live-info.ts"
 import { moveProject, PROJECT_SORTS, projectForCwd, projectLanes, toggleHidden, sessionProjects, sessionsShown, type SessionsShown, toProject, type Lane, type Project, type ProjectSort, type ProjectView } from "./projects-model.ts"
 import { branchParents } from "./branches.ts"
 import { viewKind, type OpenFile, type PathRef } from "@nakama/agent-chat/path-links.ts"
@@ -172,17 +174,20 @@ export class Agent {
   /** Вложения, ещё не отправленные, по сессиям (переживают переключение вкладок). */
   private pendingAttachments = new Map<string, Attachment[]>()
   private unsubscribe: (() => void)[] = []
-  /** Сессии, где после хода работают субагенты и фоновые процессы (`subagent.roster`). */
-  roster = new Map<string, LiveWork>()
   private rosterTimer: ReturnType<typeof setInterval> | null = null
-  /** Метод недоступен (старое ядро или Hermes): не опрашивать до переподключения. */
-  private rosterOff = false
-  /** Субагенты и фоновые процессы открытых сессий (`subagent.list` + `process.list`). */
-  private work = new Map<string, SessionWork>()
-  private workOff = false
-  /** `session.stats` по сессиям (правая панель); `statsOff`: ядро или gateway метода не знает. */
-  private stats = new Map<string, SessionStats>()
-  private statsOff = false
+  /**
+   * Фоновая работа (`subagent.roster`), субагенты и процессы открытых сессий, `session.stats`
+   * (общий код с драйвером Hermes плагина agents).
+   */
+  readonly liveInfo = new HermesLiveInfo({
+    request: (method, params, options) => this.hermes.request(method, params, options),
+    changed: () => this.changed(),
+    live: () => !this.disposed && this.connected,
+  })
+  /** Сессии, где после хода работают субагенты и фоновые процессы (`subagent.roster`). */
+  get roster(): Map<string, LiveWork> {
+    return this.liveInfo.roster
+  }
   /** Файл в панели рядом с чатом, по сессиям (у каждой вкладки чата свой). */
   private openFiles = new Map<string, OpenFile>()
   private fileRev = 0
@@ -312,73 +317,38 @@ export class Agent {
 
   private async refreshRoster() {
     if (this.disposed || !this.connected) return
-    if (!this.rosterOff) {
-      try {
-        const next = parseRoster(await this.hermes.request("subagent.roster", {}, { timeoutMs: 10_000 }))
-        if (!sameRoster(next, this.roster)) {
-          this.roster = next
-          this.changed()
-        }
-      } catch (e) {
-        if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) this.rosterOff = true
-      }
-    }
+    await this.liveInfo.refreshRoster()
     // После свежего опроса: работа сессий без вкладки могла кончиться.
     this.releaseIdle()
   }
 
   /** Субагенты и фоновые процессы сессии для строки у поля ввода (опрашивает открытый чат). */
   workOf(id: string): SessionWork {
-    return this.work.get(id) ?? EMPTY_WORK
+    return this.liveInfo.workOf(id)
   }
 
   /** `subagent.roster` сообщил о живой фоновой работе сессии (`WorkSource` пакета). */
   hasLiveWork(id: string): boolean {
-    return this.roster.has(id)
+    return this.liveInfo.hasLiveWork(id)
   }
 
   /** Перечитать работу сессии: `subagent.list` и `process.list` (нужна живая сессия: открытый чат). */
-  async refreshWork(id: string) {
-    if (this.workOff || this.disposed || !this.connected) return
-    const ask = (method: "subagent.list" | "process.list") =>
-      this.hermes.request(method, { session_id: id }, { timeoutMs: 10_000 }).catch((e: unknown) => {
-        if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) this.workOff = true
-        return null
-      })
-    const [subs, procs] = await Promise.all([ask("subagent.list"), ask("process.list")])
-    const next = parseWork(subs, procs)
-    if (sameWork(next, this.workOf(id))) return
-    if (next.subagents.length || next.processes.length) this.work.set(id, next)
-    else this.work.delete(id)
-    this.changed()
+  refreshWork(id: string) {
+    return this.liveInfo.refreshWork(id)
   }
 
   /** Сведения `/status` о сессии для правой панели; `null`: ещё не прочитаны или недоступны. */
   statsOf(id: string): SessionStats | null {
-    return this.stats.get(id) ?? null
+    return this.liveInfo.statsOf(id)
   }
 
   get statsAvailable() {
-    return !this.statsOff
+    return this.liveInfo.statsAvailable
   }
 
   /** Перечитать `session.stats`: панель открыла сессию, ход кончился, кнопка «Обновить», опрос во время хода. */
-  async refreshStats(id: string) {
-    if (this.statsOff || this.disposed || !this.connected) return
-    let next: SessionStats
-    try {
-      next = parseStats(await this.hermes.request("session.stats", { session_id: id }, { timeoutMs: 10_000 }))
-    } catch (e) {
-      // Старый бинарник (метода нет в списке ядра) или старый Hermes: дальше не спрашивать.
-      if (e instanceof HermesError && (e.code === "denied" || e.code === "gateway")) {
-        this.statsOff = true
-        this.changed()
-      }
-      return
-    }
-    if (sameStats(next, this.statsOf(id))) return
-    this.stats.set(id, next)
-    this.changed()
+  refreshStats(id: string) {
+    return this.liveInfo.refreshStats(id)
   }
 
   /**
@@ -608,9 +578,7 @@ export class Agent {
     this.status = s
     if (s.state === "connected" && was !== "connected") {
       void this.refreshList()
-      this.rosterOff = false
-      this.workOff = false
-      this.statsOff = false
+      this.liveInfo.reset()
       void this.refreshRoster()
       void this.refreshCatalog()
       this.rosterTimer ??= setInterval(() => void this.refreshRoster(), ROSTER_POLL_MS)
@@ -639,7 +607,7 @@ export class Agent {
         this.scheduleList()
         // Ход кончился, а субагенты и фоновые процессы могли остаться: не ждать опроса.
         void this.refreshRoster()
-        if (this.stats.has(id)) void this.refreshStats(id)
+        if (this.liveInfo.hasStats(id)) void this.refreshStats(id)
         this.notifyDone(id)
       }
       if (e.type === "session.info") this.patchRow(id, { running: chat.state.running })
@@ -797,21 +765,24 @@ export class Agent {
     return this.projects?.find((p) => p.id === id) ?? null
   }
 
+  /** Правка проектов: общий код с драйвером Hermes в «Агентах» (данные хранит Hermes). */
+  readonly projectOps = new HermesProjects({
+    request: (method, params, options) => this.hermes.request(method, params, options),
+    t: (key, options) => this.ctx.i18n.t(key, options),
+    pickFolder: (title) => this.pickFolder(title),
+    confirm: (options) => this.ctx.ui.confirm(options),
+    error: (title, description) => this.ctx.ui.toast(title, { kind: "error", description }),
+    refresh: () => this.refreshList(),
+    openFolder: (path) => this.ctx.hermes.openFolder(path),
+  })
+
   /** Новый проект: папка в системном диалоге, имя по имени папки (сразу можно переименовать). */
   async createProject() {
-    const t = this.ctx.i18n.t
-    const path = await this.pickFolder(t("project.pickFolder"))
-    if (!path) return
-    const name = path.replace(/\/+$/, "").split("/").pop() || path
-    await this.projectCall("errors.project", async () => {
-      const r = await this.hermes.request<{ project?: unknown }>("projects.create", { name, folders: [path], primary_path: path })
-      const created = toProject(r.project)
-      await this.refreshList()
-      if (created) {
-        this.ctx.settings.set("collapsedProjects", this.collapsed().filter((x) => x !== created.id))
-        this.startRenameProject(created.id)
-      }
-    })
+    const created = await this.projectOps.create()
+    if (created) {
+      this.ctx.settings.set("collapsedProjects", this.collapsed().filter((x) => x !== created.id))
+      this.startRenameProject(created.id)
+    }
   }
 
   startRenameProject(id: string | null) {
@@ -822,62 +793,46 @@ export class Agent {
   async renameProject(id: string, name: string) {
     this.renamingProject = null
     this.changed()
-    const n = name.trim()
-    if (!n || n === this.project(id)?.name) return
-    await this.projectCall("errors.project", () => this.hermes.request("projects.update", { id, name: n }))
+    const p = this.project(id)
+    if (p) await this.projectOps.rename(p, name)
   }
 
   /** Цвет и значок проекта (`null`: сбросить); хранит Hermes, как Hermes desktop. */
   async setProjectLook(id: string, look: { color?: string | null; icon?: string | null }) {
-    const params: Record<string, unknown> = { id }
-    if (look.color !== undefined) params.color = look.color ?? ""
-    if (look.icon !== undefined) params.icon = look.icon ?? ""
-    await this.projectCall("errors.project", () => this.hermes.request("projects.update", params))
+    await this.projectOps.setLook(id, look)
   }
 
   /** Папка проекта в файловом менеджере. */
   async openFolder(path: string) {
-    try {
-      await this.ctx.hermes.openFolder(path)
-    } catch (e) {
-      this.ctx.ui.toast(this.ctx.i18n.t("errors.openFolder"), { kind: "error", description: describeError(e) })
-    }
+    await this.projectOps.openFolder(path)
   }
 
   async addProjectFolder(id: string) {
-    const path = await this.pickFolder(this.ctx.i18n.t("project.addFolder"))
-    if (path) await this.projectCall("errors.project", () => this.hermes.request("projects.add_folder", { id, path }))
+    await this.projectOps.addFolder(id)
   }
 
   async removeProjectFolder(id: string, path: string) {
-    await this.projectCall("errors.project", () => this.hermes.request("projects.remove_folder", { id, path }))
+    await this.projectOps.removeFolder(id, path)
   }
 
   async setProjectPrimary(id: string, path: string) {
-    await this.projectCall("errors.project", () => this.hermes.request("projects.set_primary", { id, path }))
+    await this.projectOps.setPrimary(id, path)
   }
 
   async archiveProject(id: string) {
-    await this.projectCall("errors.project", () => this.hermes.request("projects.archive", { id }))
+    await this.projectOps.archive(id)
   }
 
   async deleteProject(id: string) {
-    const t = this.ctx.i18n.t
-    const ok = await this.ctx.ui.confirm({
-      title: t("project.deleteTitle", { name: this.project(id)?.name ?? "" }),
-      description: t("project.deleteDescription"),
-      confirmLabel: t("project.delete"),
-      danger: true,
-    })
-    if (ok) await this.projectCall("errors.project", () => this.hermes.request("projects.delete", { id }))
+    const p = this.project(id)
+    if (p) await this.projectOps.remove(p)
   }
 
   /** Перенести сессию в проект: её папка: основная папка проекта (агент работает дальше там). */
   async moveToProject(sessionId: string, projectId: string) {
     const cwd = this.project(projectId)?.primaryPath
     if (!cwd) return
-    await this.projectCall("errors.move", async () => {
-      await this.mutate(sessionId, "workspace", { cwd })
+    await this.projectOps.moveSession(sessionId, cwd, (id, operation, payload) => this.mutate(id, operation, payload), () => {
       this.patchRow(sessionId, { cwd })
       this.sessionProject.set(sessionId, projectId)
     })
@@ -1012,15 +967,6 @@ export class Agent {
   /** Сессия открыта во вкладке: в свёрнутом проекте видна всегда. */
   isOpen(id: string) {
     return this.openTabs.has(id)
-  }
-
-  private async projectCall(errorKey: string, fn: () => Promise<unknown>) {
-    try {
-      await fn()
-    } catch (e) {
-      this.ctx.ui.toast(this.ctx.i18n.t(errorKey), { kind: "error", description: describeError(e) })
-    }
-    await this.refreshList()
   }
 
   async loadMoreSessions() {
