@@ -117,11 +117,12 @@ export class Repos extends Observable {
     return null
   }
 
-  select(path: string) {
+  /** `open: false`: только выбрать (вкладку страницы открывает вызывающий, например рядом с чатом). */
+  select(path: string, open = true) {
     this.selected = path
     this.ctx.settings.set("selected", path)
     this.notify()
-    this.ctx.pages.open(REPO_PAGE)
+    if (open) this.ctx.pages.open(REPO_PAGE)
   }
 
   isExpanded(repo: string) {

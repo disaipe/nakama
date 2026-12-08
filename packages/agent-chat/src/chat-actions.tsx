@@ -32,7 +32,7 @@ export function ActionButton({ label, action, disabled, onClick, children }: { l
  * Строка правой панели «Сессия» (как у Hermes): подпись слева, значение справа (обрезается,
  * полное в подсказке); `onClick`: значение кнопкой (меню, копирование).
  */
-export function InfoRow({ label, value, title, onClick, mono }: { label: string; value: string; title?: string; onClick?: (e: MouseEvent<HTMLElement>) => void; mono?: boolean }) {
+export function InfoRow({ label, value, title, onClick, mono }: { label: string; value: string; title?: ReactNode; onClick?: (e: MouseEvent<HTMLElement>) => void; mono?: boolean }) {
   const body = <span className={cn("min-w-0 truncate text-right", mono && "font-mono text-[0.95em]")}>{value}</span>
   return (
     <div className="flex items-baseline justify-between gap-3 px-2 py-0.5" data-hermes-info-row>

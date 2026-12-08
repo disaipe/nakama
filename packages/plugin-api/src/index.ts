@@ -173,7 +173,8 @@ export interface PageSpec {
 export interface TabSpec {
   /** Id страницы этого плагина. */
   page: string
-  resource: string
+  /** `null`: страница без ресурса (одна вкладка, как у страницы пространства). */
+  resource: string | null
   /** Текст на вкладке (имя файла); нет: заголовок страницы. */
   title?: string
   /** Подсказка при наведении (полный путь). */
@@ -2120,6 +2121,12 @@ export interface PluginContext {
     open(pageId: string): void
     /** Id открытой страницы этого плагина или `null`, если открыто что-то другое. */
     current(): string | null
+    /**
+     * Страница этого плагина на экране: активная вкладка одной из групп открытого пространства, в
+     * том числе чужого (страница Git рядом с чатом агента). Для страниц без ресурса; с ресурсом:
+     * `tabs.shown`.
+     */
+    shown(pageId: string): boolean
     /** Подписка на смену открытой страницы. */
     subscribe(listener: () => void): Dispose
     /**

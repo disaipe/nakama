@@ -116,6 +116,37 @@ export class History extends Observable {
     this.notify()
   }
 
+  /**
+   * Показать коммит по ссылке из другого плагина (хеш в чате агента): история рабочего каталога
+   * без поиска, коммит выбран и прокручен к нему. Его нет в истории выбранных веток: все ветки.
+   */
+  async showCommit(path: string, oid: string) {
+    this.search = ""
+    if (this.path !== path) {
+      this.path = path
+      this.commits = []
+      this.layout = null
+      this.badges = new Map()
+      this.refs = []
+      this.local = []
+      this.done = false
+    }
+    this.selected = null
+    this.details = null
+    await this.reload()
+    if (this.path !== path) return
+    if (!this.commits.some((c) => c.oid === oid) && this.scope !== "all") {
+      this.scope = "all"
+      this.ctx.settings.set("historyScope", this.scope)
+      await this.reload()
+      if (this.path !== path) return
+    }
+    await this.select(oid)
+    if (this.ctx.pages.current() === REPO_PAGE) this.ctx.pages.open(REPO_PAGE)
+    this.revealed++
+    this.notify()
+  }
+
   /** Отметить или снять ветку; ничего не выбрано: снова «Текущая ветка». */
   toggleBranch(name: string) {
     const now = this.scope === "branches" ? this.selectedBranches : []

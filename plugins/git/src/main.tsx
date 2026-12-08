@@ -17,6 +17,7 @@ import { Ops, PULL_MODE_DEFAULT } from "./ops.ts"
 import { createRepoPage, TAB_DEFAULT, type Tab } from "./repo-page.tsx"
 import { REPO_PAGE, Repos, treeName } from "./repos.ts"
 import { createSidebar } from "./sidebar.tsx"
+import { isCommitHash, searchOrder, treeOf, type TreeRef } from "./links.ts"
 
 /** Пространство плагина в переключателе левой панели. */
 const SPACE = "repos"
@@ -114,7 +115,8 @@ export default definePlugin({
     }
     // Пространство скрыто: git не запускаем, изменения копим по репозиториям и применяем
     // при входе. Сборка или кэш в рабочем каталоге иначе гоняли бы git, пока смотрят другое.
-    const shown = () => ctx.spaces.isOpen(SPACE)
+    // Страница может быть открыта и в чужом пространстве (рядом с чатом агента): тогда тоже видно.
+    const shown = () => ctx.spaces.isOpen(SPACE) || ctx.pages.shown(REPO_PAGE)
     const pending = new Map<string, { what: Set<GitChangeKind>; worktrees: Set<string> }>()
     let loaded = false
     let stale = false
@@ -138,6 +140,7 @@ export default definePlugin({
       for (const change of changes) apply(change, !full)
     }
     ctx.onDispose(ctx.spaces.subscribe(catchUp))
+    ctx.onDispose(ctx.tabs.subscribe(catchUp))
     // Ветка или HEAD worktree изменились, метки в истории тоже.
     ctx.onDispose(repos.subscribe(() => history.onReposUpdate()))
 
@@ -152,5 +155,69 @@ export default definePlugin({
     ctx.onDispose(() => window.removeEventListener("focus", onFocus))
 
     catchUp()
+
+    // Ссылки из других плагинов (хеш коммита и папка сессии в чате агента). Репозитории только
+    // подключённые к Git: чужую папку плагин не открывает.
+    let treesCache: { at: number; trees: Promise<TreeRef[]> } | null = null
+    const trees = (): Promise<TreeRef[]> => {
+      // Список worktree читается запуском git: несколько ссылок подряд: один раз.
+      if (treesCache && Date.now() - treesCache.at < 10_000) return treesCache.trees
+      const load = async () => {
+        const list = (await ctx.git.repos()).filter((r) => r.exists)
+        const all = await Promise.all(
+          list.map(async (r) => {
+            const wts = await ctx.git.worktrees(r.path).catch(() => [])
+            const paths = wts.filter((w) => w.exists && !w.bare).map((w) => w.path)
+            return (paths.includes(r.path) ? paths : [r.path, ...paths]).map((path) => ({ repo: r.path, path }))
+          }),
+        )
+        return all.flat()
+      }
+      treesCache = { at: Date.now(), trees: load() }
+      return treesCache.trees
+    }
+    /**
+     * Показать страницу репозитория: рядом с открытой (в соседней группе этого пространства) или в
+     * пространстве Git. Уже на экране в этом пространстве: остаётся на месте (иначе «рядом» из
+     * группы Git перенесло бы её на место чата).
+     */
+    const showPage = (path: string, where: { space?: boolean }) => {
+      ctx.settings.set<Tab>("tab", "history")
+      repos.select(path, false)
+      const tab = { page: REPO_PAGE, resource: null }
+      if (where.space) ctx.tabs.open(tab, "keep", { space: "page" })
+      else ctx.tabs.open(tab, "keep", ctx.pages.shown(REPO_PAGE) ? { space: "current" } : { side: true, space: "current" })
+    }
+    // `git.findRepo(cwd)`: рабочий каталог подключённого репозитория, в котором лежит папка; нет: `null`.
+    ctx.commands.register("findRepo", async (cwd) => {
+      if (typeof cwd !== "string" || !cwd) return null
+      const tree = treeOf(await trees(), cwd)
+      return tree && { path: tree.path, name: tree.path.slice(tree.path.lastIndexOf("/") + 1) }
+    })
+    // `git.findCommit(cwd, hash)`: коммит в подключённых репозиториях (сначала в каталоге папки
+    // сессии): `{ path, oid, summary }`; нет или хеш неоднозначен: `null`.
+    ctx.commands.register("findCommit", async (cwd, hash) => {
+      if (typeof hash !== "string" || !isCommitHash(hash)) return null
+      for (const path of searchOrder(await trees(), typeof cwd === "string" ? cwd : null)) {
+        try {
+          const c = await ctx.git.commit(path, hash)
+          return { path, oid: c.oid, summary: c.message.split("\n")[0] ?? "" }
+        } catch {
+          // Нет в этом репозитории: дальше.
+        }
+      }
+      return null
+    })
+    // `git.showRepo(path, { space? })`, `git.showCommit(path, oid, { space? })`: `space`: в
+    // пространстве Git, иначе рядом с открытой страницей.
+    ctx.commands.register("showRepo", (path, where) => {
+      if (typeof path !== "string") return
+      showPage(path, (where ?? {}) as { space?: boolean })
+    })
+    ctx.commands.register("showCommit", async (path, oid, where) => {
+      if (typeof path !== "string" || typeof oid !== "string" || !isCommitHash(oid)) return
+      showPage(path, (where ?? {}) as { space?: boolean })
+      await history.showCommit(path, oid)
+    })
   },
 })

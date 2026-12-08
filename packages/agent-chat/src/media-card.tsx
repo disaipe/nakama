@@ -3,6 +3,8 @@ import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { CopyIcon, ExternalLinkIcon, EyeIcon, FileCodeIcon, FileIcon, FileTextIcon, FolderOpenIcon } from "lucide-react"
 
 import { copyText } from "./clipboard.ts"
+import type { CommitHost } from "./commit-links.ts"
+import { TipBody } from "./tip-body.tsx"
 import { errorCode, type AgentFiles } from "./files.ts"
 import { mediaActions, mediaFolder, mediaKind, mediaName, type MediaAction } from "./media.ts"
 import { MessageImage } from "./message-image.tsx"
@@ -28,6 +30,8 @@ export interface MediaHost {
    * спросить, в какой сеанс. Нет: удалённое подключение (команда для другой машины) или терминал выключен.
    */
   toTerminal?: (command: string, options: { run: boolean; choose: boolean }) => void
+  /** Хеши коммитов ссылками на плагин Git (коммит в его репозиториях); нет: хеши остаются текстом. */
+  commits?: CommitHost
 }
 
 /**
@@ -51,7 +55,14 @@ export function PathLink({ ctx, host, pathRef, children }: { ctx: PluginContext;
     ])
   }
   return (
-    <Tip content={ctx.i18n.t("path.hint", { path: pathRef.path })}>
+    <Tip content={<TipBody
+          ctx={ctx}
+          title={pathRef.path}
+          actions={[
+            { how: "click", text: ctx.i18n.t("path.click") },
+            { how: "rightClick", text: ctx.i18n.t("rightClick.more") },
+          ]}
+        />}>
       <button
         type="button"
         data-hermes-path={pathRef.path}
@@ -120,25 +131,35 @@ export function MediaFile({ ctx, host, path, inline = false }: { ctx: PluginCont
     click()
   }
   const hint = !click ? "media.hint" : plan.click === "openExternal" ? "media.externalHint" : html ? "media.htmlHint" : "media.viewHint"
+  // Что за файл (путь) и что с ним сделать: щелчок, а с меню и правый щелчок.
+  const tip = (
+    <TipBody
+      ctx={ctx}
+      title={path}
+      // Без своего действия щелчок открывает меню: строка «Ещё» не нужна.
+      actions={[{ how: "click", text: t(hint) }, ...(click && plan.menu.length ? [{ how: "rightClick" as const, text: t("rightClick.more") }] : [])]}
+    />
+  )
   const Icon = html ? FileCodeIcon : /\.(md|markdown|txt)$/i.test(path) ? FileTextIcon : FileIcon
   if (inline) {
     return (
-      <button
-        type="button"
-        data-hermes-media={path}
-        data-hermes-media-kind={html ? "html" : undefined}
-        title={path}
-        onClick={onClick}
-        onContextMenu={menu}
-        className="inline-flex max-w-full items-baseline gap-1 align-baseline text-primary underline underline-offset-2"
-      >
-        <Icon className="size-3.5 shrink-0 self-center" />
-        <span className="truncate">{mediaName(path)}</span>
-      </button>
+      <Tip content={tip}>
+        <button
+          type="button"
+          data-hermes-media={path}
+          data-hermes-media-kind={html ? "html" : undefined}
+          onClick={onClick}
+          onContextMenu={menu}
+          className="inline-flex max-w-full items-baseline gap-1 align-baseline text-primary underline underline-offset-2"
+        >
+          <Icon className="size-3.5 shrink-0 self-center" />
+          <span className="truncate">{mediaName(path)}</span>
+        </button>
+      </Tip>
     )
   }
   return (
-    <Tip content={`${path}\n${t(hint)}`}>
+    <Tip content={tip}>
       <button
         type="button"
         data-hermes-media={path}

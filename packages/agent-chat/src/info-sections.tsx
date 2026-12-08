@@ -11,6 +11,7 @@ import { BotIcon, CheckIcon, FileCodeIcon, FileIcon, FileTextIcon, ImageIcon, Sq
 import { InfoMeter, InfoRow } from "./chat-actions.tsx"
 import { sessionFacts, type AgentFile, type Fact, type LiveFacts, type SessionStats } from "./hermes/session-stats.ts"
 import { mediaFolder, mediaKind, mediaName } from "./media.ts"
+import { TipBody } from "./tip-body.tsx"
 import { formatUptime, workMemory, type ProcessWork, type SessionWork, type SubagentWork, type WorkState } from "./work.ts"
 
 /**
@@ -91,7 +92,21 @@ export function WorkList({ ctx, id, work, testId }: { ctx: PluginContext; id: st
     const title = p.state === "failed" && p.exitCode !== null ? t("work.exitCode", { code: p.exitCode }) : stateTitle(p.state)
     return (
       <li key={k} data-hermes-panel-process={p.id} data-state={p.state}>
-        <Tip content={`${p.command || p.id}\n${title}\n${t(open ? "work.hideOutput" : "work.showOutput")}`}>
+        <Tip
+          content={
+            <TipBody
+              title={
+                <>
+                  <span className="font-mono">{p.command || p.id}</span>
+                  <br />
+                  {title}
+                </>
+              }
+              ctx={ctx}
+              actions={[{ how: "click", text: t(open ? "work.hideOutput" : "work.showOutput") }]}
+            />
+          }
+        >
           <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent" aria-expanded={open} onClick={() => setShown(open ? null : k)}>
             <SquareTerminalIcon className="size-3.5 shrink-0 opacity-60" />
             <span className="min-w-0 flex-1 truncate font-mono">{p.command || p.id}</span>
@@ -140,7 +155,14 @@ export function AgentFileList({ ctx, files, testId, onOpen, menu }: { ctx: Plugi
         const folder = mediaName(mediaFolder(f.path))
         return (
           <li key={f.path}>
-            <Tip content={`${f.path}\n${t("files.hint")}`}>
+            <Tip content={<TipBody
+                  ctx={ctx}
+                  title={f.path}
+                  actions={[
+                    { how: "click", text: t("files.hint") },
+                    { how: "rightClick", text: t("rightClick.more") },
+                  ]}
+                />}>
               <button
                 type="button"
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-sidebar-accent"

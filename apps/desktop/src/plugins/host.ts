@@ -65,6 +65,7 @@ import {
   retargetTabs,
   setTabBusy,
   shownResources,
+  pageShown,
   sync,
   tabResources,
   tabsRevision,
@@ -910,6 +911,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         const page = currentPage.get()
         return page?.startsWith(`${id}.`) ? page.slice(id.length + 1) : null
       },
+      shown: (pageId) => pageShown(`${id}.${pageId}`),
       subscribe: (fn) => track(navigationRevision.subscribe(fn)),
       openFile: (path, options) => openFile(path, options),
     },

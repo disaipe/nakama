@@ -1,16 +1,19 @@
-import { memo, useMemo, useState, type MouseEvent } from "react"
+import { memo, useMemo, useState, type MouseEvent, type ReactNode } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { CheckIcon, CopyIcon, PlayIcon, SquareTerminalIcon } from "lucide-react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 
 import { copyText } from "./clipboard.ts"
+import { CommitRef } from "./commit-link.tsx"
+import { COMMIT_TAG, commitsInCode, isCommitWord, remarkCommits } from "./commit-links.ts"
 import { highlight } from "./highlight.ts"
 import { mediaFromHref, renderMediaTags } from "./media.ts"
 import { MediaFile, PathLink, type MediaHost } from "./media-card.tsx"
 import { pathFromHref, pathRef } from "./path-links.ts"
 import { isShellBlock, shellCommand } from "./shell-block.ts"
 import { Tip } from "@nakama/plugin-api/ui"
+import { TipBody } from "./tip-body.tsx"
 
 const INLINE_CODE = "rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]"
 
@@ -41,13 +44,13 @@ function CodeBlock({ ctx, code, info, terminal }: { ctx: PluginContext; code: st
       <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-hover/code:opacity-100 focus-within:opacity-100" data-hermes-code-tools="">
         {command && (
           <>
-            <Tip content={t("code.toTerminalHint")}>
+            <Tip content={<TipBody ctx={ctx} title={t("code.toTerminalHint")} actions={[{ how: "rightClick", text: t("code.chooseTerminal") }]} />}>
               <button type="button" className={CODE_BUTTON} data-hermes-code-terminal="" onClick={(e) => send(e, false)} onContextMenu={(e) => send(e, false)}>
                 <SquareTerminalIcon className="size-3.5" />
                 {t("code.toTerminal")}
               </button>
             </Tip>
-            <Tip content={t("code.runHint")}>
+            <Tip content={<TipBody ctx={ctx} title={t("code.runHint")} actions={[{ how: "rightClick", text: t("code.chooseTerminal") }]} />}>
               <button type="button" className={CODE_BUTTON} data-hermes-code-run="" onClick={(e) => send(e, true)} onContextMenu={(e) => send(e, true)}>
                 <PlayIcon className="size-3.5" />
                 {t("code.run")}
@@ -91,6 +94,14 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
         const code = String(children ?? "")
         // Блок: с языком или многострочный; иначе код внутри строки.
         if (info || code.includes("\n")) return <CodeBlock ctx={ctx} code={code.replace(/\n$/, "")} info={info} terminal={media?.toTerminal} />
+        // Хеш коммита (`98d8200`) ссылкой на коммит в Git, если он там нашёлся.
+        if (media?.commits && isCommitWord(code, "code")) {
+          return (
+            <CommitRef ctx={ctx} host={media.commits} hash={code}>
+              <code className={INLINE_CODE}>{children}</code>
+            </CommitRef>
+          )
+        }
         // Путь к файлу (`docs/a.md`, `src/a.ts:43`) ссылкой на файл.
         const ref = media?.resolvePath && pathRef(code)
         if (ref) {
@@ -98,6 +109,23 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
             <PathLink ctx={ctx} host={media} pathRef={ref}>
               <code className={INLINE_CODE}>{children}</code>
             </PathLink>
+          )
+        }
+        // Хеш внутри кода со строкой (`51728b9 feat(agents): …`, как у `git log --oneline`).
+        const parts = media?.commits ? commitsInCode(code) : null
+        if (parts) {
+          return (
+            <code className={INLINE_CODE}>
+              {parts.map((p, i) =>
+                p.hash ? (
+                  <CommitRef key={i} ctx={ctx} host={media!.commits!} hash={p.text}>
+                    {p.text}
+                  </CommitRef>
+                ) : (
+                  p.text
+                ),
+              )}
+            </code>
           )
         }
         return <code className={INLINE_CODE}>{children}</code>
@@ -118,7 +146,14 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
           )
         }
         return (
-          <Tip content={ctx.i18n.t("copyLink", { url: href ?? "" })}>
+          <Tip content={<TipBody
+                ctx={ctx}
+                title={href ?? ""}
+                actions={[
+                  { how: "click", text: ctx.i18n.t("link.click") },
+                  { how: "ctrlClick", text: ctx.i18n.t("link.ctrlClick") },
+                ]}
+              />}>
             <a
               href={href}
               className="text-primary underline underline-offset-2"
@@ -154,12 +189,24 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
           <table>{children}</table>
         </div>
       ),
+      // Хеш коммита в тексте (`remarkCommits`).
+      ...({
+        [COMMIT_TAG]: ({ hash, children }: { hash?: string; children?: ReactNode }) =>
+          media?.commits && hash ? (
+            <CommitRef ctx={ctx} host={media.commits} hash={hash}>
+              {children}
+            </CommitRef>
+          ) : (
+            <>{children}</>
+          ),
+      } as Components),
     }),
     [ctx, media],
   )
+  const plugins = useMemo(() => (media?.commits ? [remarkGfm, remarkCommits] : [remarkGfm]), [media])
   return (
     <div className="prose prose-sm max-w-none min-w-0 break-words dark:prose-invert prose-pre:my-0 prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-headings:mt-3 prose-headings:mb-1.5 prose-code:before:content-none prose-code:after:content-none">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} components={components}>
         {media ? renderMediaTags(text) : text}
       </ReactMarkdown>
     </div>

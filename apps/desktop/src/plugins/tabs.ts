@@ -663,6 +663,12 @@ export function tabResources(page: string): string[] {
 }
 
 /** Ресурсы страницы на экране: активные вкладки обеих групп открытого пространства. */
+/** Страница на экране: активная вкладка одной из групп открытого пространства. */
+export function pageShown(page: string): boolean {
+  const space = activeSpace()
+  return ([0, 1] as const).some((g) => activeTab(space, g)?.page === page)
+}
+
 export function shownResources(page: string): string[] {
   const space = activeSpace()
   const out: string[] = []

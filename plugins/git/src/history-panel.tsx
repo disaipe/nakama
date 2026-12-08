@@ -253,7 +253,8 @@ export function createHistoryPanel(
             tabIndex={0}
             role="listbox"
             aria-label={tr("tab.history")}
-            className="relative w-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            // Колонки строки по ширине самого списка, а не окна: страница бывает узкой (рядом с чатом агента).
+            className="@container relative w-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ height: commits.length * ROW }}
             onKeyDown={onKeyDown}
           >
@@ -300,10 +301,10 @@ export function createHistoryPanel(
                       {c.subject}
                     </span>
                   </div>
-                  <span className="w-36 shrink-0 truncate text-xs text-muted-foreground max-lg:hidden" title={c.authorEmail}>
+                  <span className="w-36 shrink-0 truncate text-xs text-muted-foreground @max-2xl:hidden" title={c.authorEmail}>
                     {c.author}
                   </span>
-                  <span className="w-36 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums">
+                  <span className="w-36 shrink-0 truncate text-right text-xs text-muted-foreground tabular-nums @max-md:hidden">
                     {date.format(new Date(c.authorTime * 1000))}
                   </span>
                   <span className="w-16 shrink-0 font-mono text-xs text-muted-foreground">{shortOid(c.oid)}</span>

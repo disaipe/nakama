@@ -8,6 +8,7 @@ import type { AgentFile } from "@nakama/agent-chat/hermes/session-stats.ts"
 import { AgentFileList, StatsRows, WorkList } from "@nakama/agent-chat/info-sections.tsx"
 import { agentFileMenu } from "@nakama/agent-chat/agent-file-menu.ts"
 import { timeFormatOf, timeStamp } from "@nakama/agent-chat/time-stamp.ts"
+import { TipBody } from "@nakama/agent-chat/tip-body.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { CHAT_PAGE, NEW_RESOURCE, splitKey, type AgentsStore } from "./store.ts"
 
@@ -137,7 +138,7 @@ export function createSessionInfo(ctx: PluginContext, store: AgentsStore) {
           </div>
         )}
         <div data-hermes-info="id">
-          <InfoRow label={t("info.id")} value={shortId} title={`${k.sid}\n${t("info.copyId")}`} mono onClick={(e) => (e.preventDefault(), void copyText(ctx, k.sid))} />
+          <InfoRow label={t("info.id")} value={shortId} title={<TipBody ctx={ctx} title={k.sid} actions={[{ how: "click", text: t("info.copyId") }]} />} mono onClick={(e) => (e.preventDefault(), void copyText(ctx, k.sid))} />
         </div>
       </div>
     )

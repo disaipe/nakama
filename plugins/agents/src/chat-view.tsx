@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import {
   BotIcon,
@@ -8,6 +8,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  GitBranchIcon,
   CopyIcon,
   FileIcon,
   FolderOpenIcon,
@@ -45,6 +46,7 @@ import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
 import { foldSteps, isSteps, rowIndexOf, type StepsRun } from "@nakama/agent-chat/chat-rows.ts"
+import { TipBody } from "@nakama/agent-chat/tip-body.tsx"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { hermesIconTag } from "./hermes-driver.ts"
@@ -368,6 +370,20 @@ function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; optio
   )
 }
 
+/** Репозиторий Git папки сессии (плагин Git его знает); ищется заново при смене папки. */
+function useSessionRepo(store: AgentsStore, sid: string, cwd: string | null) {
+  const [found, setFound] = useState<{ key: string; repo: { path: string; name: string } | null } | null>(null)
+  const key = `${sid}\0${cwd ?? ""}`
+  useEffect(() => {
+    let live = true
+    void store.repoOf(sid).then((repo) => live && setFound({ key, repo }))
+    return () => {
+      live = false
+    }
+  }, [store, sid, key])
+  return found?.key === key ? found.repo : null
+}
+
 /** Строка над лентой (как у hermes): вид, папка сессии, модель и рассуждение (окно выбора), прочие настройки сессии, заполнение контекста. */
 function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: AgentsStore; sid: string; state: AcpChat }) {
   const t = useT(ctx)
@@ -388,12 +404,33 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
   const modelName = model ? (model.options.find((o) => o.value === model.currentValue)?.name ?? model.currentValue) : null
   const levelName = level ? (level.options.find((o) => o.value === level.currentValue)?.name ?? level.currentValue) : null
   const cwd = store.cwdOf(sid)
+  const repo = useSessionRepo(store, sid, cwd)
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="agents-header">
       <ViewToggles ctx={ctx} />
       <span className="min-w-0 truncate font-mono" title={cwd ?? undefined} data-testid="agents-cwd">
         {cwd}
       </span>
+      {repo && (
+        <Tip content={<TipBody
+              ctx={ctx}
+              title={t("repo.button", { name: repo.name })}
+              actions={[
+                { how: "click", text: t("repo.click") },
+                { how: "ctrlClick", text: t("repo.ctrlClick") },
+              ]}
+            />}>
+          <button
+            type="button"
+            data-testid="agents-repo"
+            aria-label={t("repo.button", { name: repo.name })}
+            className="flex shrink-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
+            onClick={(e) => store.showRepo(repo.path, { space: e.ctrlKey || e.metaKey })}
+          >
+            <GitBranchIcon className="size-3.5" />
+          </button>
+        </Tip>
+      )}
       <span className="flex-1" />
       <div className="flex min-w-0 shrink items-center gap-1">
         {model ? (

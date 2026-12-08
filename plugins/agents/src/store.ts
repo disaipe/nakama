@@ -11,6 +11,7 @@ import { addUserInput, localId, type Attachment, type CompletionItem, type Compl
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
+import type { CommitHost, CommitLink } from "@nakama/agent-chat/commit-links.ts"
 import { resolveSessionPath, viewKind } from "@nakama/agent-chat/path-links.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 import { agentFiles, type AgentFile, type SessionStats } from "@nakama/agent-chat/hermes/session-stats.ts"
@@ -25,6 +26,12 @@ import { connectionOf, hermesAgent, HermesDriver, isHermes } from "./hermes-driv
 import { libraryCompletions } from "@nakama/agent-chat/library-complete.ts"
 import { mediaName } from "@nakama/agent-chat/media.ts"
 import { REMOTE_FILE_PAGE, remoteFileResource } from "./remote-file.ts"
+
+/** Команды плагина Git: ссылки на коммиты и репозиторий папки сессии. */
+const GIT_FIND_COMMIT = "git.findCommit"
+const GIT_SHOW_COMMIT = "git.showCommit"
+const GIT_FIND_REPO = "git.findRepo"
+const GIT_SHOW_REPO = "git.showRepo"
 
 export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
 
@@ -141,6 +148,8 @@ export class AgentsStore implements DriverHost {
   private attachments = new Map<string, Attachment[]>()
   /** Файлы и команды из ответа по сессиям (`mediaHost`). */
   private mediaHosts = new Map<string, MediaHost>()
+  /** Поиск коммитов в плагине Git по папке и хешу; не найденное перепроверяется через минуту (репозиторий могли подключить). */
+  private commitLookups = new Map<string, { at: number; found?: CommitLink | null; link: Promise<CommitLink | null> }>()
   /** Дерево сессий слева: сворачивание, «Показать ещё», режим показа (настройки плагина). */
   readonly view: TreeSettings
   /** Поиск по сессиям (имя и папка). */
@@ -262,7 +271,8 @@ export class AgentsStore implements DriverHost {
    */
   mediaHost(key: string): MediaHost {
     const terminal = this.ctx.commands.has(TERMINAL_INSERT)
-    const cacheKey = `${key}\0${terminal}`
+    const commits = this.commitHost(key)
+    const cacheKey = `${key}\0${terminal}\0${!!commits}`
     let host = this.mediaHosts.get(cacheKey)
     if (host) return host
     const t = this.ctx.i18n.t
@@ -283,9 +293,54 @@ export class AgentsStore implements DriverHost {
       // Папка файла Hermes этого компьютера в файловом менеджере (как у плагина hermes).
       openFolder: this.isHermesSession(key) && this.hermes.projects(this.agentOf(key) ?? "").canOpenFolder ? (path) => void this.hermes.projects(this.agentOf(key) ?? "").openFolder(path) : undefined,
       toTerminal: terminal ? (command, options) => void this.toTerminal(key, command, options) : undefined,
+      commits,
     }
     this.mediaHosts.set(cacheKey, host)
     return host
+  }
+
+  /**
+   * Хеши коммитов ссылками на плагин Git: только когда он включён и сессия на этом компьютере
+   * (у удалённого подключения репозитории на другой машине).
+   */
+  private commitHost(key: string): CommitHost | undefined {
+    if (!this.ctx.commands.has(GIT_FIND_COMMIT) || this.filesOf(key).remote) return undefined
+    return {
+      find: (hash) => {
+        const cwd = this.cwdOf(key)
+        const id = `${cwd ?? ""}\0${hash}`
+        const hit = this.commitLookups.get(id)
+        if (hit && (hit.found !== null || Date.now() - hit.at < 60_000)) return hit.link
+        const entry: { at: number; found?: CommitLink | null; link: Promise<CommitLink | null> } = {
+          at: Date.now(),
+          link: this.ctx.commands.execute<CommitLink | null>(GIT_FIND_COMMIT, cwd, hash).catch(() => null),
+        }
+        void entry.link.then((link) => (entry.found = link))
+        this.commitLookups.set(id, entry)
+        return entry.link
+      },
+      known: (hash) => this.commitLookups.get(`${this.cwdOf(key) ?? ""}\0${hash}`)?.found ?? null,
+      show: (link, where) => void this.gitCommand(GIT_SHOW_COMMIT, link.path, link.oid, where),
+    }
+  }
+
+  /** Рабочий каталог репозитория Git, в котором лежит папка сессии (кнопка в шапке чата); нет: `null`. */
+  async repoOf(key: string): Promise<{ path: string; name: string } | null> {
+    const cwd = this.cwdOf(key)
+    if (!cwd || !this.ctx.commands.has(GIT_FIND_REPO) || this.filesOf(key).remote) return null
+    return this.ctx.commands.execute<{ path: string; name: string } | null>(GIT_FIND_REPO, cwd).catch(() => null)
+  }
+
+  showRepo(path: string, where: { space: boolean }) {
+    void this.gitCommand(GIT_SHOW_REPO, path, where)
+  }
+
+  private async gitCommand(id: string, ...args: unknown[]) {
+    try {
+      await this.ctx.commands.execute(id, ...args)
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("errors.git"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+    }
   }
 
   /** Файл из папки сессии программой по умолчанию (ядро: только внутри папок сессий, не исполняемые). */
