@@ -17,15 +17,17 @@ let terms: Terminals | null = null
 export default definePlugin({
   activate(ctx) {
     ctx.i18n.addTranslations(translations)
+    // Какой профиль или хост открыт на правку: состояние вида (прежде в настройках).
+    ctx.state.moveFromSettings([EDIT_KEY, EDIT_HOST_KEY])
     const t = (key: string) => () => ctx.i18n.t(key)
     terms = new Terminals(ctx)
     const store = terms
     const edit = (id: string | null) => {
-      ctx.settings.set(EDIT_KEY, id ?? "new")
+      ctx.state.set(EDIT_KEY, id ?? "new")
       ctx.pages.open(PROFILES_PAGE)
     }
     const editHost = (id: string | null) => {
-      ctx.settings.set(EDIT_HOST_KEY, id ?? "new")
+      ctx.state.set(EDIT_HOST_KEY, id ?? "new")
       ctx.pages.open(HOSTS_PAGE)
     }
 

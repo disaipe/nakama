@@ -45,8 +45,8 @@ export class History extends Observable {
     private repos: Repos,
   ) {
     super()
-    this.scope = ctx.settings.get<Scope>("historyScope", SCOPE_DEFAULT)
-    this.branches = ctx.settings.get<string[]>("historyBranches", [])
+    this.scope = ctx.state.get<Scope>("historyScope", SCOPE_DEFAULT)
+    this.branches = ctx.state.get<string[]>("historyBranches", [])
   }
 
   get searching() {
@@ -70,7 +70,7 @@ export class History extends Observable {
 
   setScope(scope: Scope) {
     this.scope = scope
-    this.ctx.settings.set("historyScope", scope)
+    this.ctx.state.set("historyScope", scope)
     void this.reload()
   }
 
@@ -93,9 +93,9 @@ export class History extends Observable {
    */
   async showBranch(path: string, name: string, oid: string) {
     this.branches = [name]
-    this.ctx.settings.set("historyBranches", this.branches)
+    this.ctx.state.set("historyBranches", this.branches)
     this.scope = "branches"
-    this.ctx.settings.set("historyScope", this.scope)
+    this.ctx.state.set("historyScope", this.scope)
     this.search = ""
     if (this.path !== path) {
       this.path = path
@@ -137,7 +137,7 @@ export class History extends Observable {
     if (this.path !== path) return
     if (!this.commits.some((c) => c.oid === oid) && this.scope !== "all") {
       this.scope = "all"
-      this.ctx.settings.set("historyScope", this.scope)
+      this.ctx.state.set("historyScope", this.scope)
       await this.reload()
       if (this.path !== path) return
     }
@@ -152,7 +152,7 @@ export class History extends Observable {
     const now = this.scope === "branches" ? this.selectedBranches : []
     const next = now.includes(name) ? now.filter((n) => n !== name) : [...now, name]
     this.branches = next
-    this.ctx.settings.set("historyBranches", next)
+    this.ctx.state.set("historyBranches", next)
     this.setScope(next.length ? "branches" : "current")
   }
 

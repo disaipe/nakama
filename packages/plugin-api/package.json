@@ -5,11 +5,15 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./settings-doc": "./src/settings-doc.ts",
     "./ui": "./src/ui.tsx",
     "./theme.css": "./theme.css",
     "./vite": "./vite.ts"
   },
   "types": "./src/index.ts",
+  "scripts": {
+    "test": "node --test tests/*.test.ts"
+  },
   "files": [
     "src",
     "theme.css",

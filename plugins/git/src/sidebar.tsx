@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
-import { sidebarPx, useSetting, useT, type GitCommitFile, type GitRef, type GitStash, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { sidebarPx, useT, useViewState, type GitCommitFile, type GitRef, type GitStash, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   ArchiveIcon,
@@ -387,7 +387,7 @@ export function createSidebar(
   /** Свёртываемая группа «Ветки» или «Удалённые» под репозиторием. */
   function BranchGroup({ state, kind }: { state: RepoState; kind: "branch" | "remote" }) {
     const tr = useT(ctx)
-    const [open, setOpen] = useSetting<string[]>(ctx, "branchGroupsOpen", [])
+    const [open, setOpen] = useViewState<string[]>(ctx, "branchGroupsOpen", [])
     const key = `${state.repo.path}\0${kind}`
     const expanded = open.includes(key)
     useObservable(favorites)
@@ -477,7 +477,7 @@ export function createSidebar(
   function StashGroup({ state }: { state: RepoState }) {
     const tr = useT(ctx)
     useObservable(seq)
-    const [open, setOpen] = useSetting<string[]>(ctx, "branchGroupsOpen", [])
+    const [open, setOpen] = useViewState<string[]>(ctx, "branchGroupsOpen", [])
     const path = repos.workdirOf(state.repo.path)
     const tree = state.trees.find((t) => t.wt.path === path)
     // Состояние каталога обновилось (stash, checkout, коммит): список перечитать.

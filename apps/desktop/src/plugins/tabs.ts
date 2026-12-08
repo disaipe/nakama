@@ -23,6 +23,7 @@ import type { TabOpenMode, TabOpenOptions } from "@nakama/plugin-api"
 
 import { pinnedTabsScope, tabOpenStyle } from "@/lib/app-settings"
 import { persistedStore } from "@/lib/persisted"
+import { settingStore } from "@/lib/settings"
 import { Store } from "@/lib/store"
 import {
   activeSpace,
@@ -83,7 +84,7 @@ export const pinOrder = persistedStore<string[]>("nakama.pinned-order", [], (v):
  * Ярлыки пространств на полосе вкладок (ключи, в порядке закрепления): щелчок открывает пространство.
  * Ярлык пространства выключенного плагина не виден, но помнится: вернётся вместе с плагином.
  */
-export const pinnedSpaces = persistedStore<string[]>("nakama.pinned-spaces", [], (v): v is string[] =>
+export const pinnedSpaces = settingStore<string[]>("pinned-spaces", [], (v): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string"),
 )
 

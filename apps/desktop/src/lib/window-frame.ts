@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 
 import { writeLog } from "./log"
-import { persistedStore } from "./persisted"
+import { settingStore } from "./settings"
 import { Store } from "./store"
 import { useStore } from "./use-store"
 
@@ -12,7 +12,7 @@ import { useStore } from "./use-store"
  */
 export type WindowFrame = "custom" | "system"
 
-export const windowFrame = persistedStore<WindowFrame>("nakama.window-frame", "custom", (v): v is WindowFrame =>
+export const windowFrame = settingStore<WindowFrame>("window-frame", "custom", (v): v is WindowFrame =>
   v === "custom" || v === "system",
 )
 

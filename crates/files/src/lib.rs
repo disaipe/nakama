@@ -4,3 +4,6 @@
 mod files;
 
 pub use files::*;
+
+/// Настройки приложения и плагинов в JSON-файлах (`settings/`), команды `settings_*`.
+pub mod settings;

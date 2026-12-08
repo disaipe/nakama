@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { persistedStore } from "@/lib/persisted"
+import { settingStore } from "@/lib/settings"
 import {
   disable,
   enable,
@@ -37,7 +37,7 @@ import {
 import { useStore } from "@/lib/use-store"
 
 /** Фильтр «Только включённые» запоминается между запусками. */
-const enabledOnly = persistedStore<boolean>("nakama.plugins-enabled-only", false, (v): v is boolean => typeof v === "boolean")
+const enabledOnly = settingStore<boolean>("plugins-enabled-only", false, (v): v is boolean => typeof v === "boolean")
 
 const isOn = (p: PluginEntry) => p.enabled && p.status !== "invalid"
 

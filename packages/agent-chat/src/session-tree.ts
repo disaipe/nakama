@@ -211,33 +211,47 @@ export function toggleHidden(hidden: readonly string[], key: string): string[] {
   return hidden.includes(key) ? hidden.filter((x) => x !== key) : [...hidden, key]
 }
 
-/** Сворачивание групп, «Показать ещё» и режим показа: настройки плагина (как у hermes). */
+/**
+ * Ключи общего кода чата, которые прежние версии хранили в `ctx.settings`, а теперь это
+ * состояние вида (`ctx.state`): свёрнутые и раскрытые группы дерева, черновики, стек работ,
+ * отметки прочтения. Плагин и телефон переносят их `ctx.state.moveFromSettings`.
+ */
+export const CHAT_STATE_KEYS = ["collapsedGroups", "expandedGroups", "drafts", "workOpen", "readMarks"] as const
+
+type KeyValue = { get<T>(key: string, fallback: T): T; set(key: string, value: unknown): void }
+
+/**
+ * Вид дерева сессий: сворачивание групп и «Показать ещё» в состоянии вида (`state`), режим
+ * показа, фильтры и порядок проектов в настройках плагина (как у hermes).
+ */
 export class TreeSettings {
-  private readonly settings: { get<T>(key: string, fallback: T): T; set(key: string, value: unknown): void }
+  private readonly settings: KeyValue
+  private readonly state: KeyValue
   private readonly changed: () => void
 
-  constructor(settings: { get<T>(key: string, fallback: T): T; set(key: string, value: unknown): void }, changed: () => void) {
+  constructor(settings: KeyValue, changed: () => void, state: KeyValue = settings) {
     this.settings = settings
+    this.state = state
     this.changed = changed
   }
 
   collapsed(): string[] {
-    return this.settings.get<string[]>("collapsedGroups", [])
+    return this.state.get<string[]>("collapsedGroups", [])
   }
 
   toggle(key: string) {
     const list = this.collapsed()
-    this.settings.set("collapsedGroups", list.includes(key) ? list.filter((x) => x !== key) : [...list, key])
+    this.state.set("collapsedGroups", list.includes(key) ? list.filter((x) => x !== key) : [...list, key])
     this.changed()
   }
 
   expanded(): string[] {
-    return this.settings.get<string[]>("expandedGroups", [])
+    return this.state.get<string[]>("expandedGroups", [])
   }
 
   setExpanded(key: string, on: boolean) {
     const list = this.expanded().filter((x) => x !== key)
-    this.settings.set("expandedGroups", on ? [...list, key] : list)
+    this.state.set("expandedGroups", on ? [...list, key] : list)
     this.changed()
   }
 

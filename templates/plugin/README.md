@@ -57,6 +57,11 @@ ctx.pages.current() / ctx.pages.subscribe(fn)   // какая страница �
 ctx.commands.register(id, handler)              // команда "<pluginId>.<id>"
 ctx.commands.execute(fullId, ...args)           // в том числе команды других плагинов
 ctx.settings.get(key, fallback) / set(key, value) / subscribe(fn)
+                                                // настройки: JSON-файл ядра settings/plugins/<id>.json
+ctx.state.get(key, fallback) / set(key, value) / subscribe(fn)
+                                                // состояние вида (свёрнутое, выбранное, черновики): localStorage
+ctx.state.moveFromSettings(keys)                // перенос ключей, которые раньше лежали в настройках
+useSetting(ctx, key, fallback) / useViewState(ctx, key, fallback)   // React-хуки для них
 ctx.settings.define([{ type: "select" | "number" | "text" | "toggle", key, label, default, ... }])
                                                 // поля в диалоге «Настройки» приложения (раздел плагина)
 ctx.settings.registerPanel(component)           // свой компонент в том же разделе, под полями
@@ -107,7 +112,7 @@ ctx.log.info / warn / error
 ctx.onDispose(fn)                               // своя очистка: таймеры, соединения
 ```
 
-React-хук `useSetting(ctx, key, fallback)` из `@nakama/plugin-api` возвращает `[value, setValue]` и перерисовывает компонент при изменении настройки. Настройки хранит приложение, они переживают перезапуск и обновление плагина.
+React-хук `useSetting(ctx, key, fallback)` из `@nakama/plugin-api` возвращает `[value, setValue]` и перерисовывает компонент при изменении настройки. Настройки хранит приложение в JSON-файле `<папка данных>/settings/plugins/<id>.json` (его можно править руками, правка применяется сразу), они переживают перезапуск и обновление плагина. Состояние вида (свёрнутое, выбранное, черновики) кладите в `ctx.state` (хук `useViewState`): оно в localStorage окна и в файл настроек не попадает. Что куда: `docs/plugins/implementation.md`, «Настройки и состояние вида».
 
 **Язык.** Язык выбирает пользователь в шапке приложения (по умолчанию язык системы). В компонентах берите функцию перевода хуком `useT(ctx)`: компонент перерисуется при смене языка. Заголовки пунктов сайдбара и страниц задавайте функцией (`title: () => ctx.i18n.t("menu")`), тогда они тоже переводятся на лету. Пример: `src/i18n.ts` и `src/main.tsx`.
 

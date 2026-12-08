@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useT, useViewState, type PluginContext } from "@nakama/plugin-api"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -7,7 +7,8 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 export function createHelloPage(ctx: PluginContext) {
   return function HelloPage() {
     const t = useT(ctx)
-    const [count, setCount] = useSetting(ctx, "count", 0)
+    // Счётчик: состояние вида (localStorage), не настройка.
+    const [count, setCount] = useViewState(ctx, "count", 0)
     const [greeting, setGreeting] = useState("")
 
     return (

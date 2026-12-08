@@ -199,7 +199,7 @@ export function createProfilesPage(ctx: PluginContext, terms: Terminals) {
   return function ProfilesPage() {
     const t = useT(ctx)
     useSyncExternalStore(terms.subscribe, () => terms.revision)
-    const target = useSyncExternalStore(ctx.settings.subscribe, () => ctx.settings.get<string | null>(EDIT_KEY, null))
+    const target = useSyncExternalStore(ctx.state.subscribe, () => ctx.state.get<string | null>(EDIT_KEY, null))
     const [adding, setAdding] = useState(false)
     const root = useRef<HTMLDivElement>(null)
 
@@ -212,7 +212,7 @@ export function createProfilesPage(ctx: PluginContext, terms: Terminals) {
         card?.scrollIntoView({ block: "nearest" })
         card?.querySelector<HTMLInputElement>("input")?.focus()
       })
-      ctx.settings.set(EDIT_KEY, null)
+      ctx.state.set(EDIT_KEY, null)
     }, [target])
 
     return (

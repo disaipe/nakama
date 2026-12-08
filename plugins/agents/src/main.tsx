@@ -14,9 +14,10 @@ import { createAgentsPage, createChatPage, createSkillsPage } from "./chat-page.
 import { translations } from "./i18n.ts"
 import { activeSession, createFilesSection, createSessionInfo, createWorkSection, panelContent } from "./info-panel.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
+import { CHAT_STATE_KEYS } from "@nakama/agent-chat/session-tree.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
-import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
+import { AGENTS_PAGE, AGENTS_STATE_KEYS, AgentsStore, CHAT_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
 import { UNLOAD_AFTER_DEFAULT, UNLOAD_AFTER_KEY } from "./unload.ts"
 
 let store: AgentsStore | null = null
@@ -27,6 +28,9 @@ export default definePlugin({
     ctx.i18n.addTranslations(agentChatTranslations)
     ctx.i18n.addTranslations(translations)
     const t = (key: string) => () => ctx.i18n.t(key)
+    // Состояние вида (свёрнутые группы, черновики, отметки прочтения, последняя папка) прежние
+    // версии хранили в настройках: переезжает в `ctx.state`.
+    ctx.state.moveFromSettings([...CHAT_STATE_KEYS, ...AGENTS_STATE_KEYS])
     const s = new AgentsStore(ctx)
     store = s
     s.init()

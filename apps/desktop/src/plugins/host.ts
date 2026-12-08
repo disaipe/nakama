@@ -54,6 +54,8 @@ import { createHermes } from "./hermes-host"
 import { scopePluginCss } from "./scope-css"
 import { sharedModules } from "./shared"
 import { persistedStore } from "@/lib/persisted"
+import { appSettings, pluginSettings, pluginStorageKey, settingsReady } from "@/lib/settings"
+import { StateDoc, type SettingsDoc } from "@nakama/plugin-api/settings-doc"
 import {
   activeResource,
   clearBusy,
@@ -285,57 +287,53 @@ spaces.subscribe(() => sync())
 
 // ---------- хранение ----------
 
-const STATE_KEY = "nakama.plugins"
-const SETTINGS_PREFIX = "nakama.plugin-settings."
+// Включение и доверие плагинов: `plugins` в `settings/app.json` (прежде `nakama.plugins` в localStorage).
+const STATE_KEY = "plugins"
 
 type Persisted = Record<string, { enabled: boolean; trusted: boolean }>
 
 function loadState(): Persisted {
-  try {
-    return JSON.parse(localStorage.getItem(STATE_KEY) ?? "{}") as Persisted
-  } catch {
-    return {}
-  }
+  const v = appSettings.get<unknown>(STATE_KEY, {})
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Persisted) : {}
 }
 
 function saveState() {
   const out: Persisted = {}
   for (const p of plugins.get()) out[p.id] = { enabled: p.enabled, trusted: p.trusted }
   // Сохраняем и состояние плагинов, которых сейчас нет на диске, вдруг вернутся.
-  localStorage.setItem(STATE_KEY, JSON.stringify({ ...loadState(), ...out }))
+  appSettings.set(STATE_KEY, { ...loadState(), ...out })
 }
 
-/** Настройки одного плагина: кэш в памяти (стабильные ссылки для React) + localStorage. */
+/**
+ * Настройки одного плагина (`ctx.settings`): `settings/plugins/<id>.json` (lib/settings.ts) и
+ * состояние вида (`ctx.state`): localStorage под прежним ключом `nakama.plugin-settings.<id>`
+ * (тот же объект, что копия настроек для отката на прежнюю версию).
+ */
 class SettingsStore {
-  private data: Record<string, unknown>
-  private listeners = new Set<() => void>()
+  private readonly doc: SettingsDoc
+  readonly state: StateDoc
 
-  constructor(private id: string) {
-    try {
-      this.data = JSON.parse(localStorage.getItem(SETTINGS_PREFIX + id) ?? "{}")
-    } catch {
-      this.data = {}
-    }
+  constructor(id: string) {
+    this.doc = pluginSettings(id)
+    this.state = new StateDoc(pluginStorageKey(id), localStorage)
   }
 
   get<T>(key: string, fallback: T): T {
-    return key in this.data ? (this.data[key] as T) : fallback
+    return this.doc.get(key, fallback)
   }
 
   set<T>(key: string, value: T) {
-    this.data = { ...this.data, [key]: value }
-    localStorage.setItem(SETTINGS_PREFIX + this.id, JSON.stringify(this.data))
-    this.listeners.forEach((fn) => fn())
+    this.doc.set(key, value)
   }
 
   /** Все значения; новый объект после каждого `set`: годится для useSyncExternalStore. */
-  snapshot = () => this.data
+  snapshot = () => this.doc.snapshot()
 
-  subscribe = (fn: () => void): Dispose => {
-    this.listeners.add(fn)
-    return () => {
-      this.listeners.delete(fn)
-    }
+  subscribe = (fn: () => void): Dispose => this.doc.subscribe(fn)
+
+  /** `ctx.state.moveFromSettings`: ключи состояния уходят из файла настроек. */
+  moveToState(keys: readonly string[]) {
+    this.state.moveFrom(this.doc, keys)
   }
 }
 
@@ -938,6 +936,12 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       registerPanel: (component, options) => track(settingsPanels.add({ key: id, pluginId: id, component, group: options?.group })),
       open: () => openSettings(id),
     },
+    state: {
+      get: (key, fallback) => settings.state.get(key, fallback),
+      set: (key, value) => settings.state.set(key, value),
+      subscribe: (fn) => track(settings.state.subscribe(fn)),
+      moveFromSettings: (keys) => settings.moveToState(keys),
+    },
     files: {
       roots: () => filesCall("files_roots", { plugin: id }),
       addRoot: (options) => filesCall("files_add_root", { plugin: id, title: options?.title ?? null }),
@@ -1400,6 +1404,22 @@ export function trust(id: string) {
   saveState()
 }
 
+/** Включение и доверие из настроек отличаются от текущих (файл поправили руками): применить. */
+function applySavedState() {
+  const saved = loadState()
+  for (const p of plugins.get()) {
+    const s = saved[p.id]
+    if (!s || typeof s !== "object") continue
+    const trusted = s.trusted === true
+    if (trusted !== p.trusted) patch(p.id, { trusted })
+    if (s.enabled === true && !p.enabled && trusted && p.manifest) {
+      enable(p.id).catch((e) => writeLog("error", "app", `plugin ${p.id}: enable from settings failed:`, e))
+    } else if (s.enabled !== true && p.enabled) {
+      disable(p.id).catch((e) => writeLog("error", "app", `plugin ${p.id}: disable from settings failed:`, e))
+    }
+  }
+}
+
 export function disable(id: string): Promise<void> {
   patch(id, { enabled: false })
   saveState()
@@ -1489,11 +1509,15 @@ export async function startPluginHost() {
     return
   }
   try {
+    // Настройки плагинов и их включение: из файлов настроек (или перенос из localStorage).
+    await settingsReady
     pluginsDir.set(await invoke<string>("get_plugins_dir"))
     await refresh()
     hostState.set({ kind: "ready" })
     // Плагины загружены: вернуть вкладки сохранённого пространства.
     sync()
+    // `plugins` в app.json поправили руками: включить или выключить плагины.
+    appSettings.subscribe(applySavedState)
   } catch (e) {
     hostState.set({ kind: "failed", error: message(e) })
     throw e

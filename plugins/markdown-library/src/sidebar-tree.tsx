@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react"
-import { sidebarPx, useSetting, useT, type FileNode, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { sidebarPx, useT, useViewState, type FileNode, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import {
   ChevronRightIcon,
@@ -384,7 +384,7 @@ export function createSidebarTree(ctx: PluginContext, library: Library) {
    */
   function FavoritesGroup() {
     const tr = useT(ctx)
-    const [open, setOpen] = useSetting<boolean>(ctx, "favoritesOpen", true)
+    const [open, setOpen] = useViewState<boolean>(ctx, "favoritesOpen", true)
     const list = library.favorites
     if (list.length === 0) return null
     return (

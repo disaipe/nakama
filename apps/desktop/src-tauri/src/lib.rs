@@ -84,6 +84,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Настройки приложения и плагинов (JSON в `settings/`): до всего остального.
+            files::settings::setup(app.handle(), true)?;
             // Без наблюдателя приложение работает, просто без автоперезагрузки плагинов.
             if let Err(e) = plugins::start_watcher(app.handle()) {
                 log::warn!("plugins watcher disabled: {e}");
@@ -110,6 +112,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            files::settings::settings_load,
+            files::settings::settings_write,
+            files::settings::settings_flush,
             plugins::get_plugins_dir,
             rendering::rendering_gpu,
             rendering::rendering_set_gpu,
@@ -305,6 +310,8 @@ pub fn run() {
         .run(|app, event| {
             // Процессы ACP-агентов не переживают nakama (сессии остаются у агентов).
             if let tauri::RunEvent::Exit = event {
+                // Несохранённые настройки (запись отложена на 300 мс).
+                files::settings::shutdown(app);
                 app.state::<acp::AgentsState>().shutdown();
             }
         });

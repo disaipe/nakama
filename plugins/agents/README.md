@@ -59,6 +59,7 @@ Open it with «Skills» at the bottom of the left panel. It answers what skills 
 ## Settings
 
 - **Time format**: 24-hour or 12-hour.
+- Where it is stored: settings (these fields, hidden agents, pinned and renamed sessions, project order, the default agent) live in `<data folder>/settings/plugins/agents.json` and can be edited by hand while the app runs; view state (collapsed groups, drafts, read marks, the last folder of the new session form) stays in the window's localStorage.
 - **Unload idle sessions after** (minutes, 10 by default, 0: never): an ACP adapter keeps an agent process for every open session (pi: `pi --mode rpc`, Claude Code: `claude` with all its MCP servers) until the session is closed. A session with no turn, question or queue that is not on screen is closed (`session/close`) after this time and loads again (`session/load`) when you open it. A session that was read stays read after unloading (Claude touches the session file when its process exits); the price: a session continued in a terminal while unloaded does not become «new». Hermes sessions are not unloaded (they live in the Hermes gateway).
 
 ## Pictures

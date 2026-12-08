@@ -1,4 +1,4 @@
-import { persistedStore } from "./persisted"
+import { settingStore } from "./settings"
 
 /**
  * «Открытие вкладок»: что делает щелчок в дереве или списке любого плагина (`ctx.tabs.open(…, "browse" | "keep")`):
@@ -9,7 +9,7 @@ import { persistedStore } from "./persisted"
 export type TabOpenStyle = "preview" | "explicit"
 export const TAB_OPEN_STYLES: readonly TabOpenStyle[] = ["preview", "explicit"]
 
-export const tabOpenStyle = persistedStore<TabOpenStyle>("nakama.tab-open-style", "preview", (v): v is TabOpenStyle =>
+export const tabOpenStyle = settingStore<TabOpenStyle>("tab-open-style", "preview", (v): v is TabOpenStyle =>
   TAB_OPEN_STYLES.includes(v as TabOpenStyle),
 )
 
@@ -23,7 +23,7 @@ export const tabOpenStyle = persistedStore<TabOpenStyle>("nakama.tab-open-style"
 export type PinnedTabsScope = "space" | "all" | "launcher"
 export const PINNED_TABS_SCOPES: readonly PinnedTabsScope[] = ["space", "all", "launcher"]
 
-export const pinnedTabsScope = persistedStore<PinnedTabsScope>("nakama.pinned-tabs-scope", "space", (v): v is PinnedTabsScope =>
+export const pinnedTabsScope = settingStore<PinnedTabsScope>("pinned-tabs-scope", "space", (v): v is PinnedTabsScope =>
   PINNED_TABS_SCOPES.includes(v as PinnedTabsScope),
 )
 
@@ -38,7 +38,7 @@ export const pinnedTabsScope = persistedStore<PinnedTabsScope>("nakama.pinned-ta
 export type Motion = "smooth" | "balanced" | "economy"
 export const MOTIONS: readonly Motion[] = ["smooth", "balanced", "economy"]
 
-export const motion = persistedStore<Motion>("nakama.motion", "balanced", (v): v is Motion => MOTIONS.includes(v as Motion))
+export const motion = settingStore<Motion>("motion", "balanced", (v): v is Motion => MOTIONS.includes(v as Motion))
 
 function applyMotion() {
   document.documentElement.dataset.motion = motion.get()
@@ -60,13 +60,13 @@ const sizeIn =
  * Основной размер шрифта контента (документы, чаты): плагины берут его по умолчанию:
  * `ctx.app.fontSize()` и CSS-переменная `--content-font-size`.
  */
-export const contentFontSize = persistedStore<number>("nakama.content-font-size", FONT_SIZE.default, sizeIn(FONT_SIZE))
+export const contentFontSize = settingStore<number>("content-font-size", FONT_SIZE.default, sizeIn(FONT_SIZE))
 
 /**
  * Размер шрифта левой панели: вместе с текстом пропорционально меняются отступы, высота строк
  * и значки (`--sidebar-scale` переопределяет `--spacing` и `--text-*` Tailwind внутри панели).
  */
-export const sidebarFontSize = persistedStore<number>("nakama.sidebar-font-size", SIDEBAR_FONT_SIZE.default, sizeIn(SIDEBAR_FONT_SIZE))
+export const sidebarFontSize = settingStore<number>("sidebar-font-size", SIDEBAR_FONT_SIZE.default, sizeIn(SIDEBAR_FONT_SIZE))
 
 /** Выставить CSS-переменные размеров на <html> и следить за изменениями. */
 function applyFontSizes() {

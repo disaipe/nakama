@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
-import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useT, useViewState, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, SquareTerminalIcon, TriangleAlertIcon, XIcon } from "lucide-react"
 
@@ -47,7 +47,7 @@ export function WorkStack({
   status: string | null
 }) {
   const t = useT(ctx)
-  const [open, setOpen] = useSetting(ctx, "workOpen", false)
+  const [open, setOpen] = useViewState(ctx, "workOpen", false)
   const [shown, setShown] = useState<string | null>(null)
   useSyncExternalStore(memory.subscribe, () => memory.revision)
   const work = source ? source.workOf(id) : EMPTY_WORK

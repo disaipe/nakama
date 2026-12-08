@@ -299,7 +299,14 @@ export type SettingField =
   | (SettingFieldBase & { type: "text"; default: string; placeholder?: Label })
   | (SettingFieldBase & { type: "toggle"; default: boolean })
 
-/** Настройки плагина. Хранит ядро, они переживают перезапуск и обновление плагина. */
+/**
+ * Настройки плагина (`ctx.settings`): сознательно выставленные параметры, которые жалко потерять.
+ * Ядро хранит их в JSON-файле `<папка данных>/settings/plugins/<id>.json` (его можно читать и
+ * править руками, правка при запущенном приложении применяется сразу, перед записью прежняя
+ * версия уходит в `<файл>.bak`); они переживают перезапуск и обновление плагина. Сюда: поля
+ * `define`, закрепления и имена, скрытое и порядок, выбор по умолчанию. Состояние вида, которое
+ * меняется само при работе, в `ctx.state`.
+ */
 export interface PluginSettings {
   get<T>(key: string, fallback: T): T
   set<T>(key: string, value: T): void
@@ -317,6 +324,25 @@ export interface PluginSettings {
   registerPanel(component: ComponentType, options?: { group?: Label }): Dispose
   /** Открыть диалог «Настройки» на разделе этого плагина (кнопка «Настройки агента» в плашке). */
   open(): void
+}
+
+/**
+ * Состояние вида плагина (`ctx.state`): то, что меняется само при работе и восстанавливается за
+ * секунды: свёрнутые группы, раскрытые папки, выбранный элемент, отметки прочтения, черновики,
+ * ширины колонок. Хранится в localStorage окна (в файл настроек не попадает). Форма та же, что
+ * у `ctx.settings`.
+ */
+export interface PluginState {
+  get<T>(key: string, fallback: T): T
+  set<T>(key: string, value: T): void
+  /** Подписка на любое изменение состояния этого плагина. */
+  subscribe(listener: () => void): Dispose
+  /**
+   * Перенос: ключи, которые прежние версии плагина хранили в `ctx.settings`, переезжают сюда
+   * (значение из настроек, ключ из файла настроек убирается). Звать при активации до чтения
+   * этих ключей; повторный вызов ничего не меняет.
+   */
+  moveFromSettings(keys: readonly string[]): void
 }
 
 /** Переводы плагина: `{ en: { key: "Text" }, ru: { key: "Текст" } }`, интерполяция `{{name}}`. */
@@ -2149,6 +2175,8 @@ export interface PluginContext {
     has(fullId: string): boolean
   }
   settings: PluginSettings
+  /** Состояние вида в localStorage (см. `PluginState`; настройки: `settings`). */
+  state: PluginState
   files: PluginFiles
   git: PluginGit
   sync: PluginSync
@@ -2218,4 +2246,17 @@ export function useSetting<T>(
     () => ctx.settings.get(key, fallback),
   )
   return [value, (v: T) => ctx.settings.set(key, v)]
+}
+
+/** React-хук: значение состояния вида (`ctx.state`), компонент перерисовывается при его изменении. */
+export function useViewState<T>(
+  ctx: PluginContext,
+  key: string,
+  fallback: T,
+): [T, (value: T) => void] {
+  const value = useSyncExternalStore(
+    ctx.state.subscribe,
+    () => ctx.state.get(key, fallback),
+  )
+  return [value, (v: T) => ctx.state.set(key, v)]
 }

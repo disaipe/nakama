@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react"
-import { useSetting, useT, type GitDiffKind, type GitFileStatus, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useSetting, useT, useViewState, type GitDiffKind, type GitFileStatus, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { ResizeHandle } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import {
@@ -268,7 +268,7 @@ export function createChangesPanel(
     const groups = groupChanges(files)
     const root = tree.wt.path
     const open = !!diff.target && (diff.target.kind !== "commit" || !!diff.target.stash) && diff.target.path === root
-    const [listWidth, setListWidth] = useSetting<number>(ctx, "changesListWidth", LIST_DEFAULT)
+    const [listWidth, setListWidth] = useViewState<number>(ctx, "changesListWidth", LIST_DEFAULT)
     const box = useRef<HTMLDivElement>(null)
     const wide = useWide()
     const boxWidth = useWidth(box)

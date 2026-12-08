@@ -95,8 +95,8 @@ export class Library extends Observable {
     this.sync = new SyncModel(ctx, async (file) => {
       await this.sessionOf(file)?.flush()
     })
-    this.expanded = new Set(ctx.settings.get<string[]>("expanded", []))
-    this.collapsedRoots = new Set(ctx.settings.get<string[]>("collapsedRoots", []))
+    this.expanded = new Set(ctx.state.get<string[]>("expanded", []))
+    this.collapsedRoots = new Set(ctx.state.get<string[]>("collapsedRoots", []))
     ctx.onDispose(ctx.tabs.subscribe(() => this.syncSessions()))
     // «Показывать все файлы» переключили: деревья перечитать.
     let all = this.showAll()
@@ -735,8 +735,8 @@ export class Library extends Observable {
   }
 
   private saveExpanded() {
-    this.ctx.settings.set("expanded", [...this.expanded])
-    this.ctx.settings.set("collapsedRoots", [...this.collapsedRoots])
+    this.ctx.state.set("expanded", [...this.expanded])
+    this.ctx.state.set("collapsedRoots", [...this.collapsedRoots])
   }
 
   /** Файл: документ активной вкладки (подсветка в дереве). */

@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { useSetting, useT, type GitOperation, type PluginContext } from "@nakama/plugin-api"
+import { useT, useViewState, type GitOperation, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { CloudIcon, GitBranchIcon, GitBranchPlusIcon, GitCommitHorizontalIcon, FolderSearchIcon, Settings2Icon } from "lucide-react"
 
@@ -139,7 +139,7 @@ export function createRepoPage(
   return function RepoPage() {
     const t = useT(ctx)
     useObservable(repos)
-    const [tab, setTab] = useSetting<Tab>(ctx, "tab", TAB_DEFAULT)
+    const [tab, setTab] = useViewState<Tab>(ctx, "tab", TAB_DEFAULT)
     const current = repos.current
     const path = current?.tree.wt.exists ? current.tree.wt.path : null
     useEffect(() => {

@@ -66,8 +66,8 @@ export class Repos extends Observable {
 
   constructor(private ctx: PluginContext) {
     super()
-    this.selected = ctx.settings.get<string | null>("selected", null)
-    this.collapsed = new Set(ctx.settings.get<string[]>("collapsed", []))
+    this.selected = ctx.state.get<string | null>("selected", null)
+    this.collapsed = new Set(ctx.state.get<string[]>("collapsed", []))
   }
 
   /** Понятный пользователю текст ошибки git. */
@@ -120,7 +120,7 @@ export class Repos extends Observable {
   /** `open: false`: только выбрать (вкладку страницы открывает вызывающий, например рядом с чатом). */
   select(path: string, open = true) {
     this.selected = path
-    this.ctx.settings.set("selected", path)
+    this.ctx.state.set("selected", path)
     this.notify()
     if (open) this.ctx.pages.open(REPO_PAGE)
   }
@@ -132,7 +132,7 @@ export class Repos extends Observable {
   setExpanded(repo: string, open: boolean) {
     if (open) this.collapsed.delete(repo)
     else this.collapsed.add(repo)
-    this.ctx.settings.set("collapsed", [...this.collapsed])
+    this.ctx.state.set("collapsed", [...this.collapsed])
     this.notify()
   }
 
@@ -173,7 +173,7 @@ export class Repos extends Observable {
     this.list = this.list.filter((r) => r.repo.path !== path)
     if (this.selected && state.trees.some((t) => t.wt.path === this.selected)) {
       this.selected = null
-      this.ctx.settings.set("selected", null)
+      this.ctx.state.set("selected", null)
     }
     this.notify()
   }

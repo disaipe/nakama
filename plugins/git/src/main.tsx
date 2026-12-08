@@ -25,6 +25,9 @@ const SPACE = "repos"
 export default definePlugin({
   activate(ctx) {
     ctx.i18n.addTranslations(translations)
+    // Выбранный репозиторий, вкладка, свёрнутое, ширина списка, область истории: состояние вида,
+    // прежние версии хранили его в настройках.
+    ctx.state.moveFromSettings(["tab", "selected", "collapsed", "branchGroupsOpen", "changesListWidth", "historyScope", "historyBranches"])
     const repos = new Repos(ctx)
     const history = new History(ctx, repos)
     const t = (key: string) => () => ctx.i18n.t(key)
@@ -33,13 +36,13 @@ export default definePlugin({
     // Правка в просмотре изменений: несохранённое на диск до закрытия окна.
     ctx.onDispose(ctx.app.onBeforeClose(() => edits.flush()))
     const ops = new Ops(ctx, repos, () => {
-      ctx.settings.set<Tab>("tab", "changes")
+      ctx.state.set<Tab>("tab", "changes")
       ctx.pages.open(REPO_PAGE)
     })
     const branches = new Branches(ctx, repos, ops)
     const worktrees = new Worktrees(ctx, repos)
     const seq = new Sequence(ctx, repos, () => {
-      ctx.settings.set<Tab>("tab", "changes")
+      ctx.state.set<Tab>("tab", "changes")
       ctx.pages.open(REPO_PAGE)
     })
     const favorites = new Favorites(ctx)
@@ -74,7 +77,7 @@ export default definePlugin({
       space: SPACE,
       title: t("section"),
       component: createSidebar(ctx, repos, branches, menus, worktrees, seq, favorites, diff, (path, ref) => {
-        ctx.settings.set<Tab>("tab", "history")
+        ctx.state.set<Tab>("tab", "history")
         repos.select(path)
         void history.showBranch(path, ref.name, ref.oid)
       }, (path, branch, oid) => {
@@ -104,7 +107,7 @@ export default definePlugin({
       pages: [REPO_PAGE],
       visible: () =>
         ctx.pages.current() === REPO_PAGE &&
-        ctx.settings.get<Tab>("tab", TAB_DEFAULT) === "history" &&
+        ctx.state.get<Tab>("tab", TAB_DEFAULT) === "history" &&
         history.selected !== null,
     })
     const apply = (change: GitChange, withRepos = true) => {
@@ -182,7 +185,7 @@ export default definePlugin({
      * группы Git перенесло бы её на место чата).
      */
     const showPage = (path: string, where: { space?: boolean }) => {
-      ctx.settings.set<Tab>("tab", "history")
+      ctx.state.set<Tab>("tab", "history")
       repos.select(path, false)
       const tab = { page: REPO_PAGE, resource: null }
       if (where.space) ctx.tabs.open(tab, "keep", { space: "page" })

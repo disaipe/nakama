@@ -8,7 +8,7 @@ import { fileInRoots, findInRoots } from "./external"
 import { EDITOR_PAGE, Library } from "./library"
 import { createOutlinePanel } from "./outline-panel"
 import { createResultPanels } from "./result-panels"
-import { defineSettings } from "./settings"
+import { defineSettings, LIBRARY_STATE_KEYS } from "./settings"
 import { createSidebarTree } from "./sidebar-tree"
 
 let library: Library | null = null
@@ -16,6 +16,8 @@ let library: Library | null = null
 export default definePlugin({
   activate(ctx) {
     ctx.i18n.addTranslations(translations)
+    // Раскрытые папки, свёрнутые корни, последний режим редактора: состояние вида (прежде в настройках).
+    ctx.state.moveFromSettings(LIBRARY_STATE_KEYS)
     const lib = (library = new Library(ctx))
     const t = (key: string) => () => ctx.i18n.t(key)
 

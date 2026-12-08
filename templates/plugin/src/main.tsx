@@ -9,6 +9,8 @@ import { createSettingsPanel } from "./settings-panel"
 export default definePlugin({
   activate(ctx) {
     ctx.i18n.addTranslations(translations)
+    // Счётчик прежние версии шаблона хранили в настройках: он переезжает в состояние вида.
+    ctx.state.moveFromSettings(["count"])
     const t = (key: string) => () => ctx.i18n.t(key) // подпись, которая следует за языком
 
     ctx.pages.register({ id: "main", title: t("pageTitle"), component: createHelloPage(ctx) })

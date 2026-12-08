@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
-import { useFind, usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useFind, usePagePlace, useSetting, useT, useViewState, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { CodeIcon, EyeIcon, SparklesIcon } from "lucide-react"
 
@@ -143,7 +143,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     const session = library.sessionAt(place.resource)
     useObservable(session)
     const [stored, setStored] = useSetting<string>(ctx, "mode", "live")
-    const [, setLastEditor] = useSetting<string>(ctx, "editorMode", "")
+    const [, setLastEditor] = useViewState<string>(ctx, "editorMode", "")
     const mode = docMode(ctx, stored)
     const setMode = useCallback(
       (m: DocMode) => {

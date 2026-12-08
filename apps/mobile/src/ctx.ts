@@ -18,6 +18,7 @@ import {
   type ToastOptions,
   type Translations,
 } from "@nakama/plugin-api"
+import { objectMirror, SettingsDoc, StateDoc, type Json } from "@nakama/plugin-api/settings-doc"
 
 import { PLUGIN } from "./api"
 import { language } from "./i18n"
@@ -114,32 +115,73 @@ export const asks = (() => {
 
 // ---------- настройки ----------
 
-/** Настройки библиотеки: в localStorage окна (на телефоне один «плагин»). */
+/**
+ * Настройки раздела (`ctx.settings`): JSON-файл ядра `settings/plugins/<файл>.json`, как у
+ * десктопа (docs/plans/settings-split.md); до чтения файла и для отката на прежнюю версию: копия
+ * в localStorage под прежним ключом. Состояние вида (`ctx.state`): тот же объект localStorage.
+ */
 const SETTINGS_KEY = "nakama.settings.markdown-library"
 
-function createSettings(): PluginContext["settings"] {
-  let values: Record<string, unknown> = {}
-  try {
-    values = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Record<string, unknown>
-  } catch {
-    values = {}
+interface LoadedSettings {
+  files: Record<string, Json>
+  broken: Record<string, string>
+}
+
+const settingsDocs = new Map<string, SettingsDoc>()
+let loadedSettings: LoadedSettings | null = null
+
+function loadSettingsDoc(file: string, doc: SettingsDoc) {
+  const key = `plugins/${file}`
+  // На телефоне файл руками не удаляют: метки переноса нет, нет файла: перенос из копии.
+  doc.load({ file: loadedSettings?.files[key] ?? null, broken: key in (loadedSettings?.broken ?? {}) })
+}
+
+void invoke<LoadedSettings>("settings_load")
+  .then((l) => {
+    loadedSettings = l
+    for (const [file, doc] of settingsDocs) loadSettingsDoc(file, doc)
+  })
+  .catch((e) => console.error("settings: load failed, localStorage values are used:", e))
+
+function settingsDoc(key: string, file: string): SettingsDoc {
+  let doc = settingsDocs.get(file)
+  if (!doc) {
+    doc = new SettingsDoc({
+      ...objectMirror(localStorage, key),
+      writeFile: (data) =>
+        void invoke("settings_write", { key: `plugins/${file}`, value: data }).catch((e) => console.error(`settings: write ${file}.json failed:`, e)),
+    })
+    settingsDocs.set(file, doc)
+    if (loadedSettings) loadSettingsDoc(file, doc)
   }
-  const listeners = new Set<() => void>()
+  return doc
+}
+
+/** Настройки «плагина» `file` (копия в localStorage под ключом `key`; у раздела «Агенты» свои). */
+export function createSettings(key = SETTINGS_KEY, file = PLUGIN): PluginContext["settings"] {
+  const doc = settingsDoc(key, file)
   return {
-    get: <T>(key: string, fallback: T) => (key in values ? (values[key] as T) : fallback),
-    set<T>(key: string, value: T) {
-      values = { ...values, [key]: value }
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify(values))
-      listeners.forEach((fn) => fn())
-    },
-    subscribe(fn) {
-      listeners.add(fn)
-      return () => void listeners.delete(fn)
-    },
+    get: <T>(k: string, fallback: T) => doc.get(k, fallback),
+    set: <T>(k: string, value: T) => doc.set(k, value),
+    subscribe: doc.subscribe,
     // Экрана «Настройки» плагинов на телефоне нет.
     define: () => () => {},
     registerPanel: () => () => {},
     open: () => {},
+  }
+}
+
+/**
+ * Состояние вида (`ctx.state`): объект localStorage под ключом `key` (тот же, что копия
+ * настроек: прежняя версия видит и его). `file`: какие настройки отдают перенесённые ключи.
+ */
+export function createState(key = SETTINGS_KEY, file = PLUGIN): PluginContext["state"] {
+  const doc = new StateDoc(key, localStorage)
+  return {
+    get: <T>(k: string, fallback: T) => doc.get(k, fallback),
+    set: <T>(k: string, value: T) => doc.set(k, value),
+    subscribe: doc.subscribe,
+    moveFromSettings: (keys) => doc.moveFrom(settingsDoc(key, file), keys),
   }
 }
 
@@ -280,6 +322,7 @@ export function createMobileContext(): PluginContext {
     id: PLUGIN,
     log,
     settings: createSettings(),
+    state: createState(),
     i18n: createI18n(),
     sync: createSync(),
     // Модули живут, пока живёт приложение: снимать нечего.

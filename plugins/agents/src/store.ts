@@ -56,6 +56,8 @@ export const AGENTS_PAGE = "agents"
 export const SKILLS_PAGE = "skills"
 /** Ресурс вкладки новой сессии (папка ещё не выбрана). */
 export const NEW_RESOURCE = "new"
+/** Свои ключи состояния вида (`ctx.state`): последняя папка формы, «тихие» при закрытии сессии. */
+export const AGENTS_STATE_KEYS = ["lastCwd", "quietOnClose"] as const
 
 /** Аргументы строки формы: через пробел, в кавычках можно с пробелами. */
 export function splitArgs(text: string): string[] {
@@ -203,9 +205,9 @@ export class AgentsStore implements DriverHost {
   constructor(ctx: PluginContext) {
     this.ctx = ctx
     // Запись прежнего экземпляра действует один раз: после сбоя без закрытия не останется старой.
-    this.closedQuiet = { ...ctx.settings.get<Record<string, number>>("quietOnClose", {}) }
-    if (Object.keys(this.closedQuiet).length) ctx.settings.set("quietOnClose", {})
-    this.view = new TreeSettings(ctx.settings, () => this.changed())
+    this.closedQuiet = { ...ctx.state.get<Record<string, number>>("quietOnClose", {}) }
+    if (Object.keys(this.closedQuiet).length) ctx.state.set("quietOnClose", {})
+    this.view = new TreeSettings(ctx.settings, () => this.changed(), ctx.state)
     this.driver = new AcpDriver(ctx, this)
     this.hermes = new HermesDriver(ctx, this)
   }
@@ -737,7 +739,7 @@ export class AgentsStore implements DriverHost {
   }
 
   private get marks(): ReadMarks {
-    return this.ctx.settings.get<ReadMarks>("readMarks", {})
+    return this.ctx.state.get<ReadMarks>("readMarks", {})
   }
 
   private lastActive(key: string): number {
@@ -802,7 +804,7 @@ export class AgentsStore implements DriverHost {
     const all = [...this.conns.values()].flatMap((c) => c.sessions.map((s) => ({ id: sessionKey(c.id, s.sessionId), lastActive: s.updatedAt ?? 0 })))
     const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id) || this.unloaded.has(id) || this.quietSinceClose(id))
     if (!next) return
-    this.ctx.settings.set("readMarks", next)
+    this.ctx.state.set("readMarks", next)
     this.revision++
     this.listeners.forEach((fn) => fn())
   }
@@ -852,14 +854,14 @@ export class AgentsStore implements DriverHost {
     }
     // Выгруженные: время файла могло вырасти от выхода процесса сессии уже после чтения списка.
     for (const key of this.unloaded) out[key] = this.lastActive(key)
-    this.ctx.settings.set("quietOnClose", out)
+    this.ctx.state.set("quietOnClose", out)
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
   setUnread(key: string, unread: boolean) {
     const at = this.lastActive(key)
     this.unloaded.delete(key)
-    this.ctx.settings.set("readMarks", { ...this.marks, [key]: unread ? at - 1 : at })
+    this.ctx.state.set("readMarks", { ...this.marks, [key]: unread ? at - 1 : at })
     this.changed()
   }
 
@@ -1017,8 +1019,8 @@ export class AgentsStore implements DriverHost {
   newIn(cwd: string, agent?: string, text?: string) {
     if (agent) this.use(agent)
     // Текст в поле формы (задача расписания с агентом): форма читает черновик при создании.
-    if (text !== undefined) this.ctx.settings.set("drafts", { ...this.ctx.settings.get<Record<string, string>>("drafts", {}), [NEW_RESOURCE]: text })
-    this.ctx.settings.set("lastCwd", cwd)
+    if (text !== undefined) this.ctx.state.set("drafts", { ...this.ctx.state.get<Record<string, string>>("drafts", {}), [NEW_RESOURCE]: text })
+    this.ctx.state.set("lastCwd", cwd)
     this.newFormKey++
     this.openNewForm()
     this.changed()

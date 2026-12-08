@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react"
-import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { usePagePlace, useSetting, useT, useViewState, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import {
@@ -170,7 +170,7 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
   const { focused } = usePagePlace()
   // Папка формы: введённая, иначе последняя использованная, иначе «Папка новых сессий» из настроек
   // (настройка может поменяться, пока форма открыта).
-  const [lastCwd] = useSetting(ctx, "lastCwd", "")
+  const [lastCwd] = useViewState(ctx, "lastCwd", "")
   const [defaultCwd] = useSetting(ctx, "defaultCwd", "")
   const [typed, setCwd] = useState<string | null>(null)
   const cwd = typed ?? (lastCwd || defaultCwd)
@@ -194,12 +194,12 @@ export function NewSession({ ctx, store }: { ctx: PluginContext; store: AgentsSt
     const sid = await store.newSession(agent.id, path, undefined, config)
     setBusy(false)
     if (!sid) return
-    ctx.settings.set("lastCwd", path)
+    ctx.state.set("lastCwd", path)
     const body = text.trim()
     // Черновик формы: сразу (форма закроется раньше отложенной записи хука).
-    const drafts = { ...ctx.settings.get<Record<string, string>>("drafts", {}) }
+    const drafts = { ...ctx.state.get<Record<string, string>>("drafts", {}) }
     delete drafts[NEW_RESOURCE]
-    ctx.settings.set("drafts", drafts)
+    ctx.state.set("drafts", drafts)
     setText("")
     store.setAttachments(NEW_RESOURCE, [])
     // Без вкладок для сессий сессия занимает вкладку формы (она текущая), иначе форма закрывается.

@@ -23,9 +23,15 @@ export function docMode(ctx: PluginContext, value: unknown = ctx.settings.get<st
   return ctx.settings.get<boolean>("livePreview", true) ? "live" : "source"
 }
 
+/**
+ * Состояние вида (`ctx.state`), которое прежние версии хранили в настройках: раскрытые папки и
+ * свёрнутые корни дерева, «Избранное» открыто, последний режим редактора.
+ */
+export const LIBRARY_STATE_KEYS = ["expanded", "collapsedRoots", "favoritesOpen", "editorMode"] as const
+
 /** Последний режим редактора (куда возвращает Ctrl+E из просмотра). */
 export function editorMode(ctx: PluginContext): EditorMode {
-  const v = ctx.settings.get<string>("editorMode", "")
+  const v = ctx.state.get<string>("editorMode", "")
   return v === "source" || v === "live" ? v : docMode(ctx, "edit") === "source" ? "source" : "live"
 }
 

@@ -108,6 +108,8 @@ fn sync_state(app: &AppHandle, data: &Path) -> Result<SyncState, String> {
 }
 
 fn setup(app: &AppHandle) -> Result<(), String> {
+    // Настройки разделов (JSON в `settings/`, как у десктопа; без наблюдателя).
+    files::settings::setup(app, false)?;
     let data = app
         .path()
         .app_data_dir()
@@ -151,6 +153,9 @@ pub fn run() {
         .plugin(background::init())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
+            files::settings::settings_load,
+            files::settings::settings_write,
+            files::settings::settings_flush,
             files::files_roots,
             files::files_tree,
             files::files_read_text,
@@ -192,6 +197,9 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Resumed = event {
                 resumed(app);
+            }
+            if let RunEvent::Exit = event {
+                files::settings::shutdown(app);
             }
         });
 }
