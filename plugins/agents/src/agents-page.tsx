@@ -24,7 +24,9 @@ const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, (
 type T = ReturnType<typeof useT>
 
 /** Агенты каталога и программы с переводом описания и подсказки установки. */
-const KNOWN = ["pi", "claude"]
+const KNOWN = ["pi", "claude", "goose", "vtcode"]
+/** Агенты каталога с известным ограничением: предупреждение на карточке (`agents.caveat.<id>`). */
+const CAVEATS = ["vtcode"]
 const KNOWN_PROGRAMS = ["node", "pi", "npm"]
 
 /** Дата и время по-местному: «3 дек., 14:20». */
@@ -218,6 +220,12 @@ function CatalogCard({ ctx, store, entry }: { ctx: PluginContext; store: AgentsS
       </div>
 
       {installing && <InstallProgress ctx={ctx} store={store} />}
+
+      {CAVEATS.includes(entry.id) && (
+        <Plate kind="warn" icon={<TriangleAlertIcon />}>
+          <p data-testid="agent-caveat">{t(`agents.caveat.${entry.id}`)}</p>
+        </Plate>
+      )}
 
       {!entry.installed && !latest && (
         <Plate kind="err" icon={<TriangleAlertIcon />}>
