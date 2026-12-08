@@ -1,11 +1,14 @@
 //! Установка агентов из своего каталога (решение 12 плана `docs/plans/agent-chat.md`).
 //!
-//! Источник: встроенный список `SOURCES`, у агента одно из двух происхождений:
+//! Источник: встроенный список `SOURCES`, у агента одно из трёх происхождений:
 //! - `GitHub`: репозиторий, релизы которого собирает наш workflow (для pi: форк `disaipe/pi-acp`,
 //!   `nakama/README.md` в нём). В релизе `pi-acp.json` (версия, коммиты, архив, `sha256`, точка
 //!   входа, нужный Node) и архив `.tar.gz` одним файлом без зависимостей;
 //! - `Npm`: пакет реестра npm (Claude Code: `@agentclientprotocol/claude-agent-acp`), последняя
-//!   версия из `registry.npmjs.org/<пакет>/latest`: архив с `integrity` (`sha512`), `bin`, `engines`.
+//!   версия из `registry.npmjs.org/<пакет>/latest`: архив с `integrity` (`sha512`), `bin`, `engines`;
+//! - `Binary`: готовая сборка из релизов GitHub самого агента (goose, VT Code): архив `.tar.gz`
+//!   под архитектуру компьютера, `sha256` из поля `digest` ассета GitHub. Запуск: программа из
+//!   архива со своими аргументами, без Node.
 //!
 //! Последний релиз читается не чаще раза в `CHECK_EVERY` (или по кнопке) и кэшируется в
 //! `<app_data>/agents/catalog.json`; без сети: последний известный.
@@ -14,8 +17,8 @@
 //! распаковывает (только файлы и папки, без ссылок и выхода за папку) рядом; пакету npm затем
 //! `npm install --omit=dev --ignore-scripts` в его папке (зависимости из реестра, npm сверяет их
 //! суммы; скрипты установки не запускаются). Папка агента `<app_data>/agents/<id>/` меняется
-//! целиком; хранится только текущая версия. Запуск: найденный `node` и точка входа; запись
-//! реестра с `source` одобряется вместе с диалогом установки.
+//! целиком; хранится только текущая версия. Запуск: найденный `node` и точка входа (у `Binary`:
+//! программа из папки агента); запись реестра с `source` одобряется вместе с диалогом установки.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -43,6 +46,14 @@ pub enum Origin {
     },
     /// Пакет реестра npm (`@scope/name`).
     Npm { package: &'static str },
+    /// Готовая сборка из релизов GitHub `repository`: ассет по шаблону `archive` (`{version}`:
+    /// тег без `v`, `{arch}`: `x86_64` или `aarch64`), в нём программа `program`, запуск с `args`.
+    Binary {
+        repository: &'static str,
+        archive: &'static str,
+        program: &'static str,
+        args: &'static [&'static str],
+    },
 }
 
 /// Агент каталога.
@@ -75,13 +86,38 @@ pub const SOURCES: &[Source] = &[
         },
         requires: &["npm"],
     },
+    Source {
+        id: "goose",
+        name: "goose",
+        description: "goose: open source agent in Rust with a built-in ACP server (goose-acp)",
+        origin: Origin::Binary {
+            repository: "aaif-goose/goose",
+            archive: "goose-acp-{arch}-unknown-linux-gnu.tar.gz",
+            program: "goose-acp",
+            args: &["--with-builtin", "developer"],
+        },
+        requires: &[],
+    },
+    Source {
+        id: "vtcode",
+        name: "VT Code",
+        description: "VT Code: coding agent in Rust with a built-in ACP server",
+        origin: Origin::Binary {
+            repository: "vinhnx/VTCode",
+            archive: "vtcode-{version}-{arch}-unknown-linux-gnu.tar.gz",
+            program: "vtcode",
+            // ACP у VT Code выключен по умолчанию: включается параметром, без файла настроек.
+            args: &["-c", "acp.enabled=true", "acp", "standard"],
+        },
+        requires: &[],
+    },
 ];
 
 impl Source {
     /// Подпись источника: `owner/repo` или имя пакета npm.
     pub fn repository(&self) -> &'static str {
         match self.origin {
-            Origin::GitHub { repository, .. } => repository,
+            Origin::GitHub { repository, .. } | Origin::Binary { repository, .. } => repository,
             Origin::Npm { package } => package,
         }
     }
@@ -89,15 +125,33 @@ impl Source {
     /// Страница источника для пользователя.
     pub fn url(&self) -> String {
         match self.origin {
-            Origin::GitHub { repository, .. } => format!("https://github.com/{repository}"),
+            Origin::GitHub { repository, .. } | Origin::Binary { repository, .. } => {
+                format!("https://github.com/{repository}")
+            }
             Origin::Npm { package } => format!("https://www.npmjs.com/package/{package}"),
         }
     }
 
     pub fn kind(&self) -> &'static str {
         match self.origin {
-            Origin::GitHub { .. } => "github",
+            Origin::GitHub { .. } | Origin::Binary { .. } => "github",
             Origin::Npm { .. } => "npm",
+        }
+    }
+
+    /// Агент запускается своей программой (готовая сборка), а не через `node`.
+    fn native(&self) -> bool {
+        matches!(self.origin, Origin::Binary { .. })
+    }
+
+    /// Команда запуска установленного агента: программа и аргументы. `node`: найденный Node
+    /// (для агентов на Node), `entry`: точка входа в папке агента.
+    fn command(&self, node: Option<&Path>, entry: PathBuf) -> Option<(PathBuf, Vec<String>)> {
+        match self.origin {
+            Origin::Binary { args, .. } => {
+                Some((entry, args.iter().map(|a| (*a).to_string()).collect()))
+            }
+            _ => Some((node?.to_path_buf(), vec![entry.display().to_string()])),
         }
     }
 }
@@ -184,9 +238,11 @@ pub struct Entry {
     /// Последняя проверка не удалась (показан последний известный релиз).
     pub error: Option<String>,
     pub installed: Option<Installed>,
-    /// Папка агента и программа запуска (`node`).
+    /// Папка агента и программа запуска (`node`; у готовой сборки сама программа агента).
     pub dir: String,
     pub program: Option<String>,
+    /// Команда запуска после установки (программа и аргументы); пусто, пока нет релиза или Node.
+    pub run: Vec<String>,
     pub requirements: Vec<Requirement>,
     /// Все нужные программы есть.
     pub ready: bool,
@@ -380,6 +436,50 @@ pub fn parse_release(release: &Value, manifest: &Value) -> Result<Release> {
     })
 }
 
+/// Релиз GitHub с готовой сборкой (`releases/latest`) → `Release`: ассет по шаблону `archive`
+/// для архитектуры `arch`, сумма из `digest` ассета (`sha256:<hex>`), без неё релиз не берётся.
+pub fn parse_binary(release: &Value, archive: &str, program: &str, arch: &str) -> Result<Release> {
+    let bad = |m: &str| invalid(format!("bad release: {m}"));
+    let tag = str_field(release, "tag_name").ok_or_else(|| bad("no tag"))?;
+    let version = tag.trim_start_matches('v');
+    let name = archive
+        .replace("{version}", version)
+        .replace("{arch}", arch);
+    if !safe_relative(program) {
+        return Err(bad("bad program"));
+    }
+    let asset = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|a| str_field(a, "name") == Some(name.as_str()))
+        .ok_or_else(|| bad(&format!("no {name}")))?;
+    let url = str_field(asset, "browser_download_url").ok_or_else(|| bad("no archive url"))?;
+    let size = asset
+        .get("size")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| bad("no archive size"))?;
+    let sha256 = str_field(asset, "digest")
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| bad("no sha256 digest of the archive"))?;
+    Ok(Release {
+        tag: tag.to_string(),
+        version: version.to_string(),
+        published_at: str_field(release, "published_at").map(str::to_string),
+        archive_name: name.clone(),
+        archive_url: url.to_string(),
+        size,
+        sha256: sha256.to_ascii_lowercase(),
+        integrity: None,
+        entry: program.to_string(),
+        node: None,
+        tested_with: None,
+        upstream_commit: None,
+    })
+}
+
 /// Последняя версия пакета npm (`<registry>/<пакет>/latest`) → `Release`. Точка входа: `bin`
 /// пакета внутри архива (`package/…`), архив только из `registry.npmjs.org`.
 pub fn parse_npm(meta: &Value) -> Result<Release> {
@@ -556,7 +656,14 @@ pub fn unpack(archive: &[u8], dest: &Path) -> Result<()> {
         let mut entry = entry.map_err(io)?;
         let kind = entry.header().entry_type();
         let path = entry.path().map_err(io)?.into_owned();
-        let name = path.to_string_lossy().trim_end_matches('/').to_string();
+        // Архивы готовых сборок пишут пути с `./` (`./vtcode`), сама `./`: корень архива.
+        let mut name = path.to_string_lossy().trim_end_matches('/').to_string();
+        while let Some(rest) = name.strip_prefix("./") {
+            name = rest.to_string();
+        }
+        if name.is_empty() || name == "." {
+            continue;
+        }
         if !safe_relative(&name) {
             return Err(invalid(format!("archive: bad path {}", path.display())));
         }
@@ -654,6 +761,21 @@ impl Catalog {
                     .map_err(io)?;
                 return parse_npm(&meta);
             }
+            Origin::Binary {
+                repository,
+                archive,
+                program,
+                ..
+            } => {
+                if std::env::consts::OS != "linux" {
+                    return Err(invalid("the agent has no build for this system"));
+                }
+                let api = format!("https://api.github.com/repos/{repository}/releases/latest");
+                let release: Value =
+                    serde_json::from_slice(&(self.fetch)(&api, MAX_API, &|_, _| {})?)
+                        .map_err(io)?;
+                return parse_binary(&release, archive, program, std::env::consts::ARCH);
+            }
         };
         let api = format!("https://api.github.com/repos/{repository}/releases/latest");
         let release: Value =
@@ -708,23 +830,28 @@ impl Catalog {
         serde_json::from_str(&text).ok()
     }
 
-    /// Нужные программы: `node` (с версией из релиза) и `requires` источника.
+    /// Нужные программы: `node` (с версией из релиза; готовой сборке не нужен) и `requires`
+    /// источника.
     fn requirements(
         &self,
         src: &Source,
         node_need: Option<&str>,
     ) -> (Option<PathBuf>, Vec<Requirement>) {
-        let node = (self.find)("node");
-        let version = node.as_deref().and_then(|p| (self.version_of)(p));
-        let mut out = vec![Requirement {
-            name: "node".into(),
-            found: node.as_ref().map(|p| p.display().to_string()),
-            ok: version
-                .as_deref()
-                .is_some_and(|v| version_fits(v, node_need)),
-            version,
-            need: node_need.map(str::to_string),
-        }];
+        let mut out = Vec::new();
+        let mut node = None;
+        if !src.native() {
+            node = (self.find)("node");
+            let version = node.as_deref().and_then(|p| (self.version_of)(p));
+            out.push(Requirement {
+                name: "node".into(),
+                found: node.as_ref().map(|p| p.display().to_string()),
+                ok: version
+                    .as_deref()
+                    .is_some_and(|v| version_fits(v, node_need)),
+                version,
+                need: node_need.map(str::to_string),
+            });
+        }
         for name in src.requires {
             let found = (self.find)(name);
             out.push(Requirement {
@@ -752,6 +879,22 @@ impl Catalog {
                     (Some(l), Some(i)) => l.tag != i.tag,
                     _ => false,
                 };
+                let dir = self.agent_dir(src.id);
+                let entry = latest
+                    .as_ref()
+                    .map(|r| r.entry.as_str())
+                    .or(installed.as_ref().map(|i| i.entry.as_str()))
+                    .map(|e| dir.join(e));
+                let run = entry
+                    .clone()
+                    .and_then(|e| src.command(node.as_deref(), e))
+                    .map(|(program, args)| {
+                        std::iter::once(program.display().to_string())
+                            .chain(args)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let program = if src.native() { entry } else { node };
                 Entry {
                     id: src.id.into(),
                     name: src.name.into(),
@@ -761,8 +904,9 @@ impl Catalog {
                     url: src.url(),
                     checked_at: cache.checked_at.get(src.id).copied(),
                     error: cache.errors.get(src.id).cloned(),
-                    dir: self.agent_dir(src.id).display().to_string(),
-                    program: node.map(|p| p.display().to_string()),
+                    dir: dir.display().to_string(),
+                    program: program.map(|p| p.display().to_string()),
+                    run,
                     ready: requirements.iter().all(|r| r.ok),
                     requirements,
                     update,
@@ -775,13 +919,13 @@ impl Catalog {
     }
 
     /// Скачать и поставить релиз `tag` (тот, что видел пользователь): папка агента целиком
-    /// заменяется. Возвращает программу (`node`) и путь точки входа; `progress` получает ход.
+    /// заменяется. Возвращает команду запуска (программа и аргументы); `progress` получает ход.
     pub fn install(
         &self,
         id: &str,
         tag: &str,
         progress: &dyn Fn(Progress),
-    ) -> Result<(PathBuf, PathBuf)> {
+    ) -> Result<(PathBuf, Vec<String>)> {
         let _one = self
             .installing
             .try_lock()
@@ -803,7 +947,9 @@ impl Catalog {
                 format!("{} is missing or too old", r.name),
             ));
         }
-        let node = node.ok_or_else(|| AgentError::new(ErrorCode::NotFound, "node is missing"))?;
+        if !src.native() && node.is_none() {
+            return Err(AgentError::new(ErrorCode::NotFound, "node is missing"));
+        }
         if release.size > MAX_ARCHIVE {
             return Err(invalid("the archive is too large"));
         }
@@ -827,7 +973,7 @@ impl Catalog {
                 (self.find)("npm")
                     .ok_or_else(|| AgentError::new(ErrorCode::NotFound, "npm is missing"))?,
             ),
-            Origin::GitHub { .. } => None,
+            Origin::GitHub { .. } | Origin::Binary { .. } => None,
         };
         fs::create_dir_all(&self.dir).map_err(io)?;
         let target = self.agent_dir(id);
@@ -842,9 +988,17 @@ impl Catalog {
             if !fresh.join(&release.entry).is_file() {
                 return Err(invalid(format!("archive has no {}", release.entry)));
             }
-            if let Some(npm) = &npm {
+            if src.native() {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(
+                    fresh.join(&release.entry),
+                    fs::Permissions::from_mode(0o755),
+                )
+                .map_err(io)?;
+            }
+            if let (Some(npm), Some(node)) = (&npm, &node) {
                 let pkg = fresh.join("package");
-                (self.npm_install)(npm, &node, &pkg, &|done| {
+                (self.npm_install)(npm, node, &pkg, &|done| {
                     progress(Progress {
                         stage: "deps",
                         done: Some(done),
@@ -877,7 +1031,8 @@ impl Catalog {
         }
         let _ = fs::remove_dir_all(&old);
         log::info!("acp catalog: installed {id} {}", release.tag);
-        Ok((node, target.join(&release.entry)))
+        src.command(node.as_deref(), target.join(&release.entry))
+            .ok_or_else(|| AgentError::new(ErrorCode::NotFound, "node is missing"))
     }
 
     /// Удалить папку агента.
@@ -999,6 +1154,83 @@ pub(crate) mod tests {
         let mut m = meta.clone();
         m["bin"] = json!("./cli.js");
         assert_eq!(parse_npm(&m).unwrap().entry, "package/cli.js");
+    }
+
+    /// Релиз готовой сборки как у GitHub: ассеты под две архитектуры с `digest`.
+    pub fn binary_release_json(tag: &str, archive: &[u8]) -> Value {
+        let version = tag.trim_start_matches('v');
+        let asset = |arch: &str| {
+            let name = format!("vtcode-{version}-{arch}-unknown-linux-gnu.tar.gz");
+            json!({
+                "name": name, "size": archive.len(),
+                "digest": format!("sha256:{}", sync_proto::content_hash(archive)),
+                "browser_download_url": format!("https://example.com/{tag}/{name}")
+            })
+        };
+        json!({
+            "tag_name": tag,
+            "published_at": "2026-12-07T05:03:00Z",
+            "assets": [asset("x86_64"), asset("aarch64"), {"name": "vtcode.sha256", "size": 1}]
+        })
+    }
+
+    #[test]
+    fn binary_release_is_checked() {
+        let tpl = "vtcode-{version}-{arch}-unknown-linux-gnu.tar.gz";
+        let release = binary_release_json("0.188.5", b"x");
+        let r = parse_binary(&release, tpl, "vtcode", "aarch64").unwrap();
+        assert_eq!(r.version, "0.188.5");
+        assert_eq!(
+            r.archive_name,
+            "vtcode-0.188.5-aarch64-unknown-linux-gnu.tar.gz"
+        );
+        assert_eq!(r.entry, "vtcode");
+        assert_eq!(r.sha256, sync_proto::content_hash(b"x"));
+        assert!(r.node.is_none() && r.integrity.is_none());
+        verify(&r, b"x").unwrap();
+        assert!(verify(&r, b"y").is_err(), "другое содержимое");
+        // Тег с `v`: в имени архива версия без него.
+        let goose = json!({"tag_name": "v1.62.0", "assets": [
+            {"name": "goose-acp-x86_64-unknown-linux-gnu.tar.gz", "size": 1,
+             "digest": format!("sha256:{}", sync_proto::content_hash(b"x")),
+             "browser_download_url": "https://example.com/g.tar.gz"}]});
+        let g = parse_binary(
+            &goose,
+            "goose-acp-{arch}-unknown-linux-gnu.tar.gz",
+            "goose-acp",
+            "x86_64",
+        )
+        .unwrap();
+        assert_eq!((g.tag.as_str(), g.version.as_str()), ("v1.62.0", "1.62.0"));
+        // Нет сборки под архитектуру, нет суммы, плохая сумма, программа вне папки.
+        assert!(parse_binary(&release, tpl, "vtcode", "riscv64").is_err());
+        for digest in [json!(null), json!("sha1:abc"), json!("sha256:xyz")] {
+            let mut r = release.clone();
+            r["assets"][0]["digest"] = digest;
+            assert!(parse_binary(&r, tpl, "vtcode", "x86_64").is_err());
+        }
+        assert!(parse_binary(&release, tpl, "../vtcode", "x86_64").is_err());
+    }
+
+    #[test]
+    fn unpack_accepts_dot_slash_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut b = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        let mut dir = tar::Header::new_gnu();
+        dir.set_entry_type(tar::EntryType::Directory);
+        dir.set_size(0);
+        dir.set_mode(0o755);
+        b.append_data(&mut dir, "./", &[][..]).unwrap();
+        let mut file = tar::Header::new_gnu();
+        file.set_size(3);
+        file.set_mode(0o755);
+        b.append_data(&mut file, "./vtcode", &b"bin"[..]).unwrap();
+        let archive = b.into_inner().unwrap().finish().unwrap();
+        unpack(&archive, tmp.path()).unwrap();
+        assert_eq!(fs::read(tmp.path().join("vtcode")).unwrap(), b"bin");
     }
 
     #[test]

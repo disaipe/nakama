@@ -463,7 +463,8 @@ fn changed_launch_closes_the_running_agent() {
     );
 }
 
-/// Каталог с подменённой сетью: релизы и архивы из `files` (адрес → тело), счётчик запросов API.
+/// Каталог с подменённой сетью: релизы и архивы из `files` (адрес → тело), счётчик запросов API
+/// релизов pi.
 fn fake_catalog(
     dir: &Path,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
@@ -475,7 +476,7 @@ fn fake_catalog(
     catalog::Catalog::new(
         dir.join("agents"),
         Box::new(move |url, _max, on| {
-            if url.contains("api.github.com") {
+            if url.starts_with("https://api.github.com/repos/disaipe/pi-acp/") {
                 *api_calls.lock().unwrap() += 1;
             }
             let body = files
@@ -748,6 +749,90 @@ fn catalog_installs_npm_package_with_dependencies() {
         ErrorCode::Invalid
     );
     assert!(!dir.join("agents/claude").exists());
+}
+
+#[test]
+fn catalog_installs_native_build_without_node() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let archive =
+        catalog::tests::targz(&[("vtcode", "#!/bin/sh\n"), ("man/vtcode.1", "man")], None);
+    let tag = "0.188.5";
+    let release = catalog::tests::binary_release_json(tag, &archive);
+    let arch = std::env::consts::ARCH;
+    let mut files = HashMap::new();
+    files.insert(
+        "https://api.github.com/repos/vinhnx/VTCode/releases/latest".to_string(),
+        release.to_string().into_bytes(),
+    );
+    files.insert(
+        format!("https://example.com/{tag}/vtcode-{tag}-{arch}-unknown-linux-gnu.tar.gz"),
+        archive.clone(),
+    );
+    // Ни node, ни других программ: готовой сборке они не нужны.
+    let cat = catalog::Catalog::new(
+        dir.join("agents"),
+        Box::new(move |url, _max, _on| {
+            files
+                .get(url)
+                .cloned()
+                .ok_or_else(|| AgentError::new(ErrorCode::Io, format!("{url}: HTTP 404")))
+        }),
+        Box::new(|_| None),
+        Box::new(|_| None),
+    );
+    let state = AgentsState::with_catalog(Registry::load(dir.join("acp.json")), cat);
+    let list = state.catalog("agents", true);
+    let vt = list.iter().find(|e| e.id == "vtcode").unwrap();
+    let program = dir.join("agents/vtcode/vtcode").display().to_string();
+    assert_eq!(vt.kind, "github");
+    assert!(
+        vt.ready && vt.requirements.is_empty(),
+        "{:?}",
+        vt.requirements
+    );
+    assert_eq!(vt.program.as_deref(), Some(program.as_str()));
+    assert_eq!(
+        vt.run,
+        [
+            program.as_str(),
+            "-c",
+            "acp.enabled=true",
+            "acp",
+            "standard"
+        ]
+    );
+    // Агенту на Node без node установка недоступна.
+    let pi = list.iter().find(|e| e.id == "pi").unwrap();
+    assert!(pi.requirements.iter().any(|r| r.name == "node" && !r.ok));
+
+    let info = state
+        .install(
+            "agents",
+            "vtcode",
+            tag,
+            Some("~/.config/vt/env".into()),
+            &|_| {},
+        )
+        .unwrap();
+    assert!(info.approved);
+    assert_eq!(info.record.name, "VT Code");
+    assert_eq!(info.record.command, program);
+    assert_eq!(
+        info.record.args,
+        ["-c", "acp.enabled=true", "acp", "standard"]
+    );
+    assert_eq!(info.record.env_file, "~/.config/vt/env");
+    let mode = fs::metadata(&program).unwrap().permissions().mode();
+    assert_eq!(mode & 0o111, 0o111, "программа исполняемая: {mode:o}");
+    let vt = state
+        .catalog("agents", false)
+        .into_iter()
+        .find(|e| e.id == "vtcode")
+        .unwrap();
+    assert_eq!(vt.installed.unwrap().version, tag);
+    assert_eq!(vt.agent_id.as_deref(), Some(info.record.id.as_str()));
 }
 
 /// Настоящий агент (например, локальная сборка `pi-acp`): `initialize`, новая сессия во

@@ -1926,9 +1926,11 @@ export interface AgentCatalogEntry {
   /** Последняя проверка не удалась (показан последний известный релиз). */
   error: string | null
   installed: { tag: string; version: string; sha256: string; integrity: string | null; entry: string; installedAt: number } | null
-  /** Папка установки и программа запуска (`node`). */
+  /** Папка установки и программа запуска (`node`; у готовой сборки сама программа агента). */
   dir: string
   program: string | null
+  /** Команда запуска после установки: программа и аргументы; пусто, пока нет релиза или Node. */
+  run: string[]
   /** Нужные программы (`node` с версией, `pi`): `ok: false`, если нет или старая. */
   requirements: { name: string; found: string | null; version: string | null; need: string | null; ok: boolean }[]
   /** Все нужные программы есть. */

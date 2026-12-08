@@ -145,8 +145,8 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     if (!entry) throw new AgentError("not_found", `no agent ${catalogId} in the catalog`)
     if (!entry.latest) throw new AgentError("not_found", entry.error ?? "no release of the agent")
     const missing = entry.requirements.filter((r) => !r.ok).map((r) => (r.need ? `${r.name} ${r.need}` : r.name))
-    if (!entry.program || missing.length) throw new AgentError("not_found", i18n.t("agents.missing", { names: missing.join(", ") }))
-    return { entry, latest: entry.latest, program: entry.program }
+    if (!entry.program || !entry.run.length || missing.length) throw new AgentError("not_found", i18n.t("agents.missing", { names: missing.join(", ") }))
+    return { entry, latest: entry.latest, run: commandLine(entry.run[0]!, entry.run.slice(1)) }
   }
 
   const connectOnce = (agent: string) => {
@@ -206,7 +206,7 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     catalog: (options) => catalog(options?.refresh ?? false),
     skills: () => call<SkillsReport>("agents_skills", {}),
     install: async (catalogId, options) => {
-      const { entry, latest, program } = await installable(catalogId)
+      const { entry, latest, run } = await installable(catalogId)
       const current = entry.agentId ? (await call<RawInfo[]>("agents_list", { plugin: id })).find((a) => a.id === entry.agentId) : undefined
       const envFile = options?.envFile ?? current?.envFile ?? ""
       const update = !!entry.installed
@@ -221,7 +221,7 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
                 detail("archive", latest.size ? `${latest.archiveName}, ${kilobytes(latest.size)}` : latest.archiveName, true),
                 detail("sha512", latest.integrity ?? "", true),
                 detail("folder", entry.dir, true),
-                detail("run", commandLine(program, [`${entry.dir}/${latest.entry}`]), true),
+                detail("run", run, true),
                 detail("envFile", envFile || i18n.t("agents.noEnvFile"), !!envFile),
               ]
             : [
@@ -231,7 +231,7 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
                 detail("archive", `${latest.archiveName}, ${kilobytes(latest.size)}`, true),
                 detail("sha256", latest.sha256, true),
                 detail("folder", entry.dir, true),
-                detail("run", commandLine(program, [`${entry.dir}/${latest.entry}`]), true),
+                detail("run", run, true),
                 detail("envFile", envFile || i18n.t("agents.noEnvFile"), !!envFile),
               ],
         note: i18n.t(entry.kind === "npm" ? "agents.installNoteNpm" : "agents.installNote"),

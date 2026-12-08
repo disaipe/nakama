@@ -314,7 +314,7 @@ impl AgentsState {
         if let Some(r) = &existing {
             self.check_idle(plugin, &r.id)?;
         }
-        let (node, entry) = self.catalog.install(id, tag, progress)?;
+        let (program, args) = self.catalog.install(id, tag, progress)?;
         if let Some(r) = &existing {
             self.disconnect(plugin, Some(&r.id));
         }
@@ -324,8 +324,8 @@ impl AgentsState {
             AgentRecord {
                 id: agent_id,
                 name: src.name.into(),
-                command: node.display().to_string(),
-                args: vec![entry.display().to_string()],
+                command: program.display().to_string(),
+                args,
                 env_file: env_file.unwrap_or(old_env),
                 source: Some(id.into()),
             },
