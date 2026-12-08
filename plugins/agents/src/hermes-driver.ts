@@ -11,11 +11,11 @@ import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import {
   describeHermesError,
-  HISTORY_PAGE,
   imageMime,
   interruptSession,
   listSessions,
   loadChat,
+  loadHistory,
   modelOptions,
   mutateSession,
   submitPrompt,
@@ -23,7 +23,7 @@ import {
   type HermesRequest,
   type ModelProvider,
 } from "@nakama/agent-chat/hermes/client.ts"
-import { addRequest, applyEvent, applySnapshot, emptyChat, fromTranscript, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
+import { addRequest, applyEvent, applySnapshot, emptyChat, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
 import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
 import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
 import { FolderAsk } from "@nakama/agent-chat/hermes/folder-ask.ts"
@@ -593,14 +593,9 @@ export class HermesDriver implements AgentDriver {
 
   async loadOlder(c: AgentConn, sid: string, chat: Chat): Promise<void> {
     if (!chat.olderCursor) return
-    const page = await this.request(c.id)<{ rows: unknown[]; next_cursor?: string | null }>("session.transcript", {
-      session_id: sid,
-      order: "latest",
-      limit: HISTORY_PAGE,
-      cursor: chat.olderCursor,
-    })
-    chat.state = prependHistory(chat.state, fromTranscript(page.rows)) as HermesChat
-    chat.olderCursor = page.next_cursor ?? null
+    const page = await loadHistory(this.request(c.id), sid, chat.olderCursor)
+    chat.state = prependHistory(chat.state, page.items) as HermesChat
+    chat.olderCursor = page.older
   }
 
   canRewind(): boolean {

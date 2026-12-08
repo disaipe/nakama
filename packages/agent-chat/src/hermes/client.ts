@@ -5,7 +5,7 @@
  */
 import { HermesError, type HermesMethod } from "@nakama/plugin-api"
 
-import { promptText, type Attachment, type CompletionItem } from "../chat-model.ts"
+import { promptText, type Attachment, type CompletionItem, type Item } from "../chat-model.ts"
 import { branchParents } from "./branches.ts"
 import { applySnapshot, emptyChat, fromTranscript, type ChatState } from "./model.ts"
 import { projectLanes, sessionProjects, toProject, type Lane, type Project } from "./projects-model.ts"
@@ -96,11 +96,38 @@ export async function listSessions(request: HermesRequest, keep: Set<string> = n
   }
 }
 
-/** Подписаться на сессию и загрузить последнюю страницу истории; `older`: курсор более ранней. */
+/** Предел страниц одной подгрузки: ход из тысяч вызовов не грузится целиком за раз. */
+const TURN_PAGES = 10
+
+/**
+ * Страницы истории до начала хода: последние (`cursor: null`) или более ранние, чем `cursor`, пока
+ * в загруженном нет сообщения человека или служебного уведомления (с них начинается ход). Страница
+ * считается в строках транскрипта, а это в основном вызовы инструментов и ответы без текста:
+ * одна страница долгого хода даёт пустую ленту. `older`: курсор ещё более ранней страницы.
+ */
+export async function loadHistory(request: HermesRequest, id: string, cursor: string | null): Promise<{ items: Item[]; older: string | null }> {
+  let items: Item[] = []
+  let older = cursor
+  for (let i = 0; i < TURN_PAGES; i++) {
+    const page = await request<{ rows: unknown[]; next_cursor?: string | null }>("session.transcript", {
+      session_id: id,
+      order: "latest",
+      limit: HISTORY_PAGE,
+      ...(older ? { cursor: older } : {}),
+    })
+    const part = fromTranscript(page.rows)
+    items = [...part, ...items]
+    older = page.next_cursor ?? null
+    if (!older || part.some((it) => it.kind === "user" || it.kind === "machine")) break
+  }
+  return { items, older }
+}
+
+/** Подписаться на сессию и загрузить историю с начала последнего хода; `older`: курсор более ранней. */
 export async function loadChat(request: HermesRequest, id: string): Promise<{ state: ChatState; older: string | null; subscription: string | null }> {
   const snap = await request<Record<string, unknown>>("session.resume", { session_id: id, omit_messages: true })
-  const page = await request<{ rows: unknown[]; next_cursor?: string | null }>("session.transcript", { session_id: id, order: "latest", limit: HISTORY_PAGE })
-  return { state: applySnapshot({ ...emptyChat(), items: fromTranscript(page.rows) }, snap), older: page.next_cursor ?? null, subscription: str(snap.subscription_id) || null }
+  const { items, older } = await loadHistory(request, id, null)
+  return { state: applySnapshot({ ...emptyChat(), items }, snap), older, subscription: str(snap.subscription_id) || null }
 }
 
 /** Правка сессии со свежими ревизией и поколением; устаревшие: один повтор с теми, что вернул gateway. */
