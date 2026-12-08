@@ -835,6 +835,27 @@ fn catalog_installs_native_build_without_node() {
     assert_eq!(vt.agent_id.as_deref(), Some(info.record.id.as_str()));
 }
 
+/// Агент, запущенный из короткоживущего потока (пул tokio), не получает SIGTERM, когда этот поток
+/// завершается: `PR_SET_PDEATHSIG` привязан к потоку-родителю, процессы запускает свой поток.
+#[test]
+fn agent_outlives_the_thread_that_started_it() {
+    let child = std::thread::spawn(|| {
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("30");
+        super::conn::spawn_guarded(cmd).unwrap()
+    })
+    .join()
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let mut child = child;
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "агент жив после выхода потока"
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+}
+
 /// Настоящий агент (например, локальная сборка `pi-acp`): `initialize`, новая сессия во
 /// временной папке, короткий ход, удаление сессии. Запуск:
 /// `ACP_LIVE_ARGS=/path/to/pi-acp/dist/index.js ACP_LIVE_ENV=~/.config/agent/env \

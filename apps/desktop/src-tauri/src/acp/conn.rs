@@ -4,6 +4,8 @@
 //! nakama): перезагрузка окна его не рвёт, окно подключается заново и получает новый `Sink`.
 //! Свои потоки на процесс (чтение stdout, хвост stderr, ожидание выхода), без tokio.
 //! Процесс запускается своей группой: закрытие убивает и его потомков (`pi-acp` → `pi`).
+//! Падение или убийство nakama: агент получает SIGTERM от ОС (`PR_SET_PDEATHSIG`), даже если
+//! сам не следит за концом stdin; запускает его один долгоживущий поток (`spawn_guarded`).
 //!
 //! В окно уходят сообщения `{kind: "status" | "event" | "request" | "reply", …}`. `reply`: метка
 //! ответа агента на запрос окна (`ticket` из `agents_request`), идёт в том же канале после всех
@@ -99,26 +101,68 @@ pub struct Launch<'a> {
     pub env: Vec<(String, String)>,
 }
 
+/// Запустить процесс, который получит SIGTERM, когда nakama умрёт (`PR_SET_PDEATHSIG`).
+///
+/// Сигнал приходит по смерти потока, создавшего процесс, а не всего процесса nakama: агент,
+/// запущенный из потока пула (пул завершает простаивающие потоки), получил бы SIGTERM посреди
+/// работы. Поэтому все агенты запускает один поток, живущий до конца nakama.
+pub(crate) fn spawn_guarded(mut cmd: Command) -> std::io::Result<Child> {
+    use std::os::unix::process::CommandExt;
+    type Job = (Command, Sender<std::io::Result<Child>>);
+    static SPAWNER: std::sync::OnceLock<Mutex<Sender<Job>>> = std::sync::OnceLock::new();
+    // SAFETY: в дочернем процессе до exec только async-signal-safe `prctl` и `getppid`.
+    unsafe {
+        let parent = libc::getpid();
+        cmd.pre_exec(move || {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            // nakama умерла между fork и prctl: сигнала уже не будет.
+            if libc::getppid() != parent {
+                return Err(std::io::Error::other("nakama has exited"));
+            }
+            Ok(())
+        });
+    }
+    let spawner = SPAWNER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("acp-spawner".into())
+            .spawn(move || {
+                for (mut cmd, reply) in rx {
+                    let _ = reply.send(cmd.spawn());
+                }
+            })
+            .expect("acp spawner thread");
+        Mutex::new(tx)
+    });
+    let (reply, answer) = mpsc::channel();
+    let gone = || std::io::Error::other("the agent spawner thread is gone");
+    spawner
+        .lock()
+        .unwrap()
+        .send((cmd, reply))
+        .map_err(|_| gone())?;
+    answer.recv().map_err(|_| gone())?
+}
+
 impl Conn {
     /// Запустить процесс и выполнить `initialize`. Ошибка: процесс убит.
     pub fn start(launch: Launch<'_>, sink: Sink) -> Result<Arc<Self>> {
         use std::os::unix::process::CommandExt;
         let env_count = (!launch.env.is_empty()).then_some(launch.env.len());
-        let mut child: Child = Command::new(launch.program)
-            .args(launch.args)
+        let mut cmd = Command::new(launch.program);
+        cmd.args(launch.args)
             .envs(launch.env)
             .current_dir(launch.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .map_err(|e| {
-                AgentError::new(
-                    ErrorCode::Io,
-                    format!("could not start {}: {e}", launch.program.display()),
-                )
-            })?;
+            .process_group(0);
+        let mut child: Child = spawn_guarded(cmd).map_err(|e| {
+            AgentError::new(
+                ErrorCode::Io,
+                format!("could not start {}: {e}", launch.program.display()),
+            )
+        })?;
         let pid = child.id() as i32;
         let conn = Arc::new(Self {
             label: launch.label,
