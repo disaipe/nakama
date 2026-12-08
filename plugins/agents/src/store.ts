@@ -34,6 +34,18 @@ const GIT_SHOW_COMMIT = "git.showCommit"
 const GIT_FIND_REPO = "git.findRepo"
 const GIT_SHOW_REPO = "git.showRepo"
 
+/** Ответ `git.findRepo(cwd)` плагина Git (`RepoLink` в `plugins/git/src/links.ts`). */
+export interface SessionRepo {
+  /** Рабочий каталог (репозиторий или его worktree). */
+  path: string
+  /** Имя репозитория. */
+  name: string
+  /** Имя связанного worktree; основной каталог: `null` (у старого плагина Git поля нет). */
+  worktree?: string | null
+  /** Ветка или короткий хеш (detached HEAD). */
+  branch?: string | null
+}
+
 export { AgentConn, type Chat, type Form, type Permission, type QueuedPrompt } from "./driver.ts"
 
 export const SPACE = "agents"
@@ -301,8 +313,7 @@ export class AgentsStore implements DriverHost {
         }),
       openMedia: (path) => this.viewFile(key, { path }),
       openFile: (path) => void this.openFile(path, key),
-      // Папка файла Hermes этого компьютера в файловом менеджере (как у плагина hermes).
-      openFolder: this.isHermesSession(key) && this.hermes.projects(this.agentOf(key) ?? "").canOpenFolder ? (path) => void this.hermes.projects(this.agentOf(key) ?? "").openFolder(path) : undefined,
+      openFolder: this.folderOpener(key),
       toTerminal: terminal ? (command, options) => void this.toTerminal(key, command, options) : undefined,
       commits,
     }
@@ -335,11 +346,11 @@ export class AgentsStore implements DriverHost {
     }
   }
 
-  /** Рабочий каталог репозитория Git, в котором лежит папка сессии (кнопка в шапке чата); нет: `null`. */
-  async repoOf(key: string): Promise<{ path: string; name: string } | null> {
+  /** Репозиторий Git, в котором лежит папка сессии (шапка чата): рабочий каталог, имя, worktree, ветка; нет: `null`. */
+  async repoOf(key: string): Promise<SessionRepo | null> {
     const cwd = this.cwdOf(key)
     if (!cwd || !this.ctx.commands.has(GIT_FIND_REPO) || this.filesOf(key).remote) return null
-    return this.ctx.commands.execute<{ path: string; name: string } | null>(GIT_FIND_REPO, cwd).catch(() => null)
+    return this.ctx.commands.execute<SessionRepo | null>(GIT_FIND_REPO, cwd).catch(() => null)
   }
 
   showRepo(path: string, where: { space: boolean }) {
@@ -755,10 +766,17 @@ export class AgentsStore implements DriverHost {
     return this.ctx.agents.pickFolder({ title })
   }
 
-  /** Открыть папку сессии в файловом менеджере: Hermes этого компьютера (как у плагина hermes); иначе нет. */
+  /**
+   * Открыть папку в файловом менеджере: у Hermes этого компьютера как у плагина hermes, у агентов
+   * ACP ядром (только внутри папок сессий); удалённый агент: нет.
+   */
   folderOpener(key: string): ((path: string) => void) | undefined {
     const agent = this.agentOf(key)
-    if (!agent || !isHermes(agent)) return undefined
+    if (!agent) return undefined
+    if (!isHermes(agent)) {
+      if (this.filesOf(key).remote) return undefined
+      return (path) => void this.ctx.agents.openFolder(path).catch((e: unknown) => this.toastError(e))
+    }
     const ops = this.hermes.projects(agent)
     return ops.canOpenFolder ? (path) => void ops.openFolder(path) : undefined
   }

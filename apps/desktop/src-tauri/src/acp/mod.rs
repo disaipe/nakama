@@ -723,6 +723,23 @@ pub async fn agents_open_file(app: AppHandle, plugin: String, path: String) -> R
     .map_err(join_err)?
 }
 
+/// Папка сессии агента в файловом менеджере (только внутри папок сессий плагина).
+#[tauri::command]
+pub async fn agents_open_folder(app: AppHandle, plugin: String, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = app
+            .state::<AgentsState>()
+            .files
+            .folder_to_open(&plugin, &path)?;
+        app.opener()
+            .open_path(dir.to_string_lossy(), None::<&str>)
+            .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))
+    })
+    .await
+    .map_err(join_err)?
+}
+
 /// Агенты каталога (сеть: не чаще `CHECK_EVERY`, `refresh`: сразу).
 #[tauri::command]
 pub async fn agents_catalog(

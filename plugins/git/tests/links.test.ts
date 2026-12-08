@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-import { isCommitHash, searchOrder, treeOf } from "../src/links.ts"
+import { isCommitHash, repoLink, searchOrder, treeOf } from "../src/links.ts"
 
 const trees = [
   { repo: "/r/app", path: "/r/app" },
@@ -30,4 +30,17 @@ test("ссылки: порядок поиска коммита: свой кат�
   assert.deepEqual(searchOrder(trees, "/r/app.worktrees/feat/a"), ["/r/app.worktrees/feat", "/r/lib", "/r/app-old"])
   assert.deepEqual(searchOrder(trees, "/tmp"), ["/r/app", "/r/lib", "/r/app-old"])
   assert.deepEqual(searchOrder(trees, null), ["/r/app", "/r/lib", "/r/app-old"])
+})
+
+test("ссылки: репозиторий папки сессии: имя репозитория, worktree и ветка", () => {
+  assert.deepEqual(repoLink(trees[0], { branch: "main", oid: "98d8200aaaa" }), { path: "/r/app", name: "app", worktree: null, branch: "main" })
+  assert.deepEqual(repoLink(trees[1], { branch: "feat/x", oid: "98d8200aaaa" }), {
+    path: "/r/app.worktrees/feat",
+    name: "app",
+    worktree: "feat",
+    branch: "feat/x",
+  })
+  // detached HEAD: короткий хеш; git не ответил: без ветки.
+  assert.equal(repoLink(trees[1], { branch: null, oid: "98d8200aaaa" }).branch, "98d8200")
+  assert.equal(repoLink(trees[0], null).branch, null)
 })

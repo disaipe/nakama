@@ -2032,6 +2032,8 @@ export interface PluginAgents {
   readText(path: string): Promise<{ path: string; text: string }>
   /** Файл из папки сессии агента программой по умолчанию; исполняемые и вне папок: `denied`. */
   openFile(path: string): Promise<void>
+  /** Папка внутри папок сессий агентов плагина в файловом менеджере; вне них `denied`, не папка `invalid`. */
+  openFolder(path: string): Promise<void>
   /**
    * Агенты каталога ядра. Релизы проверяются в сети не чаще раза в 6 часов, `refresh`: сразу;
    * без сети: последнее известное (`error`).

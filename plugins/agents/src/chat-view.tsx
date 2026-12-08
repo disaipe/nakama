@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from "react"
 import { usePagePlace, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
@@ -11,6 +11,8 @@ import {
   GitBranchIcon,
   CopyIcon,
   FileIcon,
+  FolderGit2Icon,
+  FolderIcon,
   FolderOpenIcon,
   GitForkIcon,
   LogInIcon,
@@ -51,7 +53,7 @@ import { TipBody } from "@nakama/agent-chat/tip-body.tsx"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { hermesIconTag } from "./hermes-driver.ts"
-import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission } from "./store.ts"
+import { AGENTS_PAGE, NEW_RESOURCE, type AgentsStore, type Form, type Permission, type SessionRepo } from "./store.ts"
 
 const useStore = (store: AgentsStore) => useSyncExternalStore(store.subscribe, () => store.revision)
 
@@ -371,9 +373,18 @@ function ConfigButton({ ctx, option, icon, onPick }: { ctx: PluginContext; optio
   )
 }
 
-/** Репозиторий Git папки сессии (плагин Git его знает); ищется заново при смене папки. */
-function useSessionRepo(store: AgentsStore, sid: string, cwd: string | null) {
-  const [found, setFound] = useState<{ key: string; repo: { path: string; name: string } | null } | null>(null)
+/**
+ * Репозиторий Git папки сессии (плагин Git его знает): имя, worktree и ветка. Событий о смене ветки
+ * между плагинами нет: перечитывается при смене папки, в начале и конце хода и при возврате в окно.
+ */
+function useSessionRepo(store: AgentsStore, sid: string, cwd: string | null, running: boolean) {
+  const [found, setFound] = useState<{ key: string; repo: SessionRepo | null } | null>(null)
+  const [focused, setFocused] = useState(0)
+  useEffect(() => {
+    const onFocus = () => setFocused((n) => n + 1)
+    window.addEventListener("focus", onFocus)
+    return () => window.removeEventListener("focus", onFocus)
+  }, [])
   const key = `${sid}\0${cwd ?? ""}`
   useEffect(() => {
     let live = true
@@ -381,9 +392,11 @@ function useSessionRepo(store: AgentsStore, sid: string, cwd: string | null) {
     return () => {
       live = false
     }
-  }, [store, sid, key])
+  }, [store, sid, key, running, focused])
   return found?.key === key ? found.repo : null
 }
+
+const HEADER_CHIP = "flex min-w-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
 
 /** Строка над лентой (как у hermes): вид, папка сессии, модель и рассуждение (окно выбора), прочие настройки сессии, заполнение контекста. */
 function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: AgentsStore; sid: string; state: AcpChat }) {
@@ -405,32 +418,64 @@ function ChatHeader({ ctx, store, sid, state }: { ctx: PluginContext; store: Age
   const modelName = model ? (model.options.find((o) => o.value === model.currentValue)?.name ?? model.currentValue) : null
   const levelName = level ? (level.options.find((o) => o.value === level.currentValue)?.name ?? level.currentValue) : null
   const cwd = store.cwdOf(sid)
-  const repo = useSessionRepo(store, sid, cwd)
+  const repo = useSessionRepo(store, sid, cwd, state.running)
+  const openFolder = store.folderOpener(sid)
+  const folderMenu = (e: MouseEvent<HTMLElement>) => {
+    if (!cwd) return
+    e.preventDefault()
+    const r = e.currentTarget.getBoundingClientRect()
+    ctx.ui.contextMenu(e.type === "contextmenu" ? e : { clientX: r.left, clientY: r.bottom, currentTarget: e.currentTarget }, [
+      ...(openFolder ? [{ label: t("project.openFolder"), icon: FolderOpenIcon, onSelect: () => openFolder(cwd) }] : []),
+      { label: t("tree.copyPath"), icon: CopyIcon, onSelect: () => void copyText(ctx, cwd, "pathCopied") },
+    ])
+  }
+  // Папка вне репозитория: её имя; в репозитории (и его worktree): имя репозитория. Мало места:
+  // сначала сокращается ветка, затем worktree (до значка), имя папки последним. Сжатие делится
+  // пропорционально весу, поэтому веса на порядки разные: иначе и папка теряет пиксель и многоточие.
+  const folderName = repo?.name ?? (cwd ? cwd.replace(/\/+$/, "").split("/").pop() || cwd : "")
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground" data-testid="agents-header">
       <ViewToggles ctx={ctx} />
-      <span className="min-w-0 truncate font-mono" title={cwd ?? undefined} data-testid="agents-cwd">
-        {cwd}
-      </span>
-      {repo && (
-        <Tip content={<TipBody
-              ctx={ctx}
-              title={t("repo.button", { name: repo.name })}
-              actions={[
-                { how: "click", text: t("repo.click") },
-                { how: "ctrlClick", text: t("repo.ctrlClick") },
-              ]}
-            />}>
-          <button
-            type="button"
-            data-testid="agents-repo"
-            aria-label={t("repo.button", { name: repo.name })}
-            className="flex shrink-0 items-center gap-1 rounded px-1 hover:bg-muted hover:text-foreground"
-            onClick={(e) => store.showRepo(repo.path, { space: e.ctrlKey || e.metaKey })}
-          >
-            <GitBranchIcon className="size-3.5" />
-          </button>
-        </Tip>
+      {cwd && (
+        <div className="flex min-w-0 items-center gap-1">
+          <Tip content={<TipBody ctx={ctx} title={cwd} actions={[{ how: "click", text: t("header.folderMenu") }]} />}>
+            <button type="button" data-testid="agents-cwd" data-path={cwd} className={cn(HEADER_CHIP, "min-w-8")} style={{ flexShrink: 1 }} onClick={folderMenu} onContextMenu={folderMenu}>
+              <FolderIcon className="size-3.5 shrink-0" />
+              <span className="truncate">{folderName}</span>
+            </button>
+          </Tip>
+          {repo?.worktree && (
+            <Tip content={t("header.worktree", { name: repo.worktree, path: repo.path })}>
+              <span data-testid="agents-worktree" className="flex min-w-[22px] items-center gap-1 overflow-hidden px-1" style={{ flexShrink: 1e5 }}>
+                <FolderGit2Icon className="size-3.5 shrink-0" />
+                <span className="truncate">{repo.worktree}</span>
+              </span>
+            </Tip>
+          )}
+          {repo && (
+            <Tip content={<TipBody
+                  ctx={ctx}
+                  title={t("repo.button", { name: repo.name })}
+                  actions={[
+                    { how: "click", text: t("repo.click") },
+                    { how: "ctrlClick", text: t("repo.ctrlClick") },
+                  ]}
+                />}>
+              <button
+                type="button"
+                data-testid="agents-repo"
+                data-branch={repo.branch ?? undefined}
+                aria-label={t("repo.button", { name: repo.name })}
+                className={cn(HEADER_CHIP, "min-w-[22px] overflow-hidden")}
+                style={{ flexShrink: 1e10 }}
+                onClick={(e) => store.showRepo(repo.path, { space: e.ctrlKey || e.metaKey })}
+              >
+                <GitBranchIcon className="size-3.5 shrink-0" />
+                {repo.branch && <span className="truncate">{repo.branch}</span>}
+              </button>
+            </Tip>
+          )}
+        </div>
       )}
       <span className="flex-1" />
       <div className="flex min-w-0 shrink items-center gap-1">

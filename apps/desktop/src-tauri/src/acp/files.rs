@@ -218,6 +218,18 @@ impl FileGrants {
         }
         Ok(real)
     }
+
+    /// Папка для файлового менеджера: существующий каталог внутри папок сессий плагина.
+    pub fn folder_to_open(&self, plugin: &str, path: &str) -> Result<PathBuf> {
+        let real = canonical(path)?;
+        if !self.in_session_dirs(plugin, &real) {
+            return Err(denied("the folder is outside the agent's session folders"));
+        }
+        if !real.is_dir() {
+            return Err(AgentError::new(ErrorCode::Invalid, "not a folder"));
+        }
+        Ok(real)
+    }
 }
 
 /// Текстовый файл для просмотра: настоящий путь и текст.
@@ -451,6 +463,24 @@ mod tests {
         }
         assert_eq!(
             g.file_to_open("p", &secret).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        // Папка в файловом менеджере: папка сессии да; файл, папка вне сессий, другой плагин нет.
+        assert!(g.folder_to_open("p", &work.display().to_string()).is_ok());
+        assert_eq!(
+            g.folder_to_open("p", &a).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.folder_to_open("p", &root.display().to_string())
+                .unwrap_err()
+                .code,
+            ErrorCode::Denied
+        );
+        assert_eq!(
+            g.folder_to_open("q", &work.display().to_string())
+                .unwrap_err()
+                .code,
             ErrorCode::Denied
         );
         let _ = fs::remove_dir_all(&root);

@@ -35,3 +35,26 @@ export function searchOrder(trees: readonly TreeRef[], cwd: string | null): stri
   }
   return out
 }
+
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
+
+/** Что плагин Git отвечает на `git.findRepo(cwd)`: рабочий каталог, имя репозитория, worktree и ветка. */
+export interface RepoLink {
+  /** Рабочий каталог (репозиторий или его worktree): для `git.showRepo`. */
+  path: string
+  /** Имя основного каталога репозитория. */
+  name: string
+  /** Имя каталога связанного worktree; основной каталог: `null`. */
+  worktree: string | null
+  /** Ветка; detached HEAD: короткий хеш; нет коммитов и ветки (или git не ответил): `null`. */
+  branch: string | null
+}
+
+export function repoLink(tree: TreeRef, head: { branch: string | null; oid: string | null } | null): RepoLink {
+  return {
+    path: tree.path,
+    name: baseName(tree.repo),
+    worktree: tree.path === tree.repo ? null : baseName(tree.path),
+    branch: head?.branch ?? head?.oid?.slice(0, 7) ?? null,
+  }
+}

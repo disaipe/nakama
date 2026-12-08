@@ -17,7 +17,7 @@ import { Ops, PULL_MODE_DEFAULT } from "./ops.ts"
 import { createRepoPage, TAB_DEFAULT, type Tab } from "./repo-page.tsx"
 import { REPO_PAGE, Repos, treeName } from "./repos.ts"
 import { createSidebar } from "./sidebar.tsx"
-import { isCommitHash, searchOrder, treeOf, type TreeRef } from "./links.ts"
+import { isCommitHash, repoLink, searchOrder, treeOf, type TreeRef } from "./links.ts"
 
 /** Пространство плагина в переключателе левой панели. */
 const SPACE = "repos"
@@ -188,11 +188,14 @@ export default definePlugin({
       if (where.space) ctx.tabs.open(tab, "keep", { space: "page" })
       else ctx.tabs.open(tab, "keep", ctx.pages.shown(REPO_PAGE) ? { space: "current" } : { side: true, space: "current" })
     }
-    // `git.findRepo(cwd)`: рабочий каталог подключённого репозитория, в котором лежит папка; нет: `null`.
+    // `git.findRepo(cwd)`: рабочий каталог подключённого репозитория, в котором лежит папка, имя
+    // репозитория, worktree и ветка (`RepoLink`); нет: `null`.
     ctx.commands.register("findRepo", async (cwd) => {
       if (typeof cwd !== "string" || !cwd) return null
       const tree = treeOf(await trees(), cwd)
-      return tree && { path: tree.path, name: tree.path.slice(tree.path.lastIndexOf("/") + 1) }
+      if (!tree) return null
+      const info = await ctx.git.info(tree.path).catch(() => null)
+      return repoLink(tree, info?.head ?? null)
     })
     // `git.findCommit(cwd, hash)`: коммит в подключённых репозиториях (сначала в каталоге папки
     // сессии): `{ path, oid, summary }`; нет или хеш неоднозначен: `null`.

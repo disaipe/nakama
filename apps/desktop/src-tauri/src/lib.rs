@@ -267,6 +267,7 @@ pub fn run() {
             acp::agents_read_image,
             acp::agents_read_text,
             acp::agents_open_file,
+            acp::agents_open_folder,
             acp::agents_catalog,
             acp::agents_skills,
             acp::agents_install,
