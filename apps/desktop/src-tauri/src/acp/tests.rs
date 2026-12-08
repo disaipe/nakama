@@ -835,6 +835,37 @@ fn catalog_installs_native_build_without_node() {
     assert_eq!(vt.agent_id.as_deref(), Some(info.record.id.as_str()));
 }
 
+/// Причина из `data` ошибки агента попадает в текст (goose и VT Code шлют «Internal error»).
+#[test]
+fn agent_error_message_has_the_reason_from_data() {
+    let goose = json!({"code": -32603, "message": "Internal error",
+        "data": "Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER"});
+    assert_eq!(
+        AgentError::agent(goose.clone()).message,
+        "Internal error: Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER"
+    );
+    assert_eq!(AgentError::agent(goose.clone()).agent, Some(goose));
+    let vt = json!({"code": -32603, "message": "Internal error",
+        "data": "Authentication failed: \u{1b}[35mAnthropic\u{1b}[0m \u{1b}[31mauthentication failed: x-api-key header is required\u{1b}[0m"});
+    assert_eq!(
+        AgentError::agent(vt).message,
+        "Internal error: Authentication failed: Anthropic authentication failed: x-api-key header is required"
+    );
+    // Объект с причиной; данные без текста (pi-acp: `authMethods`) и повтор сообщения не добавляются.
+    let obj = json!({"message": "Invalid params", "data": {"reason": "unknown_session"}});
+    assert_eq!(
+        AgentError::agent(obj).message,
+        "Invalid params: unknown_session"
+    );
+    let auth =
+        json!({"code": -32000, "message": "Authentication required", "data": {"authMethods": []}});
+    assert_eq!(AgentError::agent(auth).message, "Authentication required");
+    let same = json!({"message": "boom", "data": "boom"});
+    assert_eq!(AgentError::agent(same).message, "boom");
+    let long = json!({"message": "x", "data": "y".repeat(800)});
+    assert_eq!(AgentError::agent(long).message.chars().count(), 3 + 500 + 1);
+}
+
 /// Агент, запущенный из короткоживущего потока (пул tokio), не получает SIGTERM, когда этот поток
 /// завершается: `PR_SET_PDEATHSIG` привязан к потоку-родителю, процессы запускает свой поток.
 #[test]

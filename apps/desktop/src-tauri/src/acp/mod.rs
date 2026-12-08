@@ -112,19 +112,61 @@ impl AgentError {
         }
     }
 
-    /// Ошибка JSON-RPC от агента.
+    /// Ошибка JSON-RPC от агента. Причина часто лежит в `data`, а `message` общий («Internal
+    /// error» у goose и VT Code): текст из `data` добавляется к сообщению.
     pub fn agent(error: Value) -> Self {
-        let message = error
+        let base = error
             .get("message")
             .and_then(Value::as_str)
-            .unwrap_or("agent error")
-            .to_string();
+            .unwrap_or("agent error");
+        let message = match error.get("data").and_then(error_detail) {
+            Some(d) if !base.contains(&d) => format!("{base}: {d}"),
+            _ => base.to_string(),
+        };
         Self {
             code: ErrorCode::Agent,
             message,
             agent: Some(error),
         }
     }
+}
+
+/// Причина ошибки из `data` JSON-RPC: строка или поле `message`/`details`/`detail`/`reason`
+/// объекта; без управляющих последовательностей терминала, одной строкой, не длиннее 500 знаков.
+fn error_detail(data: &Value) -> Option<String> {
+    let text = match data {
+        Value::String(s) => s.as_str(),
+        Value::Object(o) => ["message", "details", "detail", "reason"]
+            .iter()
+            .find_map(|k| o.get(*k).and_then(Value::as_str))?,
+        _ => return None,
+    };
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI `ESC [ … буква`: цвета в тексте ошибки (VT Code).
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(if c.is_control() { ' ' } else { c });
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.is_empty() {
+        return None;
+    }
+    Some(if out.chars().count() > 500 {
+        out.chars().take(500).collect::<String>() + "…"
+    } else {
+        out
+    })
 }
 
 impl std::fmt::Display for AgentError {
