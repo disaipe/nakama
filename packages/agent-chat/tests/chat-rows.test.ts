@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { anchoredOffset, estimateRow, rowIndexOf, rowKey } from "../src/chat-rows.ts"
+import { anchoredOffset, estimateRow, foldSteps, rowIndexOf, rowKey } from "../src/chat-rows.ts"
 
 const run = (id: string, n: number) => ({
   first: { id },
@@ -18,6 +18,19 @@ test("строки чата: номер строки по id сообщения"
   assert.equal(rowIndexOf(rows, "a1"), 2)
   assert.equal(rowIndexOf(rows, "m1"), 1)
   assert.equal(rowIndexOf(rows, "x"), -1)
+})
+
+test("строки чата: подряд идущие реплики хода одной строкой, ключ и номер по любой из них", () => {
+  const rows = [{ id: "u1" }, { id: "s1" }, { id: "s2" }, run("m1", 1), { id: "s3" }, { id: "f1" }]
+  const folded = foldSteps(rows, new Set(["s1", "s2", "s3"]))
+  assert.equal(folded.length, 5)
+  assert.deepEqual(folded[1], { steps: [{ id: "s1" }, { id: "s2" }], first: { id: "s1" } })
+  assert.deepEqual(folded[3], { steps: [{ id: "s3" }], first: { id: "s3" } })
+  assert.equal(rowKey(folded[1]!), "s1")
+  assert.equal(rowIndexOf(folded, "s2"), 1)
+  assert.equal(rowIndexOf(folded, "f1"), 4)
+  assert.equal(estimateRow(folded[1] as never), 41)
+  assert.equal(foldSteps(rows, new Set()), rows)
 })
 
 test("строки чата: якорь после догрузки ранних сообщений", () => {

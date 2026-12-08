@@ -1,19 +1,54 @@
 /**
- * Строки ленты чата для виртуального списка: сообщение или группа подряд идущих уведомлений
- * (`groupRuns`). Ключ строки: id сообщения (у группы первого уведомления): по нему список
- * помнит измеренную высоту, когда сверху догружаются ранние сообщения.
+ * Строки ленты чата для виртуального списка: сообщение, группа подряд идущих уведомлений
+ * (`groupRuns`) или свёрнутый ход работы (`foldSteps`). Ключ строки: id сообщения (у группы
+ * первого сообщения): по нему список помнит измеренную высоту, когда сверху догружаются ранние.
  */
 import type { MachineRun } from "./machine.ts"
 
-export type Row<T> = T | MachineRun<T>
+/** Подряд идущие промежуточные реплики хода одной строкой «Ход работы». */
+export interface StepsRun<T> {
+  steps: T[]
+  first: T
+}
+
+export type Row<T> = T | MachineRun<T> | StepsRun<T>
 
 const isRun = <T>(x: Row<T>): x is MachineRun<T> => typeof x === "object" && x !== null && "entries" in x && "first" in x
+export const isSteps = <T>(x: Row<T>): x is StepsRun<T> => typeof x === "object" && x !== null && "steps" in x && "first" in x
 
-export const rowKey = <T extends { id: string }>(row: Row<T>): string => (isRun(row) ? row.first.id : row.id)
+export const rowKey = <T extends { id: string }>(row: Row<T>): string => (isRun(row) || isSteps(row) ? row.first.id : row.id)
 
-/** Номер строки с сообщением `itemId` (уведомление внутри группы: номер группы); нет: `-1`. */
+/** Номер строки с сообщением `itemId` (сообщение внутри группы: номер группы); нет: `-1`. */
 export function rowIndexOf<T extends { id: string }>(rows: readonly Row<T>[], itemId: string): number {
-  return rows.findIndex((row) => (isRun(row) ? row.first.id === itemId || row.entries.some((e) => e.key.startsWith(`${itemId}:`)) : row.id === itemId))
+  return rows.findIndex((row) =>
+    isRun(row)
+      ? row.first.id === itemId || row.entries.some((e) => e.key.startsWith(`${itemId}:`))
+      : isSteps(row)
+        ? row.steps.some((s) => s.id === itemId)
+        : row.id === itemId,
+  )
+}
+
+/**
+ * Сворачивает подряд идущие строки-сообщения из `steps` (промежуточные реплики, `interimSteps`)
+ * в одну строку `StepsRun`. Остальные строки как есть; другое сообщение между репликами
+ * начинает новую строку.
+ */
+export function foldSteps<T extends { id: string }>(rows: readonly Row<T>[], steps: ReadonlySet<string>): Row<T>[] {
+  if (!steps.size) return rows as Row<T>[]
+  const out: Row<T>[] = []
+  let run: StepsRun<T> | null = null
+  for (const row of rows) {
+    if (isRun(row) || isSteps(row) || !steps.has(row.id)) {
+      run = null
+      out.push(row)
+    } else if (run) run.steps.push(row)
+    else {
+      run = { steps: [row], first: row }
+      out.push(run)
+    }
+  }
+  return out
 }
 
 /**
@@ -29,11 +64,11 @@ export function anchoredOffset(keys: readonly string[], starts: readonly number[
 /**
  * Расчётная высота строки до измерения, px (с отступом между строками). Чем ближе к настоящей,
  * тем меньше двигается лента, когда строка, входящая в экран, измеряется. Свёрнутые карточки
- * (инструмент, уведомление): одна строка; текст по числу строк при ~90 знаках в строке.
+ * (инструмент, уведомление, ход работы): одна строка; текст по числу строк при ~90 знаках в строке.
  */
 export function estimateRow(row: Row<{ id: string; kind: string; text?: string }>): number {
   const CARD = 41
-  if (isRun(row)) return CARD
+  if (isRun(row) || isSteps(row)) return CARD
   if (row.kind === "tool" || row.kind === "notice" || row.kind === "machine") return CARD
   const lines = (row.text ?? "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 90)), 0)
   return Math.min(4000, 36 + lines * 22)

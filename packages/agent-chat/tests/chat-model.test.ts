@@ -18,6 +18,7 @@ import {
   splitPreviews,
   stagedAnswer,
   toggleChoice,
+  interimSteps,
   visibleItems,
   type ClarifyItem,
   type Item,
@@ -80,6 +81,46 @@ test("лента: пустые сообщения ассистента не ри
   assert.deepEqual(ids({ tools: false, reasoning: false }), ["u", "a3", "a4"])
   assert.deepEqual(ids({ tools: true, reasoning: false }), ["u", "t1", "t2", "a3", "a4"])
   assert.deepEqual(ids({ tools: false, reasoning: true }), ["u", "a2", "a3", "a4"])
+})
+
+test("ход работы: промежуточные реплики хода при скрытых инструментах, кроме итога", () => {
+  const a = (id: string, text: string, extra: object = {}) => ({ kind: "assistant", id, text, streaming: false, ...extra })
+  const tool = (id: string) => ({ kind: "tool", id, name: "terminal", context: "ls", state: "done" })
+  const items = [
+    { kind: "user", id: "u1", text: "q" },
+    a("s1", "Смотрю код:"),
+    tool("t1"),
+    a("s2", "Правлю:", { reasoning: "думаю" }),
+    tool("t2"),
+    a("s3", "Снимок:", { images: ["data:x"] }),
+    tool("t3"),
+    a("e1", ""),
+    a("f1", "Готово."),
+    { kind: "user", id: "u2", text: "ещё" },
+    a("s4", "Запускаю тесты:"),
+    tool("t4"),
+    // Ход идёт: последняя реплика пока видна сообщением.
+    a("s5", "Тесты прошли, собираю"),
+  ] as Item[]
+  const steps = (view: { tools: boolean; reasoning: boolean }) => [...interimSteps(items, view)]
+  assert.deepEqual(steps({ tools: false, reasoning: false }), ["s1", "s2", "s4"])
+  // Рассуждения показаны: реплика с ними остаётся сообщением.
+  assert.deepEqual(steps({ tools: false, reasoning: true }), ["s1", "s4"])
+  // Инструменты показаны: ничего не сворачивается.
+  assert.deepEqual(steps({ tools: true, reasoning: false }), [])
+})
+
+test("ход работы: ответ перед служебным уведомлением это итог своего хода, не реплика", () => {
+  // Как в сессии Hermes: ответ, конец фонового процесса (уведомление), ещё один ответ.
+  const items = [
+    { kind: "user", id: "u1", text: "q" },
+    { kind: "assistant", id: "s1", text: "Смотрю:", streaming: false },
+    { kind: "tool", id: "t1", name: "terminal", context: "ls", state: "done" },
+    { kind: "assistant", id: "f1", text: "Вы правы, вот ответ.", streaming: false },
+    { kind: "machine", id: "m1", entries: [] },
+    { kind: "assistant", id: "f2", text: "Пока шли тесты, я посмотрел…", streaming: false },
+  ] as Item[]
+  assert.deepEqual([...interimSteps(items, { tools: false, reasoning: false })], ["s1"])
 })
 
 test("pastedImageName: pasted-<дата-время>.png, номер для нескольких сразу", () => {

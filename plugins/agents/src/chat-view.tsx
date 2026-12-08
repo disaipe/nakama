@@ -27,8 +27,8 @@ import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
-import { splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { ContextMeter, MachineRunView, MessageTime, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { interimSteps, splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { ContextMeter, MachineRunView, MessageTime, StepsRunView, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
 import { chatFontVars, CHAT_FONT_SIZE_DEFAULT } from "@nakama/agent-chat/chat-font.ts"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
@@ -44,7 +44,7 @@ import { PreviewFrame } from "@nakama/agent-chat/preview-frame.tsx"
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { WorkStack } from "@nakama/agent-chat/work-stack.tsx"
-import { rowIndexOf } from "@nakama/agent-chat/chat-rows.ts"
+import { foldSteps, isSteps, rowIndexOf, type StepsRun } from "@nakama/agent-chat/chat-rows.ts"
 import { AgentIcon } from "./agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { hermesIconTag } from "./hermes-driver.ts"
@@ -810,7 +810,11 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const items = s.items
   // Пока грузится история, лента показывает отложенное (`chat.held`): повтор в неё не попадает.
   const shown = chat.loading && chat.held ? chat.held : items
-  const rows = groupRuns(visibleItems(shown, { tools, reasoning }), (it) => (it.kind === "machine" ? it : null))
+  // Скрытые инструменты: промежуточные реплики хода одной строкой «Ход работы».
+  const rows = foldSteps(
+    groupRuns(visibleItems(shown, { tools, reasoning }), (it) => (it.kind === "machine" ? it : null)),
+    interimSteps(shown, { tools, reasoning }),
+  )
   const { answers, last } = turnEnds(items)
   // «Показать в чате» из правой панели («Файлы агента»).
   const reveal = store.revealRequest?.key === sid ? store.revealRequest : null
@@ -854,7 +858,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
         rows={rows}
         itemCount={shown.length}
         renderRow={(item) =>
-          isRun(item) ? (
+          isSteps(item) ? (
+            <StepsRunView ctx={ctx} run={item as StepsRun<AssistantItem>} media={store.mediaHost(sid)} />
+          ) : isRun(item) ? (
             <MachineRunView ctx={ctx} run={item} />
           ) : (
           <ItemView

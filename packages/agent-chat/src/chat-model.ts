@@ -402,3 +402,31 @@ export function visibleItems(items: Item[], view: { tools: boolean; reasoning: b
     return true
   })
 }
+
+/**
+ * Промежуточные реплики ходов при скрытых инструментах: ответы с текстом, кроме последнего в
+ * ходе (итог хода, у него кнопки), без картинок, исхода и ошибки (и без рассуждений, когда они
+ * показаны). Без инструментов в ленте они остаются репликами «делаю то-то:» без того, к чему
+ * относятся: лента сворачивает их в строку «Ход работы» (`foldSteps`). Пока ход идёт, последняя
+ * реплика видна сообщением и уходит в свёртку, когда приходит следующая.
+ */
+export function interimSteps(items: readonly Item[], view: { tools: boolean; reasoning: boolean }): Set<string> {
+  const out = new Set<string>()
+  if (view.tools) return out
+  let turn: AssistantItem[] = []
+  const flush = () => {
+    for (const it of turn.slice(0, -1)) {
+      if (it.images?.length || it.outcome || it.error || (view.reasoning && it.reasoning?.trim())) continue
+      out.add(it.id)
+    }
+    turn = []
+  }
+  for (const it of items) {
+    // Служебное уведомление (конец фонового процесса, ответ cron) агент получает как новое
+    // сообщение: ответ до него это итог своего хода, а не промежуточная реплика.
+    if (it.kind === "user" || it.kind === "machine") flush()
+    else if (it.kind === "assistant" && it.text.trim()) turn.push(it)
+  }
+  flush()
+  return out
+}

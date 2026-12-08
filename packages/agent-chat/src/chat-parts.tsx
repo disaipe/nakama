@@ -2,12 +2,14 @@ import { memo, useState } from "react"
 import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
+import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, ListIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
 
-import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type ClarifyStage, type Item, type Question, type ToolItem } from "./chat-model.ts"
+import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type AssistantItem, type ClarifyStage, type Item, type Question, type ToolItem } from "./chat-model.ts"
+import type { StepsRun } from "./chat-rows.ts"
 import { contextMeter, kilo } from "./context-meter.ts"
 import { runSummary, type MachineEntry, type MachineRun, type NoticeKind } from "./machine.ts"
 import { Markdown } from "./markdown.tsx"
+import type { MediaHost } from "./media-card.tsx"
 import { useKeptOpen } from "./kept-open.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./notice-text.ts"
 import { fullTimeStamp, timeFormatOf, timeStamp, type TimeFormat } from "./time-stamp.ts"
@@ -202,6 +204,53 @@ export const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: 
     </div>
   )
 }, sameRun)
+
+/** Первая строка реплики для свёрнутого хода: без разметки Markdown. */
+const stepLine = (text: string) =>
+  (text.split("\n").find((l) => l.trim()) ?? "")
+    .replace(/[*_`#>]/g, "")
+    .trim()
+
+/**
+ * Свёрнутый ход работы (`StepsRun`): промежуточные реплики хода при скрытых инструментах одной
+ * строкой «Ход работы · N» с последней репликой; щелчок раскрывает все реплики (раскрытие
+ * помнит лента). Группа собирается заново при каждой отрисовке: сравниваем по репликам.
+ */
+export const StepsRunView = memo(
+  function StepsRunView({ ctx, run, media }: { ctx: PluginContext; run: StepsRun<AssistantItem>; media?: MediaHost }) {
+    const t = useT(ctx)
+    const [open, toggle] = useKeptOpen(`steps:${run.first.id}`)
+    const format = useTimeFormat(ctx)
+    const { steps } = run
+    const last = steps[steps.length - 1]!
+    const times = steps.map((s) => s.time).filter((x): x is number => x != null)
+    const from = clock(ctx, times[0], format)
+    const to = clock(ctx, times[times.length - 1], format)
+    return (
+      <div data-hermes-item="steps" data-count={steps.length} className="min-w-0 rounded-md border text-xs">
+        <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
+          <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+          <ListIcon className="size-3.5 shrink-0" />
+          <span className="shrink-0 font-medium text-foreground">{t("steps.title")}</span>
+          <span className="shrink-0 tabular-nums">· {steps.length}</span>
+          {!open && <span className="min-w-0 flex-1 truncate" data-steps-last>{stepLine(last.text)}</span>}
+          {open && <span className="flex-1" />}
+          {from && <span className="shrink-0 tabular-nums">{from === to ? from : `${from}–${to}`}</span>}
+        </button>
+        {open && (
+          <div className="flex flex-col gap-1.5 border-t px-2 py-1.5 pl-7 text-muted-foreground" data-steps-body>
+            {steps.map((s) => (
+              <div key={s.id} className="min-w-0 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_p]:my-0" data-step={s.id}>
+                <Markdown ctx={ctx} text={s.text} media={media} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  },
+  (a, b) => a.ctx === b.ctx && a.media === b.media && a.run.steps.length === b.run.steps.length && a.run.steps.every((s, i) => s === b.run.steps[i]),
+)
 
 function MachineRow({ ctx, entry, time, openKey, nested }: { ctx: PluginContext; entry: MachineEntry; time?: number; openKey: string; nested?: boolean }) {
   const t = useT(ctx)
