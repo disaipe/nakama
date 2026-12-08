@@ -26,6 +26,7 @@ import { connectionOf, hermesAgent, HermesDriver, isHermes } from "./hermes-driv
 import { libraryCompletions } from "@nakama/agent-chat/library-complete.ts"
 import { mediaName } from "@nakama/agent-chat/media.ts"
 import { REMOTE_FILE_PAGE, remoteFileResource } from "./remote-file.ts"
+import { idleSessions, UNLOAD_AFTER_DEFAULT, UNLOAD_AFTER_KEY, UNLOAD_CHECK_MS } from "./unload.ts"
 
 /** Команды плагина Git: ссылки на коммиты и репозиторий папки сессии. */
 const GIT_FIND_COMMIT = "git.findCommit"
@@ -140,6 +141,16 @@ export class AgentsStore implements DriverHost {
   readonly chats = new Map<string, Chat>()
   /** Сессии, поднятые нами прочитанными: последний элемент ленты и конец подъёма (`untouched`). */
   private readonly quiet = new Map<string, { last: string; until: number }>()
+  /**
+   * Выгруженные прочитанными (`unload`): Claude CLI при выходе дописывает в файл сессии служебную
+   * строку, и время сессии растёт без ответа. Такая сессия остаётся прочитанной, пока её снова не
+   * откроют. Цена: продолжение выгруженной сессии в терминале не станет «новым».
+   */
+  private readonly unloaded = new Set<string>()
+  /** Выгружены из меню, пока были на экране: вкладка показывает заглушку и не загружает сама (`resume`). */
+  private readonly held = new Set<string>()
+  /** Когда открытую сессию ACP последний раз видели занятой (выгрузка по простою). */
+  private readonly lastUse = new Map<string, number>()
   /** Поле ввода общего чата по агентам: команды, `@путь`, файлы и буфер обмена ядра (один объект на агента). */
   private readonly composerHosts = new Map<string, ComposerHost>()
   /** Сессии, отмеченные во вкладках как идущие (у драйверов со своей очередью ход виден по событиям). */
@@ -453,11 +464,13 @@ export class AgentsStore implements DriverHost {
   init() {
     const onFocus = () => setTimeout(() => this.scheduleSync(), 150)
     window.addEventListener("focus", onFocus)
+    const idle = setInterval(() => this.unloadIdle(), UNLOAD_CHECK_MS)
     this.stop.push(
       this.ctx.app.onBeforeClose(() => this.rememberQuiet()),
       this.ctx.tabs.subscribe(() => this.scheduleSync()),
       this.ctx.pages.subscribe(() => this.scheduleSync()),
       () => window.removeEventListener("focus", onFocus),
+      () => clearInterval(idle),
     )
   }
 
@@ -769,7 +782,7 @@ export class AgentsStore implements DriverHost {
   /** Прочитать видимое и запомнить новые сессии прочитанными. */
   private syncMarks() {
     const all = [...this.conns.values()].flatMap((c) => c.sessions.map((s) => ({ id: sessionKey(c.id, s.sessionId), lastActive: s.updatedAt ?? 0 })))
-    const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id) || this.quietSinceClose(id))
+    const next = nextMarks(this.marks, all, (id) => this.seen(id) || this.untouched(id) || this.unloaded.has(id) || this.quietSinceClose(id))
     if (!next) return
     this.ctx.settings.set("readMarks", next)
     this.revision++
@@ -819,12 +832,15 @@ export class AgentsStore implements DriverHost {
       const at = this.lastActive(key)
       if (!isUnread(this.marks, key, at)) out[key] = at
     }
+    // Выгруженные: время файла могло вырасти от выхода процесса сессии уже после чтения списка.
+    for (const key of this.unloaded) out[key] = this.lastActive(key)
     this.ctx.settings.set("quietOnClose", out)
   }
 
   /** «Отметить прочитанной» / «непрочитанной» из меню строки. */
   setUnread(key: string, unread: boolean) {
     const at = this.lastActive(key)
+    this.unloaded.delete(key)
     this.ctx.settings.set("readMarks", { ...this.marks, [key]: unread ? at - 1 : at })
     this.changed()
   }
@@ -1409,7 +1425,7 @@ export class AgentsStore implements DriverHost {
   async open(key: string, keep = false): Promise<void> {
     const k = splitKey(key)
     const chat = this.chat(key)
-    if (!k || chat.loaded || chat.loading || !this.conns.get(k.agent)?.connected) return
+    if (!k || chat.loaded || chat.loading || this.held.has(key) || !this.conns.get(k.agent)?.connected) return
     const c = this.conn(k.agent)
     chat.loading = true
     // Папку сессии знает список агента: после перезагрузки окна он может ещё грузиться.
@@ -1421,7 +1437,8 @@ export class AgentsStore implements DriverHost {
     this.changed()
     // Прочитанная до подъёма остаётся прочитанной, пока в ленте нет нового (`untouched`).
     // Прочитана и время выросло только от выхода прежнего процесса (`quietSinceClose`): тоже прочитана.
-    const wasRead = !isUnread(this.marks, key, this.lastActive(key)) || this.quietSinceClose(key)
+    const wasRead = !isUnread(this.marks, key, this.lastActive(key)) || this.quietSinceClose(key) || this.unloaded.has(key)
+    this.unloaded.delete(key)
     try {
       if (!session) throw new AgentError("not_found", this.ctx.i18n.t("chat.gone"))
       await this.driverOf(k.agent).load(c, k.sid, session, chat)
@@ -1580,6 +1597,71 @@ export class AgentsStore implements DriverHost {
     }
   }
 
+  /** Сессия занята: ход, очередь, вопрос агента или идёт загрузка; такую не выгружать. */
+  private chatBusy(chat: Chat): boolean {
+    return chat.loading || chat.state.running || !!(chat.queue.length || chat.permissions.length || chat.forms.length || chat.state.questions.length)
+  }
+
+  /** Сессию можно выгрузить: агент ACP держит её открытой (свой процесс у адаптера) и умеет закрывать. */
+  canUnload(key: string): boolean {
+    const k = splitKey(key)
+    if (!k || isHermes(k.agent)) return false
+    const c = this.conns.get(k.agent)
+    return !!this.chats.get(key)?.loaded && !!c?.connected && this.driver.canClose(c)
+  }
+
+  /** Выгрузка недоступна, пока сессия занята (пункт меню неактивен). */
+  unloadBlocked(key: string): boolean {
+    const chat = this.chats.get(key)
+    return !chat || this.chatBusy(chat)
+  }
+
+  /**
+   * Выгрузить сессию: `session/close` завершает её процесс у адаптера, чат забывается. Вкладка
+   * сессии на экране загрузит её снова (`session/load`), остальные: при открытии.
+   */
+  async unload(key: string): Promise<void> {
+    const k = splitKey(key)
+    const chat = this.chats.get(key)
+    if (!k || !chat || !this.canUnload(key) || this.chatBusy(chat)) return
+    const wasRead = !isUnread(this.marks, key, this.lastActive(key))
+    try {
+      await this.driver.closeSession(this.conn(k.agent), k.sid)
+    } catch (e) {
+      this.toastError(e)
+      return
+    }
+    if (this.chats.get(key) !== chat) return
+    // На экране: вкладка не поднимает сессию сама, иначе выгрузка тут же отменилась бы.
+    if (this.ctx.pages.current() === CHAT_PAGE && this.ctx.tabs.shown(CHAT_PAGE).includes(key)) this.held.add(key)
+    this.chats.delete(key)
+    this.quiet.delete(key)
+    this.lastUse.delete(key)
+    if (wasRead) this.unloaded.add(key)
+    this.changed()
+  }
+
+  /** Выгрузить сессии ACP без хода, которых не видно на экране, после простоя из настроек. */
+  private unloadIdle() {
+    const minutes = this.ctx.settings.get<number | null>(UNLOAD_AFTER_KEY, UNLOAD_AFTER_DEFAULT) ?? UNLOAD_AFTER_DEFAULT
+    const onScreen = this.ctx.pages.current() === CHAT_PAGE ? this.ctx.tabs.shown(CHAT_PAGE) : []
+    const open = [...this.chats]
+      .filter(([key, chat]) => chat.loaded && this.canUnload(key))
+      .map(([key, chat]) => ({ key, busy: this.chatBusy(chat) || onScreen.includes(key) }))
+    for (const key of idleSessions(open, this.lastUse, Date.now(), minutes)) void this.unload(key)
+  }
+
+  /** Сессия выгружена из меню на экране: вместо чата заглушка с «Загрузить». */
+  isHeld(key: string): boolean {
+    return this.held.has(key)
+  }
+
+  /** «Загрузить» на заглушке (и щелчок по строке слева): вкладка снова загружает сессию. */
+  resume(key: string) {
+    if (!this.held.delete(key)) return
+    this.changed()
+  }
+
   /** Как открывать сессию щелчком: своя вкладка или текущая вкладка чата (настройка «Открывать вкладки для сессий»). */
   get openHow(): TabOpenMode {
     return this.ctx.settings.get("sessionTabs", true) ? "keep" : "replace"
@@ -1592,6 +1674,7 @@ export class AgentsStore implements DriverHost {
 
   /** Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). */
   openTab(key: string, how: TabOpenMode = this.openHow) {
+    this.resume(key)
     this.ctx.tabs.open({ page: CHAT_PAGE, resource: key, title: this.titleOf(key), tooltip: this.tooltipOf(key) }, how)
   }
 

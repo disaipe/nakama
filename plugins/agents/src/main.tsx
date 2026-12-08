@@ -17,6 +17,7 @@ import { workMemory } from "@nakama/agent-chat/work.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
 import { AGENTS_PAGE, AgentsStore, CHAT_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
+import { UNLOAD_AFTER_DEFAULT, UNLOAD_AFTER_KEY } from "./unload.ts"
 
 let store: AgentsStore | null = null
 
@@ -55,6 +56,16 @@ export default definePlugin({
         label: t("settings.notify"),
         description: t("settings.notifyHint"),
         default: true,
+      },
+      {
+        key: UNLOAD_AFTER_KEY,
+        type: "number",
+        label: t("settings.unloadAfter"),
+        description: t("settings.unloadAfterHint"),
+        default: UNLOAD_AFTER_DEFAULT,
+        min: 0,
+        max: 1440,
+        unit: ctx.i18n.t("settings.unloadAfterUnit"),
       },
     ])
 

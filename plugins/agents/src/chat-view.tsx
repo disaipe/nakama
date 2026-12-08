@@ -16,6 +16,7 @@ import {
   LogInIcon,
   PencilLineIcon,
   PlayIcon,
+  PowerOffIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   ShieldQuestionIcon,
@@ -821,6 +822,22 @@ function FormCard({ ctx, store, sid, form }: { ctx: PluginContext; store: Agents
   )
 }
 
+/** Сессия выгружена из меню, пока была на экране: процесс агента закрыт, загрузка только по кнопке. */
+export function UnloadedNotice({ ctx, store, sid }: { ctx: PluginContext; store: AgentsStore; sid: string }) {
+  const t = useT(ctx)
+  return (
+    <div data-testid="agents-unloaded" data-session={sid} className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-3 text-center">
+      <PowerOffIcon className="size-8 text-muted-foreground" />
+      <p className="font-medium">{t("unloaded.title")}</p>
+      <p className="max-w-md text-sm text-muted-foreground">{t("unloaded.text")}</p>
+      <Button size="sm" data-testid="agents-unloaded-load" onClick={() => store.resume(sid)}>
+        <PlayIcon />
+        {t("unloaded.load")}
+      </Button>
+    </div>
+  )
+}
+
 export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: AgentsStore; sid: string }) {
   const t = useT(ctx)
   useStore(store)
@@ -837,9 +854,10 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   const conn = store.connOf(sid)
   const connected = !!conn?.connected
 
+  // `chat`: чат забыли (выгрузка, перезапуск агента), а вкладка смонтирована: загрузить снова.
   useEffect(() => {
     if (connected) void store.open(sid)
-  }, [store, sid, connected])
+  }, [store, sid, connected, chat])
 
   // Скрытые инструменты и рассуждения не дают строк: иначе ответ из одного рассуждения остаётся
   // пустой строкой с отступом, и между сообщениями копятся пустоты. Служебные уведомления Hermes

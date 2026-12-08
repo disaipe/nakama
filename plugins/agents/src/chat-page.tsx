@@ -6,7 +6,7 @@ import { RemoteFolderDialog } from "@nakama/agent-chat/hermes/remote-folder.tsx"
 
 import { AgentsPage } from "./agents-page.tsx"
 import { SkillsPage } from "./skills-page.tsx"
-import { AgentBanner, ChatView, NewSession } from "./chat-view.tsx"
+import { AgentBanner, ChatView, NewSession, UnloadedNotice } from "./chat-view.tsx"
 import { NEW_RESOURCE, splitKey, type AgentsStore } from "./store.ts"
 
 /** Высота страницы: окно без верхней полосы и отступов области. */
@@ -26,7 +26,9 @@ export function createChatPage(ctx: PluginContext, store: AgentsStore) {
         <div className={cn(!(sid && wide) && "mx-auto w-full max-w-3xl")}>
           <AgentBanner ctx={ctx} store={store} agent={agent} />
         </div>
-        {sid ? (
+        {sid && store.isHeld(sid) ? (
+          <UnloadedNotice ctx={ctx} store={store} sid={sid} />
+        ) : sid ? (
           <ChatView key={sid} ctx={ctx} store={store} sid={sid} />
         ) : (
           <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">

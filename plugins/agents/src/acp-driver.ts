@@ -183,6 +183,16 @@ export class AcpDriver implements AgentDriver {
     return !!obj(caps?.sessionCapabilities).fork
   }
 
+  /** Агент умеет закрыть сессию (`session/close`, возможность `sessionCapabilities.close`): процесс сессии завершается. */
+  canClose(c: AgentConn): boolean {
+    const caps = c.status?.capabilities as Record<string, unknown> | null | undefined
+    return !!obj(caps?.sessionCapabilities).close
+  }
+
+  async closeSession(c: AgentConn, sid: string): Promise<void> {
+    await this.request(c, "session/close", { sessionId: sid })
+  }
+
   async fork(c: AgentConn, sid: string, cwd: string): Promise<string> {
     const r = await this.request<{ sessionId: string }>(c, "session/fork", { sessionId: sid, cwd, mcpServers: [] }, LOAD_TIMEOUT)
     return r.sessionId
