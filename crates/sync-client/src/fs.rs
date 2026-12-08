@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Каталоги, которые не показываются в дереве и не синхронизируются.
 pub const SKIPPED_DIRS: &[&str] = &["node_modules", "target"];
@@ -17,8 +18,11 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> io::Result<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    // Имя начинается с точки: дерево и наблюдатель скрытые файлы пропускают.
-    let tmp = dir.join(format!(".{name}.nakama-{}.tmp", std::process::id()));
+    // Имя начинается с точки: дерево и наблюдатель скрытые файлы пропускают. Номер записи: две
+    // одновременные записи одного файла в одном процессе не делят временный файл.
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(".{name}.nakama-{}-{n}.tmp", std::process::id()));
     let result = (|| {
         let mut f = fs::File::create(&tmp).map_err(at(&tmp))?;
         f.write_all(bytes).map_err(at(&tmp))?;
@@ -62,6 +66,26 @@ mod tests {
                 fs::metadata(&file).unwrap().permissions().mode() & 0o777,
                 0o600
             );
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn concurrent_writes_of_one_file_do_not_collide() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("host.json");
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let f = file.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..20 {
+                        write_atomic(&f, format!("{i}").as_bytes()).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
         }
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
