@@ -14,7 +14,9 @@
  * У закреплённых общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
  * `space`: закреплённые видны только в своём пространстве, `all`: во всех, и там они настоящие
  * вкладки: страница открывается в текущем пространстве (терминал рядом с чатом Hermes), группа у
- * каждого пространства своя (`pinnedRight`). Страница плагина открывается в текущем пространстве,
+ * каждого пространства своя (`pinnedRight`); `launcher`: на полосе как `space`, закреплённые других
+ * пространств в списке у ярлыка своего пространства (`stripLaunchers`, `launcherTabs`), переход
+ * открывает их пространство. Страница плагина открывается в текущем пространстве,
  * если в нём уже есть её вкладка, иначе в своём.
  */
 import type { TabOpenMode, TabOpenOptions } from "@nakama/plugin-api"
@@ -88,6 +90,37 @@ export const pinnedSpaces = persistedStore<string[]>("nakama.pinned-spaces", [],
 export function setSpacePinned(key: string, pinned: boolean) {
   const list = pinnedSpaces.get().filter((k) => k !== key)
   pinnedSpaces.set(pinned ? [...list, key] : list)
+}
+
+/** Ярлык на полосе вкладок; `auto`: его не закрепляли, он показан ради списка закреплённых вкладок. */
+export interface StripLauncher {
+  key: string
+  auto: boolean
+}
+
+/**
+ * Ярлыки на полосе: закреплённые пользователем, затем (`pinnedTabsScope = launcher`) пространства
+ * с закреплёнными вкладками, кроме открытого, в общем порядке закреплённых.
+ */
+export function stripLaunchers(current = activeSpace()): StripLauncher[] {
+  const out: StripLauncher[] = pinnedSpaces.get().map((key) => ({ key, auto: false }))
+  if (pinnedTabsScope.get() !== "launcher") return out
+  for (const p of allPinned()) {
+    if (p.space === current || !spaceExists(p.space) || !pageExists(p.tab.page) || out.some((l) => l.key === p.space)) continue
+    out.push({ key: p.space, auto: true })
+  }
+  return out
+}
+
+/**
+ * Закреплённые вкладки пространства для списка у его ярлыка (`pinnedTabsScope = launcher`, не
+ * открытое пространство: там они на полосе), в общем порядке закреплённых.
+ */
+export function launcherTabs(space: string, current = activeSpace()): Tab[] {
+  if (pinnedTabsScope.get() !== "launcher" || space === current) return []
+  return allPinned()
+    .filter((p) => p.space === space && pageExists(p.tab.page))
+    .map((p) => p.tab)
 }
 
 /** Закрытые вкладки пространств для Ctrl+Shift+T (только в этом запуске). */

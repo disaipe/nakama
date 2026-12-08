@@ -95,11 +95,13 @@
     "pinnedTabsScope": "Pinned tabs",
     "pinnedTabsScopeOption": {
       "space": "In their own space",
-      "all": "In all spaces"
+      "all": "In all spaces",
+      "launcher": "Listed by space"
     },
     "pinnedTabsScopeHint": {
       "space": "A pinned tab is shown only in the space where it was pinned.",
-      "all": "Pinned tabs are shown in every space; switching to one opens its space."
+      "all": "Pinned tabs are shown in every space; switching to one opens its space.",
+      "launcher": "The strip shows pinned tabs of the open space; pinned tabs of other spaces are listed at their space tab (arrow with a count). A space tab with pinned tabs appears on its own, even if it was not pinned."
     },
     "groupTabs": "Tabs",
     "groupWindow": "Window",
@@ -151,7 +153,8 @@
     "space": "Space: {{name}}",
     "pinSpace": "Pin space tab",
     "unpinSpace": "Unpin space tab",
-    "openSpace": "Open “{{name}}”"
+    "openSpace": "Open “{{name}}”",
+    "pinnedList": "Pinned tabs: {{name}}"
   },
   "terminal": {
     "approveTitle": "Run a terminal command?",

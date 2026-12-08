@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { ArrowLeftToLineIcon, ArrowRightToLineIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
+import { ArrowLeftToLineIcon, ArrowRightToLineIcon, ChevronDownIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
 import { cn } from "cn"
 import type { MenuItem } from "@nakama/plugin-api"
 
@@ -37,12 +37,15 @@ import {
   pinnedSpaces,
   reopenClosed,
   isTabBusy,
+  launcherTabs,
   setPinned,
   setSpacePinned,
+  stripLaunchers,
   tabBusy,
   tabSpace,
   visibleTabs,
   type Group,
+  type StripLauncher,
   type Tab,
 } from "@/plugins/tabs"
 import { BadgePill } from "./space-badge"
@@ -108,9 +111,12 @@ function useTabKeys() {
 export function TabStrip({ title: pageTitle }: { title?: string }) {
   const { groups, focus, split } = useGroups()
   const spaceList = useSpaces()
-  const launchers = useStore(pinnedSpaces)
-    .map((key) => spaceList.find((s) => s.key === key))
-    .filter((s): s is SpaceView => !!s)
+  useStore(pinnedSpaces)
+  useStore(pinnedTabsScope)
+  // Ярлыки зависят от закреплённых вкладок и открытого пространства: перерисовка через `useGroups`.
+  const launchers = stripLaunchers()
+    .map((l) => ({ ...l, space: spaceList.find((s) => s.key === l.key) }))
+    .filter((l): l is StripLauncher & { space: SpaceView } => !!l.space)
   const edge = useStore(splitEdge)
   const left = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState<number | null>(null)
@@ -141,8 +147,8 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
       <div ref={left} className="flex h-full min-w-0 items-center gap-1" style={split && width !== null ? { width, flex: "none" } : { flex: "1 1 0%" }}>
         {launchers.length > 0 && (
           <div className="flex shrink-0 items-center gap-1 py-1" data-testid="space-launchers">
-            {launchers.map((s) => (
-              <SpaceLauncher key={s.key} space={s} />
+            {launchers.map((l) => (
+              <SpaceLauncher key={l.key} space={l.space} auto={l.auto} />
             ))}
             <div className="mx-1 h-4 w-px bg-border" aria-hidden />
           </div>
@@ -386,56 +392,110 @@ function visibleTabsOf(id: string): Tab | undefined {
 /**
  * Ярлык пространства на полосе вкладок: название и отметка пространства (число, крутящийся значок);
  * щелчок: открыть пространство с его последней вкладкой. Ctrl+W и «Закрыть все» его не трогают.
+ * При `pinnedTabsScope = launcher` у ярлыка другого пространства с закреплёнными вкладками есть
+ * стрелка с их числом: она открывает их список. `auto`: ярлык не закрепляли, он показан ради списка.
  */
-function SpaceLauncher({ space }: { space: SpaceView }) {
+function SpaceLauncher({ space, auto }: { space: SpaceView; auto: boolean }) {
   const { t } = useTranslation()
   const badge = useStore(spaceBadges).get(space.key)
+  const busy = useStore(tabBusy)
+  const title = useTitle()
   useStore(selectedSpace)
   const current = activeSpace() === space.key
+  // Закреплённые вкладки пространства, убранные с полосы в список (открытое пространство: их нет).
+  const hidden = launcherTabs(space.key)
+  const hiddenBusy = hidden.some((tab) => isTabBusy(busy, tab))
   const Icon = space.icon
+  const pinItem: MenuItem = auto
+    ? { label: t("tabs.pinSpace", { name: space.label }), icon: PinIcon, onSelect: () => setSpacePinned(space.key, true) }
+    : { label: t("tabs.unpinSpace", { name: space.label }), icon: PinOffIcon, onSelect: () => setSpacePinned(space.key, false) }
+
+  const openList = (anchor: HTMLElement) => {
+    const r = anchor.getBoundingClientRect()
+    const items: MenuItem[] = [
+      ...hidden.map(
+        (tab): MenuItem => ({
+          label: title(tab),
+          icon: isTabBusy(busy, tab) ? Spinner : Icon,
+          onSelect: () => activate(tab.id),
+          aside: { label: t("tabs.unpin"), icon: PinOffIcon, onSelect: () => setPinned(tab.id, false) },
+        }),
+      ),
+      { type: "separator" },
+      { label: t("tabs.openSpace", { name: space.label }), icon: Icon, onSelect: () => openSpace(space.key) },
+      ...(auto ? [pinItem] : []),
+    ]
+    contextMenu.set({ pluginId: "core", x: r.left, y: r.bottom, items, returnFocus: anchor })
+  }
+
   return (
-    <button
-      type="button"
+    <div
       className={cn(
-        "flex h-8 max-w-56 min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground outline-none select-none",
-        "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-8 max-w-56 min-w-0 shrink-0 items-center rounded-md text-sm text-muted-foreground select-none",
         current && "bg-accent text-foreground",
       )}
-      title={[t("tabs.openSpace", { name: space.label }), badge?.tooltip].filter(Boolean).join("\n")}
-      aria-current={current || undefined}
-      data-space-launcher={space.key}
-      data-active={current || undefined}
-      onClick={() => openSpace(space.key)}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        // Пункты плагина пространства (сеансы терминала и т. п.) над «Открепить».
-        const entry = spaces.get().find((s) => s.key === space.key)
-        let own: MenuItem[] = []
-        try {
-          own = entry?.menu?.() ?? []
-        } catch (err) {
-          if (entry?.pluginId) reportPluginError(entry.pluginId, err)
-        }
-        contextMenu.set({
-          pluginId: entry?.pluginId ?? "core",
-          x: e.clientX,
-          y: e.clientY,
-          items: [
-            ...own,
-            ...(own.length ? [{ type: "separator" } as const] : []),
-            { label: t("tabs.unpinSpace", { name: space.label }), icon: PinOffIcon, onSelect: () => setSpacePinned(space.key, false) },
-          ],
-          returnFocus: e.currentTarget,
-        })
-      }}
+      data-launcher={space.key}
+      data-auto={auto || undefined}
     >
-      {badge?.busy ? (
-        <Spinner className="size-3.5 shrink-0" data-launcher-busy aria-label={t("tabs.busy")} />
-      ) : (
-        <Icon className="size-3.5 shrink-0" aria-hidden />
+      <button
+        type="button"
+        className={cn(
+          "flex h-full min-w-0 items-center gap-1.5 rounded-md px-2.5 outline-none",
+          "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          hidden.length > 0 && "rounded-r-none pr-1.5",
+        )}
+        title={[t("tabs.openSpace", { name: space.label }), badge?.tooltip].filter(Boolean).join("\n")}
+        aria-current={current || undefined}
+        data-space-launcher={space.key}
+        data-active={current || undefined}
+        onClick={() => openSpace(space.key)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          // Пункты плагина пространства (сеансы терминала и т. п.) над «Открепить».
+          const entry = spaces.get().find((s) => s.key === space.key)
+          let own: MenuItem[] = []
+          try {
+            own = entry?.menu?.() ?? []
+          } catch (err) {
+            if (entry?.pluginId) reportPluginError(entry.pluginId, err)
+          }
+          contextMenu.set({
+            pluginId: entry?.pluginId ?? "core",
+            x: e.clientX,
+            y: e.clientY,
+            items: [...own, ...(own.length ? [{ type: "separator" } as const] : []), pinItem],
+            returnFocus: e.currentTarget,
+          })
+        }}
+      >
+        {badge?.busy || hiddenBusy ? (
+          <Spinner className="size-3.5 shrink-0" data-launcher-busy aria-label={t("tabs.busy")} />
+        ) : (
+          <Icon className="size-3.5 shrink-0" aria-hidden />
+        )}
+        <span className={cn("truncate", auto && "italic")}>{space.label}</span>
+        {badge && <BadgePill badge={badge} space={space.key} />}
+      </button>
+      {hidden.length > 0 && (
+        <>
+          <div className="h-4 w-px shrink-0 bg-border" aria-hidden />
+          <button
+            type="button"
+            className={cn(
+              "flex h-full shrink-0 items-center gap-0.5 rounded-md rounded-l-none pr-1.5 pl-1 text-xs tabular-nums outline-none",
+              "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+            )}
+            title={t("tabs.pinnedList", { name: space.label })}
+            aria-label={t("tabs.pinnedList", { name: space.label })}
+            aria-haspopup="menu"
+            data-launcher-tabs={space.key}
+            onClick={(e) => openList(e.currentTarget)}
+          >
+            {hidden.length}
+            <ChevronDownIcon className="size-3.5" aria-hidden />
+          </button>
+        </>
       )}
-      <span className="truncate">{space.label}</span>
-      {badge && <BadgePill badge={badge} space={space.key} />}
-    </button>
+    </div>
   )
 }

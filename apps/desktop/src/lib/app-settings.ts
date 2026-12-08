@@ -16,10 +16,12 @@ export const tabOpenStyle = persistedStore<TabOpenStyle>("nakama.tab-open-style"
 /**
  * Где видны закреплённые вкладки:
  * - `space`: только в своём пространстве;
- * - `all`: во всех; переход на вкладку другого пространства открывает это пространство.
+ * - `all`: во всех; переход на вкладку другого пространства открывает это пространство;
+ * - `launcher`: на полосе только закреплённые открытого пространства, остальные в списке у
+ *   ярлыка своего пространства (ярлык появляется сам, если его не закрепляли).
  */
-export type PinnedTabsScope = "space" | "all"
-export const PINNED_TABS_SCOPES: readonly PinnedTabsScope[] = ["space", "all"]
+export type PinnedTabsScope = "space" | "all" | "launcher"
+export const PINNED_TABS_SCOPES: readonly PinnedTabsScope[] = ["space", "all", "launcher"]
 
 export const pinnedTabsScope = persistedStore<PinnedTabsScope>("nakama.pinned-tabs-scope", "space", (v): v is PinnedTabsScope =>
   PINNED_TABS_SCOPES.includes(v as PinnedTabsScope),
