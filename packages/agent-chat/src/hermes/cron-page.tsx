@@ -4,7 +4,7 @@
  * Общие у плагина hermes и «Агентов»: подключения и профили даёт плагин (`CronHost`).
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react"
-import { useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useFormatDate, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { PauseIcon, PlayIcon, PlusIcon, RefreshCwIcon, SparklesIcon, Trash2Icon, WandSparklesIcon } from "lucide-react"
 
@@ -238,9 +238,9 @@ export function CronPage({ ctx, host }: { ctx: PluginContext; host: CronHost }) 
   const [selected, setSelected] = useState<{ agent: CronTarget; id: string } | null>(null)
   const [creating, setCreating] = useState<CronTarget | null>(null)
   const all = agents.length > 1
-  const locale = ctx.i18n.language
+  const format = useFormatDate(ctx)
   const words = { today: t("cron.today"), tomorrow: t("cron.tomorrow") }
-  const when = (iso: string | null) => formatWhen(iso, locale, new Date(), words)
+  const when = (iso: string | null) => formatWhen(iso, format, new Date(), words)
   const statusText = (s: CronStatus) => t(`cron.status.${s}`)
   const loading = stores.some((s) => s.loading)
   // Выбранная задача берётся из свежего списка (после обновления объект новый).
@@ -371,7 +371,7 @@ export function CronPage({ ctx, host }: { ctx: PluginContext; host: CronHost }) 
           {runs.length === 0 && <span className={k}>{job.lastRun ? t("cron.runsHidden") : t("cron.none")}</span>}
           {runs.slice(0, 8).map((s) => (
             <button key={s.id} type="button" className="underline underline-offset-2 hover:text-foreground" data-hermes-cron-run={s.id} onClick={() => agent.open(s.id)}>
-              {formatWhen(new Date(s.lastActive * 1000).toISOString(), locale, new Date(), words)}
+              {formatWhen(new Date(s.lastActive * 1000).toISOString(), format, new Date(), words)}
             </button>
           ))}
           {runs.length > 8 && <span className={k}>{t("cron.runsMore", { count: runs.length - 8 })}</span>}

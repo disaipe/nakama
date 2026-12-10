@@ -23,12 +23,8 @@ const SORTS: readonly SkillSort[] = ["recent", "count", "name"]
 
 const agentName = (t: T, a: SkillAgent) => t(`skills.agent.${a}`)
 
-/** Дата по-местному: «3 дек.»; в этом году без года. */
-const day = (ctx: PluginContext, ms: number) => {
-  const d = new Date(ms)
-  const year = d.getFullYear() !== new Date().getFullYear()
-  return d.toLocaleDateString(ctx.i18n.language, { day: "numeric", month: "short", year: year ? "numeric" : undefined })
-}
+/** Дата по настройкам приложения: «3 дек.»; в этом году без года. */
+const day = (ctx: PluginContext, ms: number) => ctx.app.formatDate(ms, "day")
 
 /** Путь с `~` вместо домашнего каталога (короче; полный: в подсказке). */
 const tilde = (path: string, home: string | null) => (home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path)

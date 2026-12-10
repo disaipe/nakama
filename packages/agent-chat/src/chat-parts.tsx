@@ -1,5 +1,5 @@
 import { memo, useState } from "react"
-import { useSetting, useT, type PluginContext } from "@nakama/plugin-api"
+import { useFormatDate, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, ListIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
@@ -12,15 +12,14 @@ import { Markdown } from "./markdown.tsx"
 import type { MediaHost } from "./media-card.tsx"
 import { useKeptOpen } from "./kept-open.ts"
 import { hardBreaks, looksPreformatted, splitNotice } from "./notice-text.ts"
-import { fullTimeStamp, timeFormatOf, timeStamp, type TimeFormat } from "./time-stamp.ts"
 import { Button } from "./ui/button.tsx"
 import { Input } from "./ui/input.tsx"
 
 /**
  * Части ленты чата, общие для агентов: карточки инструментов, вопросов и уведомлений, время
  * сообщения, индикатор контекста, переключатели вида. Не знают о протоколе агента: всё нужное
- * приходит свойствами. Читают настройки плагина `wide`, `showTools`, `showReasoning` (вид чата) и
- * `timeFormat` (`24h`/`12h`): плагин объявляет их у себя.
+ * приходит свойствами. Читают настройки плагина `wide`, `showTools`, `showReasoning` (вид чата):
+ * плагин объявляет их у себя; время: по настройкам приложения (`ctx.app.formatDate`).
  */
 
 /** Переключатели вида чата: ширина текста, вызовы инструментов, рассуждения (настройки плагина). */
@@ -123,10 +122,14 @@ export function ContextMeter({ ctx, used, limit, compressions, onOpen }: { ctx: 
 
 const NOTE_ICON: Record<NoticeKind, typeof TerminalIcon> = { process: TerminalIcon, watch: TerminalIcon, agents: BotIcon, cron: ClockIcon, other: InfoIcon }
 
-const clock = (ctx: PluginContext, t: number | undefined, format: TimeFormat) => timeStamp(t, Date.now() / 1000, ctx.i18n.language, format)
-
-/** Формат часов из настроек: компонент перерисуется при смене (сообщения под `memo`). */
-const useTimeFormat = (ctx: PluginContext) => timeFormatOf(useSetting(ctx, "timeFormat", "24h")[0])
+/**
+ * Подпись времени по настройкам приложения «Дата и время» (`t`: секунды Unix): сегодня только
+ * часы, в этом году без года. Компонент перерисуется при смене формата (сообщения под `memo`).
+ */
+const useClock = (ctx: PluginContext) => {
+  const format = useFormatDate(ctx)
+  return (t: number | undefined, style: "compact" | "full" = "compact") => (t ? format(t * 1000, style) : "")
+}
 
 /** Отметка «в очереди» под своим сообщением, пока агент его не принял; крестик: снять из очереди. */
 export function QueuedMark({ ctx, onCancel }: { ctx: PluginContext; /** Агент умеет снять сообщение из очереди. */ onCancel?: () => void }) {
@@ -147,11 +150,11 @@ export function QueuedMark({ ctx, onCancel }: { ctx: PluginContext; /** Аген
 
 /** Время сообщения: видно всегда, полная дата в подсказке. */
 export function MessageTime({ ctx, time }: { ctx: PluginContext; time?: number }) {
-  const format = useTimeFormat(ctx)
-  const at = clock(ctx, time, format)
+  const clock = useClock(ctx)
+  const at = clock(time)
   if (!at) return null
   return (
-    <Tip content={fullTimeStamp(time, ctx.i18n.language, format)}>
+    <Tip content={clock(time, "full")}>
       <span data-hermes-time={time} className="px-1 text-[10px] leading-none text-muted-foreground tabular-nums">
         {at}
       </span>
@@ -170,7 +173,7 @@ const sameRun = (a: { ctx: PluginContext; run: MachineRun<Item> }, b: { ctx: Plu
 export const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: PluginContext; run: MachineRun<Item> }) {
   const t = useT(ctx)
   const [open, toggle] = useKeptOpen(`run:${run.first.id}`)
-  const format = useTimeFormat(ctx)
+  const clock = useClock(ctx)
   const { entries } = run
   if (entries.length === 1) {
     return (
@@ -182,8 +185,8 @@ export const MachineRunView = memo(function MachineRunView({ ctx, run }: { ctx: 
   const { counts, failed } = runSummary(entries)
   const kinds = (["process", "watch", "agents", "cron", "other"] as const).filter((k) => counts[k])
   const summary = kinds.map((k) => t(`note.sum.${k}`, { count: counts[k] })).join(", ")
-  const from = clock(ctx, entries[0].time, format)
-  const to = clock(ctx, entries[entries.length - 1].time, format)
+  const from = clock(entries[0].time)
+  const to = clock(entries[entries.length - 1].time)
   return (
     <div data-hermes-item="machine-group" data-count={entries.length} className="min-w-0 rounded-md border text-xs">
       <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
@@ -220,12 +223,12 @@ export const StepsRunView = memo(
   function StepsRunView({ ctx, run, media }: { ctx: PluginContext; run: StepsRun<AssistantItem>; media?: MediaHost }) {
     const t = useT(ctx)
     const [open, toggle] = useKeptOpen(`steps:${run.first.id}`)
-    const format = useTimeFormat(ctx)
+    const clock = useClock(ctx)
     const { steps } = run
     const last = steps[steps.length - 1]!
     const times = steps.map((s) => s.time).filter((x): x is number => x != null)
-    const from = clock(ctx, times[0], format)
-    const to = clock(ctx, times[times.length - 1], format)
+    const from = clock(times[0])
+    const to = clock(times[times.length - 1])
     return (
       <div data-hermes-item="steps" data-count={steps.length} className="min-w-0 rounded-md border text-xs">
         <button type="button" className="flex w-full min-w-0 items-center gap-1.5 px-2 py-1.5 text-left text-muted-foreground hover:bg-muted/60" onClick={toggle} aria-expanded={open}>
@@ -258,7 +261,7 @@ function MachineRow({ ctx, entry, time, openKey, nested }: { ctx: PluginContext;
   const Icon = NOTE_ICON[entry.kind]
   const label = entry.kind === "watch" ? t("note.watch", { pattern: entry.pattern ?? "" }) : t(`note.${entry.kind}`)
   const mono = entry.kind === "process" || entry.kind === "watch"
-  const at = clock(ctx, time, useTimeFormat(ctx))
+  const at = useClock(ctx)(time)
   return (
     <div data-hermes-note={entry.kind} data-failed={entry.failed ? "" : undefined}>
       <button

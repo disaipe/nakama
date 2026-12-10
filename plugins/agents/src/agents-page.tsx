@@ -29,14 +29,8 @@ const KNOWN = ["pi", "claude", "goose", "vtcode"]
 const CAVEATS = ["vtcode"]
 const KNOWN_PROGRAMS = ["node", "pi", "npm"]
 
-/** Дата и время по-местному: «3 дек., 14:20». */
-const when = (ctx: PluginContext, ms: number | string | null | undefined) => {
-  if (ms == null) return ""
-  const d = new Date(ms)
-  return Number.isNaN(d.getTime())
-    ? ""
-    : d.toLocaleString(ctx.i18n.language, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-}
+/** Дата и время по настройкам приложения: «3 дек., 14:20». */
+const when = (ctx: PluginContext, ms: number | string | null | undefined) => (ms == null ? "" : ctx.app.formatDate(new Date(ms), "compact"))
 
 function Badge({ kind, children }: { kind?: "ok" | "warn" | "err"; children: ReactNode }) {
   return (

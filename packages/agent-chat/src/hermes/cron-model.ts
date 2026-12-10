@@ -2,6 +2,7 @@
  * Задачи по расписанию Hermes (`cron.manage`): разбор ответа, состояние задачи, запуски.
  * Чистые функции: тесты в `tests/cron.test.ts`.
  */
+import type { DateTimeStyle } from "@nakama/plugin-api/date-format"
 
 export interface CronJob {
   id: string
@@ -157,18 +158,23 @@ export function toolError(result: unknown): string | null {
 
 /**
  * Время запуска коротко: сегодня: только время, иначе день, месяц и время.
- * `words.today` подставляется перед временем сегодняшнего дня.
+ * `words.today` подставляется перед временем сегодняшнего дня. `format`: `ctx.app.formatDate`
+ * (формат из настроек приложения).
  */
-export function formatWhen(iso: string | null, locale: string, now = new Date(), words: { today: string; tomorrow: string } = { today: "", tomorrow: "" }): string {
+export function formatWhen(
+  iso: string | null,
+  format: (value: number, style: DateTimeStyle) => string,
+  now = new Date(),
+  words: { today: string; tomorrow: string } = { today: "", tomorrow: "" },
+): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
-  const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+  const time = format(d.getTime(), "time")
   const day = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`
   const tomorrow = new Date(now)
   tomorrow.setDate(now.getDate() + 1)
   if (day(d) === day(now)) return words.today ? `${words.today} ${time}` : time
   if (day(d) === day(tomorrow) && words.tomorrow) return `${words.tomorrow} ${time}`
-  const date = d.toLocaleDateString(locale, { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) })
-  return `${date} ${time}`
+  return format(d.getTime(), "compact")
 }

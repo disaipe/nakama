@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { formatDateTime, type DateTimeStyle } from "@nakama/plugin-api/date-format"
+
 import { addParams, cronBadge, cronStatus, cronSummary, formatWhen, jobTitle, parseJobs, parseRepeat, runsOf, toolError, visibleJobs, type CronJob } from "../src/hermes/cron-model.ts"
 
 // Ответ `cron.manage {action: "list", include_disabled: true}` в форме живого Hermes (обезличен).
@@ -106,10 +108,13 @@ test("расписание: параметры создания и ошибка 
 test("расписание: время запуска коротко", () => {
   const now = new Date(2026, 10, 30, 12, 0)
   const words = { today: "сегодня", tomorrow: "завтра" }
-  assert.match(formatWhen(new Date(2026, 10, 30, 9, 5).toISOString(), "ru", now, words), /^сегодня 09:05$/)
-  assert.match(formatWhen(new Date(2026, 11, 1, 3, 0).toISOString(), "ru", now, words), /^завтра 03:00$/)
-  assert.match(formatWhen(new Date(2026, 10, 25, 17, 56).toISOString(), "ru", now, words), /^25 нояб\.? 17:56$/)
-  assert.equal(formatWhen(null, "ru", now, words), "")
+  const ru = (ms: number, style: DateTimeStyle) => formatDateTime(ms, style, "ru", undefined, now.getTime())
+  assert.match(formatWhen(new Date(2026, 10, 30, 9, 5).toISOString(), ru, now, words), /^сегодня 09:05$/)
+  assert.match(formatWhen(new Date(2026, 11, 1, 3, 0).toISOString(), ru, now, words), /^завтра 03:00$/)
+  assert.match(formatWhen(new Date(2026, 10, 25, 17, 56).toISOString(), ru, now, words), /^25 нояб\.?,? 17:56$/)
+  const en12 = (ms: number, style: DateTimeStyle) => formatDateTime(ms, style, "en", { time: "12h", date: "locale" }, now.getTime())
+  assert.match(formatWhen(new Date(2026, 10, 30, 21, 5).toISOString(), en12, now, words), /^сегодня 9:05\sPM$/)
+  assert.equal(formatWhen(null, ru, now, words), "")
 })
 
 test("расписание: повторы из строки Hermes", () => {

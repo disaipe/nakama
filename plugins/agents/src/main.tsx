@@ -6,7 +6,6 @@ import { cronBadge as cronBadgeOf } from "@nakama/agent-chat/hermes/cron-model.t
 
 import "./style.css"
 import { agentChatTranslations } from "@nakama/agent-chat/i18n.ts"
-import { TIME_FORMATS } from "@nakama/agent-chat/time-stamp.ts"
 import { chatViewSettings, defaultCwdSetting, sessionTabsSetting } from "@nakama/agent-chat/chat-settings.ts"
 import { RemoteFilePage } from "./remote-file-page.tsx"
 import { REMOTE_FILE_PAGE } from "./remote-file.ts"
@@ -37,13 +36,6 @@ export default definePlugin({
 
     // Агенты, их установка и файл окружения: на странице «Агенты»; здесь только общее.
     ctx.settings.define([
-      {
-        key: "timeFormat",
-        type: "select",
-        label: t("settings.timeFormat"),
-        default: "24h",
-        options: TIME_FORMATS.map((f) => ({ value: f, label: t(f === "12h" ? "settings.time12" : "settings.time24") })),
-      },
       defaultCwdSetting(ctx),
       sessionTabsSetting(ctx),
       {

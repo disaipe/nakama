@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore, type MouseEvent } from "react"
-import { useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
+import { useFormatDate, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { CopyIcon, FolderOpenIcon } from "lucide-react"
 
 import { InfoMeter, InfoRow } from "@nakama/agent-chat/chat-actions.tsx"
@@ -7,7 +7,6 @@ import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import type { AgentFile } from "@nakama/agent-chat/hermes/session-stats.ts"
 import { AgentFileList, StatsRows, WorkList } from "@nakama/agent-chat/info-sections.tsx"
 import { agentFileMenu } from "@nakama/agent-chat/agent-file-menu.ts"
-import { timeFormatOf, timeStamp } from "@nakama/agent-chat/time-stamp.ts"
 import { TipBody } from "@nakama/agent-chat/tip-body.tsx"
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { CHAT_PAGE, NEW_RESOURCE, splitKey, type AgentsStore } from "./store.ts"
@@ -46,7 +45,7 @@ export function createSessionInfo(ctx: PluginContext, store: AgentsStore) {
     const hermes = !!key && store.isHermesSession(key)
     const running = !!key && !!store.chats.get(key)?.state.running
     const connected = !!key && !!store.connOf(key)?.connected
-    const timeFormat = timeFormatOf(useSetting(ctx, "timeFormat", "24h")[0])
+    const formatDate = useFormatDate(ctx)
     // Счётчики Hermes (`session.stats`): при открытии и во время хода.
     useEffect(() => {
       if (!key || !hermes || !connected) return
@@ -91,7 +90,7 @@ export function createSessionInfo(ctx: PluginContext, store: AgentsStore) {
             stats={store.statsOf(key)}
             live={{ model: s?.model ?? null, provider: (s as { provider?: string | null } | null)?.provider ?? null, reasoning: s?.reasoning ?? null, usage: s?.usage ?? null }}
             lastActive={store.lastActiveOf(key)}
-            when={(sec) => timeStamp(sec, Date.now() / 1000, lang, timeFormat)}
+            when={(sec) => (sec ? formatDate(sec * 1000, "compact") : "")}
             available={store.statsAvailable(key)}
           />
         ) : (
