@@ -1694,15 +1694,18 @@ export class AgentsStore implements DriverHost {
     return this.ctx.settings.get("sessionTabs", true) ? "keep" : "replace"
   }
 
-  /** Форма новой сессии: своя вкладка, а без вкладок для сессий: текущая вкладка чата. */
+  /** Форма новой сессии: своя вкладка, а без вкладок для сессий: текущая вкладка чата. Всегда в левой половине. */
   openNewForm() {
-    this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") }, this.openHow)
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: NEW_RESOURCE, title: this.ctx.i18n.t("untitled") }, this.openHow, { group: "left" })
   }
 
-  /** Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). */
+  /**
+   * Открыть сессию вкладкой; `"new"`: всегда новая вкладка (меню, средняя кнопка). Новая вкладка
+   * всегда в левой половине, даже если в фокусе правая; уже открытая: переход на неё, где она есть.
+   */
   openTab(key: string, how: TabOpenMode = this.openHow) {
     this.resume(key)
-    this.ctx.tabs.open({ page: CHAT_PAGE, resource: key, title: this.titleOf(key), tooltip: this.tooltipOf(key) }, how)
+    this.ctx.tabs.open({ page: CHAT_PAGE, resource: key, title: this.titleOf(key), tooltip: this.tooltipOf(key) }, how, { group: "left" })
   }
 
   dispose() {
