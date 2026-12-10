@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input"
 import type { Library } from "./library"
 import { Field, Modal, Section } from "./modal"
 import { useObservable } from "./observable"
-import { formatSize, formatTime, settingsForm, settingsPatch, skippedKey } from "./sync-format"
+import { formatSize, settingsForm, settingsPatch, skippedKey } from "./sync-format"
 
 const NEW = "\0new"
 
@@ -27,7 +27,7 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
         <div className="flex flex-wrap items-center gap-x-2">
           <span className="font-medium">{t(`sync.state.${status.state}`)}</span>
           {status.lastSync && (
-            <span className="text-xs text-muted-foreground">{t("sync.lastSync", { time: formatTime(lang, status.lastSync) })}</span>
+            <span className="text-xs text-muted-foreground">{t("sync.lastSync", { time: ctx.app.formatDate(status.lastSync) })}</span>
           )}
         </div>
         {status.error && <p className="text-xs text-destructive">{status.error}</p>}
@@ -120,7 +120,6 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
   /** Устройства сервера: код приглашения для нового, отзыв старого. */
   function Devices({ account }: { account: string }) {
     const t = useT(ctx)
-    const lang = ctx.i18n.language
     const [list, setList] = useState<SyncDevice[] | null>(null)
     const [invite, setInvite] = useState<{ code: string; expires: number } | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -160,7 +159,7 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
                 {d.name}
                 {d.current && <span className="ml-1.5 text-xs text-muted-foreground">({t("sync.devices.this")})</span>}
               </div>
-              {d.lastSeen && <div className="text-xs text-muted-foreground">{t("sync.devices.lastSeen", { time: formatTime(lang, d.lastSeen) })}</div>}
+              {d.lastSeen && <div className="text-xs text-muted-foreground">{t("sync.devices.lastSeen", { time: ctx.app.formatDate(d.lastSeen) })}</div>}
             </div>
             {!d.current && (
               <Button size="xs" variant="ghost" className="text-destructive" onClick={() => void revoke(d)}>
@@ -174,7 +173,7 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
             <div className="font-mono text-lg tracking-widest select-all" data-ml-sync-invite-code>
               {invite.code}
             </div>
-            <p className="text-xs text-muted-foreground">{t("sync.devices.inviteHint", { url, time: formatTime(lang, invite.expires) })}</p>
+            <p className="text-xs text-muted-foreground">{t("sync.devices.inviteHint", { url, time: ctx.app.formatDate(invite.expires) })}</p>
           </div>
         ) : (
           <div>

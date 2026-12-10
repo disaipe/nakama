@@ -1,10 +1,12 @@
 /** Время, размеры и подписи синхронизации по языку приложения. */
 import type { SyncSkipped, SyncVaultSettings } from "@nakama/plugin-api"
+import { formatDateTime } from "@nakama/plugin-api/date-format"
 
 export const MB = 1024 * 1024
 
+/** Дата и время в формате по умолчанию (телефон); на десктопе: `ctx.app.formatDate` по настройкам приложения. */
 export function formatTime(lang: string, ms: number): string {
-  return new Intl.DateTimeFormat(lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(ms))
+  return formatDateTime(ms, "datetime", lang)
 }
 
 export function formatSize(lang: string, bytes: number): string {

@@ -13,7 +13,7 @@ import type { Library } from "./library"
 import { Modal } from "./modal"
 import { useObservable } from "./observable"
 import { fileKind } from "./paths"
-import { formatSize, formatTime } from "./sync-format"
+import { formatSize } from "./sync-format"
 
 export function createSyncViews(ctx: PluginContext, library: Library) {
   const sync = library.sync
@@ -34,7 +34,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
       >
         <div className="min-w-0 flex-1">
           <strong>{t("sync.conflict.title")}</strong>{" "}
-          {t("sync.conflict.body", { device: sync.deviceLabel(status.account, c.device), time: formatTime(ctx.i18n.language, c.time) })}
+          {t("sync.conflict.body", { device: sync.deviceLabel(status.account, c.device), time: ctx.app.formatDate(c.time) })}
         </div>
         {note && !merging && (
           <Button size="sm" variant="outline" data-ml-sync-merge onClick={() => void sync.startMerge(file)}>
@@ -140,7 +140,7 @@ export function createSyncViews(ctx: PluginContext, library: Library) {
                     onClick={() => void sync.selectVersion(v, note)}
                   >
                     <span className="flex w-full items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate">{formatTime(lang, v.time)}</span>
+                      <span className="min-w-0 flex-1 truncate">{ctx.app.formatDate(v.time)}</span>
                       {v.head && <span className="rounded-sm bg-primary/10 px-1 text-[10px] font-medium text-primary uppercase">{t("sync.history.current")}</span>}
                       {v.conflict && (
                         <span className="rounded-sm bg-warning/15 px-1 text-[10px] font-medium text-warning uppercase">
