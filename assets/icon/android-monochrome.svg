@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <g transform="translate(128 128) scale(0.62) translate(-145.6 -128.75)">
+  <g fill="none" stroke="#000000" stroke-width="14" stroke-linecap="square" stroke-linejoin="miter">
+    <!-- Main diagonal slash -->
+    <line x1="68" y1="68" x2="206" y2="184" />
+    <!-- Left acute prism angle -->
+    <polyline points="146,44 74,174 146,154" />
+    <!-- Bottom branch with diamond node -->
+    <line x1="126" y1="160" x2="148" y2="196" />
+    <rect x="148" y="196" width="16" height="16" transform="rotate(45 156 204)" stroke-width="11" />
+    <!-- Right upper branch with diamond node -->
+    <polyline points="136,125 166,112 184,96" />
+    <rect x="184" y="80" width="16" height="16" transform="rotate(45 192 88)" stroke-width="11" />
+    <!-- Right lower diamond node at end of main diagonal -->
+    <rect x="206" y="184" width="16" height="16" transform="rotate(45 214 192)" stroke-width="11" />
+  </g>
+  </g>
+</svg>

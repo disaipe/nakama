@@ -12,6 +12,7 @@
     "build:app": "node scripts/build-app.js --no-bundle --cargo-profile release-local",
     "build:release": "node scripts/build-app.js",
     "build:server": "bash apps/server/deploy/build.sh",
+    "icons": "node scripts/build-icons.js",
     "plugin:build": "npm run build -w templates -w plugins",
     "plugin:dev": "npm run dev -w templates/plugin",
     "library:dev": "npm run dev -w plugins/markdown-library"
