@@ -379,7 +379,7 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
   }
   if (space !== current) selectedSpace.set(space)
   const focus = focusedGroup(space)
-  const target: Group = where.side ? (isSplit(space) ? (focus === 1 ? 0 : 1) : 1) : focus
+  const target: Group = where.side ? (isSplit(space) ? (focus === 1 ? 0 : 1) : 1) : where.group ? (where.group === "right" ? 1 : 0) : focus
   const style = tabOpenStyle.get()
   update(space, (set) => {
     const describe = (t: Tab): Tab => ({
