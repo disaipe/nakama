@@ -66,7 +66,14 @@ export default definePlugin({
     ])
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotMessageSquareIcon, page: CHAT_PAGE })
-    ctx.pages.register({ id: CHAT_PAGE, title: t("pageTitle"), component: createChatPage(ctx, s), space: SPACE })
+    ctx.pages.register({
+      id: CHAT_PAGE,
+      title: t("pageTitle"),
+      component: createChatPage(ctx, s),
+      space: SPACE,
+      // Каталог проекта сессии: терминал предлагает новый терминал в нём (Ctrl+`).
+      folder: (key) => (key ? s.localCwdOf(key) : null),
+    })
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
     // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes), «Агенты» (настройка агентов) и «Навыки».

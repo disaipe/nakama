@@ -59,9 +59,11 @@ import { appSettings, pluginSettings, pluginStorageKey, settingsReady } from "@/
 import { StateDoc, type SettingsDoc } from "@nakama/plugin-api/settings-doc"
 import {
   activeResource,
+  activeTab,
   clearBusy,
   closeResource,
   describeTab,
+  focusedGroup,
   keepTab,
   openSpace,
   openTab,
@@ -138,6 +140,25 @@ export interface PageEntry {
   /** Полный ключ пространства. */
   space: string
   tabMenu?: (resource: string | null) => MenuItem[]
+  folder?: (resource: string | null) => string | null
+}
+
+/**
+ * Рабочая папка активной вкладки (`PageSpec.folder`) группы, где курсор ввода, иначе группы в фокусе:
+ * фокус группы ставится щелчком, а ввод мог вернуться в другую с клавиатуры. Ошибка плагина: `null`.
+ */
+export function activeFolder(): string | null {
+  const at = document.activeElement?.closest<HTMLElement>("[data-content-group]")?.dataset.contentGroup
+  const tab = activeTab(activeSpace(), at === "1" ? 1 : at === "0" ? 0 : focusedGroup())
+  const entry = tab ? pages.get().find((p) => p.key === tab.page) : undefined
+  if (!tab || !entry?.folder) return null
+  try {
+    const dir = entry.folder(tab.resource)
+    return typeof dir === "string" && dir ? dir : null
+  } catch (e) {
+    reportPluginError(entry.pluginId, e)
+    return null
+  }
 }
 
 export interface SpaceEntry {
@@ -891,6 +912,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       },
       retarget: (page, from, to, describe) => retargetTabs(`${id}.${page}`, from, to, describe),
       close: (page, resource) => closeResource(`${id}.${page}`, resource),
+      folder: activeFolder,
       subscribe: (fn) => track(tabsRevision.subscribe(fn)),
     },
     pages: {
@@ -903,6 +925,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             component: page.component,
             space: spaceKey(page.space),
             tabMenu: page.tabMenu,
+            folder: page.folder,
           }),
         ),
       open: (pageId) => navigate(`${id}.${pageId}`),

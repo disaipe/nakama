@@ -289,6 +289,13 @@ export class AgentsStore implements DriverHost {
     return this.session(key)?.cwd ?? null
   }
 
+  /** Папка сессии на этом компьютере (для терминала); Hermes по SSH или по адресу: `null`. */
+  localCwdOf(key: string): string | null {
+    const agent = this.agentOf(key)
+    if (!agent || (isHermes(agent) && connectionOf(agent) !== "local")) return null
+    return this.cwdOf(key)
+  }
+
   /**
    * Файлы и команды из ответа (общий `Markdown`): пути ссылками (от папки сессии), просмотр в
    * странице «Файл» ядра рядом с чатом, двоичные программой, команды оболочки в терминал. Один

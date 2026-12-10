@@ -167,6 +167,12 @@ export interface PageSpec {
   space?: string
   /** Дополнительные пункты меню вкладки этой страницы (например, «Показать в библиотеке»); `resource`: ресурс вкладки. */
   tabMenu?: (resource: string | null) => MenuItem[]
+  /**
+   * Рабочая папка вкладки (абсолютный путь на этом компьютере): например, каталог проекта сессии
+   * агента. Другие плагины берут её через `ctx.tabs.folder()` (терминал предлагает новый терминал в
+   * ней). `null`: папки нет или она не на этом компьютере. Вызывается по запросу, должна быть быстрой.
+   */
+  folder?: (resource: string | null) => string | null
 }
 
 /**
@@ -2145,6 +2151,11 @@ export interface PluginContext {
     retarget(page: string, from: string, to: string, describe: (resource: string) => { title?: string; tooltip?: string }): void
     /** Закрыть вкладки ресурса (и всё внутри `resource/`), даже закреплённые: файл удалён. */
     close(page: string, resource: string): void
+    /**
+     * Рабочая папка активной вкладки (страницы любого плагина, см. `PageSpec.folder`): в группе, где
+     * курсор ввода, иначе в группе в фокусе; нет: `null`.
+     */
+    folder(): string | null
     /** Изменились вкладки или активная вкладка. */
     subscribe(listener: () => void): Dispose
   }

@@ -99,6 +99,7 @@ function Pane({
       ref={scroller}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
       data-group={group}
+      data-content-group={group}
       data-focused={split && focused ? "" : undefined}
       // Фокус группы ставится по щелчку, не по фокусу ввода: поле, получившее фокус само (autoFocus страницы
       // в соседней группе), не должно уводить фокус группы.

@@ -4,12 +4,16 @@ import { Columns2Icon, LayersIcon, PlusIcon, SearchIcon, SquareTerminalIcon } fr
 import { BusyIcon, DimTerminalIcon } from "./menu-icons.tsx"
 import type { Place, Terminals } from "./terminals.ts"
 
+/** Рабочая папка активной вкладки (каталог проекта чата агента); старое ядро без `tabs.folder`: нет. */
+const tabFolder = (ctx: PluginContext): string | undefined => (typeof ctx.tabs.folder === "function" ? (ctx.tabs.folder() ?? undefined) : undefined)
+
 /**
  * Меню ярлыка «Терминал» на полосе вкладок: сеансы (щелчок: в пространстве «Терминал», значок
- * справа: рядом в открытом пространстве), сеансы tmux в фоне, новый терминал.
+ * справа: рядом в открытом пространстве), сеансы tmux в фоне, новый терминал (в папке вкладки).
  */
 export function launcherMenu(ctx: PluginContext, terms: Terminals): MenuItem[] {
   const t = ctx.i18n.t
+  const cwd = tabFolder(ctx)
   const beside = (onSelect: () => void) => ({ label: t("openBeside"), icon: Columns2Icon, onSelect })
   const items: MenuItem[] = []
   for (const s of terms.sessionList()) {
@@ -30,15 +34,15 @@ export function launcherMenu(ctx: PluginContext, terms: Terminals): MenuItem[] {
   }
   if (items.length) items.push({ type: "separator" })
   items.push(
-    { label: t("newBeside"), icon: PlusIcon, shortcut: "Ctrl+Shift+`", onSelect: () => void terms.create({ place: "here" }) },
+    { label: t("newBeside"), icon: PlusIcon, shortcut: "Ctrl+Shift+`", onSelect: () => void terms.create({ cwd, place: "here" }) },
     {
       label: t("newWithProfile"),
       icon: PlusIcon,
       items: terms.profiles.map((p) => ({
         label: p.name,
         icon: SquareTerminalIcon,
-        onSelect: () => void terms.create({ profile: p.id, place: "home" }),
-        aside: beside(() => void terms.create({ profile: p.id, place: "here" })),
+        onSelect: () => void terms.create({ profile: p.id, cwd, place: "home" }),
+        aside: beside(() => void terms.create({ profile: p.id, cwd, place: "here" })),
       })),
     },
     { label: t("switcher.title"), icon: SearchIcon, shortcut: "Ctrl+`", onSelect: () => void openSwitcher(ctx, terms) },
@@ -64,23 +68,28 @@ function pickItems(ctx: PluginContext, terms: Terminals, options: { background: 
   return items
 }
 
-/** Выбранная строка переключателя → действие. */
-async function run(terms: Terminals, id: string, place: Place) {
+/** Выбранная строка переключателя → действие; `cwd`: папка новых терминалов (папка вкладки). */
+async function run(terms: Terminals, id: string, place: Place, cwd: string | undefined) {
   if (id.startsWith("s:")) terms.open(id.slice(2), place)
   else if (id.startsWith("bg:")) await terms.openBackground(id.slice(3), place)
-  else if (id.startsWith("new:")) await terms.create({ profile: id.slice(4), place })
+  else if (id.startsWith("new:")) await terms.create({ profile: id.slice(4), cwd, place })
 }
 
-/** Переключатель терминалов (Ctrl+`): Enter: рядом, Shift+Enter: в пространстве «Терминал». */
+/**
+ * Переключатель терминалов (Ctrl+`): Enter: рядом, Shift+Enter: в пространстве «Терминал». Новый
+ * терминал любого профиля открывается в рабочей папке вкладки (каталог проекта чата агента), если она есть.
+ */
 export async function openSwitcher(ctx: PluginContext, terms: Terminals) {
   const t = ctx.i18n.t
+  // Папку берём до окна выбора: оно забирает ввод.
+  const cwd = tabFolder(ctx)
   const r = await ctx.ui.quickPick({
     items: pickItems(ctx, terms, { background: true, profiles: true }),
     placeholder: t("switcher.placeholder"),
     enterLabel: t("switcher.beside"),
     altLabel: t("switcher.inSpace"),
   })
-  if (r) await run(terms, r.id, r.alt ? "home" : "here")
+  if (r) await run(terms, r.id, r.alt ? "home" : "here", cwd)
 }
 
 /** Куда вставить команду (правый щелчок по «В терминал»): сеанс или новый в папке `cwd`. */
@@ -95,7 +104,7 @@ export async function pickTarget(ctx: PluginContext, terms: Terminals, cwd?: str
 
 /**
  * Клавиши из любого места окна (в том числе из терминала): Ctrl+`: переключатель, а если ввод уже в
- * терминале: обратно туда, откуда пришли; Ctrl+Shift+`: новый терминал рядом.
+ * терминале: обратно туда, откуда пришли; Ctrl+Shift+`: новый терминал рядом (в папке вкладки).
  */
 export function bindKeys(ctx: PluginContext, terms: Terminals) {
   let back: HTMLElement | null = null
@@ -107,7 +116,7 @@ export function bindKeys(ctx: PluginContext, terms: Terminals) {
     e.preventDefault()
     e.stopPropagation()
     if (e.shiftKey) {
-      void terms.create({ place: "here" })
+      void terms.create({ cwd: tabFolder(ctx), place: "here" })
       return
     }
     const now = document.activeElement
