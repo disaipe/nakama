@@ -47,6 +47,7 @@
 | `ui.toast/contextMenu/confirm` | уведомления, контекстное меню, подтверждение: рисует приложение | поверх окна |
 | `app.onBeforeClose` | дописать несохранённое перед закрытием окна (ожидание до 3 с) | нет |
 | `app.fontSize/onFontSizeChange` | основной размер шрифта содержимого из настроек приложения (CSS: `--content-font-size`, хук `useAppFontSize`) | нет |
+| `app.formatDate/dateTime/onDateTimeChange` | дата и время по настройкам приложения «Дата и время» (24/12 часов; вид даты: по языку, числами, ISO), хук `useFormatDate` | нет |
 | `log`, `onDispose` | журнал с префиксом плагина; своя очистка | консоль и `<папка данных>/logs/nakama.log` |
 
 Полные типы и комментарии: `packages/plugin-api/src/index.ts`.

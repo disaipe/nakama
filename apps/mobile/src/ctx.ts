@@ -19,6 +19,7 @@ import {
   type Translations,
 } from "@nakama/plugin-api"
 import { objectMirror, SettingsDoc, StateDoc, type Json } from "@nakama/plugin-api/settings-doc"
+import { DEFAULT_DATE_TIME, formatDateTime, type DateTimeStyle } from "@nakama/plugin-api/date-format"
 
 import { PLUGIN } from "./api"
 import { language } from "./i18n"
@@ -367,6 +368,10 @@ export function createMobileContext(): PluginContext {
       fontSize,
       onFontSizeChange: () => () => {},
       isFocused: () => document.hasFocus(),
+      // Настройки «Дата и время» на телефоне нет: значения по умолчанию.
+      dateTime: () => DEFAULT_DATE_TIME,
+      onDateTimeChange: () => () => {},
+      formatDate: (value: number | Date, style: DateTimeStyle = "datetime") => formatDateTime(value, style, language, DEFAULT_DATE_TIME),
     },
   }
   return ctx as unknown as PluginContext

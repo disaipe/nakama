@@ -13,7 +13,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   Sidebar,
   SidebarContent,
@@ -28,6 +28,8 @@ import {
 import { Switch } from "@/components/ui/switch"
 import {
   contentFontSize,
+  dateFormat,
+  dateTimePrefs,
   FONT_SIZE,
   MOTIONS,
   motion,
@@ -37,10 +39,12 @@ import {
   sidebarFontSize,
   TAB_OPEN_STYLES,
   tabOpenStyle,
+  timeFormat,
   type Motion,
   type PinnedTabsScope,
   type TabOpenStyle,
 } from "@/lib/app-settings"
+import { DATE_FORMATS, formatDateTime, TIME_FORMATS, type DateFormat, type DateTimePrefs, type TimeFormat } from "@nakama/plugin-api/date-format"
 import { useStore } from "@/lib/use-store"
 import { gpuRendering, setGpuRendering } from "@/lib/rendering"
 import { windowFrame } from "@/lib/window-frame"
@@ -149,11 +153,13 @@ function FieldControl({ id, pluginId, field, store }: { id: string; pluginId: st
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {field.options.map((o) => (
-              <SelectItem key={o.value} value={o.value} data-setting-option={o.value}>
-                {resolveLabel(pluginId, o.label)}
-              </SelectItem>
-            ))}
+            <SelectGroup>
+              {field.options.map((o) => (
+                <SelectItem key={o.value} value={o.value} data-setting-option={o.value}>
+                  {resolveLabel(pluginId, o.label)}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           </SelectContent>
         </Select>
       )
@@ -225,6 +231,64 @@ function PluginSection({ pluginId }: { pluginId: string }) {
   )
 }
 
+/** «Дата и время»: часы и вид даты; у вариантов пример на сегодняшней дате в 14:30. */
+function DateTimeSection() {
+  const { t, i18n } = useTranslation()
+  const prefs = useStore(dateTimePrefs)
+  const sample = new Date()
+  sample.setHours(14, 30, 0, 0)
+  const example = (p: DateTimePrefs, style: "time" | "date") => formatDateTime(sample, style, i18n.language, p)
+  const timeId = "setting-app-timeFormat"
+  const dateId = "setting-app-dateFormat"
+  return (
+    <section className="flex flex-col gap-5" data-settings-group={t("settings.groupDateTime")}>
+      <GroupTitle>{t("settings.groupDateTime")}</GroupTitle>
+      <div className="flex items-center justify-between gap-6" data-setting-row="timeFormat">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={timeId}>{t("settings.timeFormat")}</Label>
+          <p className="text-sm text-muted-foreground">{t("settings.dateTimeHint", { example: formatDateTime(sample, "datetime", i18n.language, prefs) })}</p>
+        </div>
+        <Select value={prefs.time} onValueChange={(v) => timeFormat.set(v as TimeFormat)}>
+          <SelectTrigger id={timeId} className="w-56" data-setting="timeFormat">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {TIME_FORMATS.map((f) => (
+                <SelectItem key={f} value={f} data-setting-option={f}>
+                  {t(`settings.timeFormatOption.${f}`)}
+                  <span className="text-muted-foreground tabular-nums">{example({ ...prefs, time: f }, "time")}</span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center justify-between gap-6" data-setting-row="dateFormat">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Label htmlFor={dateId}>{t("settings.dateFormat")}</Label>
+          <p className="text-sm text-muted-foreground">{t("settings.dateFormatHint")}</p>
+        </div>
+        <Select value={prefs.date} onValueChange={(v) => dateFormat.set(v as DateFormat)}>
+          <SelectTrigger id={dateId} className="w-56" data-setting="dateFormat">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {DATE_FORMATS.map((f) => (
+                <SelectItem key={f} value={f} data-setting-option={f}>
+                  {t(`settings.dateFormatOption.${f}`)}
+                  <span className="text-muted-foreground tabular-nums">{example({ ...prefs, date: f }, "date")}</span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </div>
+    </section>
+  )
+}
+
 /** Настройки самого приложения в том же виде, что поля плагинов. */
 function AppSection() {
   const { t } = useTranslation()
@@ -279,6 +343,7 @@ function AppSection() {
           />
         </div>
       </section>
+      <DateTimeSection />
       <section className="flex flex-col gap-5" data-settings-group={t("settings.groupTabs")}>
         <GroupTitle>{t("settings.groupTabs")}</GroupTitle>
         <div className="flex items-center justify-between gap-6" data-setting-row="tabOpenStyle">
@@ -291,11 +356,13 @@ function AppSection() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TAB_OPEN_STYLES.map((s) => (
-                <SelectItem key={s} value={s} data-setting-option={s}>
-                  {t(`settings.tabOpenStyleOption.${s}`)}
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                {TAB_OPEN_STYLES.map((s) => (
+                  <SelectItem key={s} value={s} data-setting-option={s}>
+                    {t(`settings.tabOpenStyleOption.${s}`)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
         </div>
@@ -309,11 +376,13 @@ function AppSection() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {PINNED_TABS_SCOPES.map((s) => (
-                <SelectItem key={s} value={s} data-setting-option={s}>
-                  {t(`settings.pinnedTabsScopeOption.${s}`)}
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                {PINNED_TABS_SCOPES.map((s) => (
+                  <SelectItem key={s} value={s} data-setting-option={s}>
+                    {t(`settings.pinnedTabsScopeOption.${s}`)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
         </div>
@@ -347,11 +416,13 @@ function AppSection() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {MOTIONS.map((m) => (
-                <SelectItem key={m} value={m} data-setting-option={m}>
-                  {t(`settings.motionOption.${m}`)}
-                </SelectItem>
-              ))}
+              <SelectGroup>
+                {MOTIONS.map((m) => (
+                  <SelectItem key={m} value={m} data-setting-option={m}>
+                    {t(`settings.motionOption.${m}`)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
             </SelectContent>
           </Select>
         </div>

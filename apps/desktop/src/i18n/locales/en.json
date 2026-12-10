@@ -123,6 +123,20 @@
     "systemFrame": "System window frame",
     "systemFrameHint": "The window manager draws the title bar and window buttons. Off: the app draws its own buttons and the window is moved by the empty part of the header.",
     "groupFont": "Font",
+    "groupDateTime": "Date and time",
+    "timeFormat": "Time format",
+    "timeFormatOption": {
+      "24h": "24-hour",
+      "12h": "12-hour"
+    },
+    "dateTimeHint": "Applies to dates in all plugins, for example: {{example}}",
+    "dateFormat": "Date format",
+    "dateFormatHint": "Order and look of the day, month and year",
+    "dateFormatOption": {
+      "locale": "Interface language",
+      "numeric": "Numeric",
+      "iso": "ISO"
+    },
     "contentFontSize": "Font size",
     "contentFontSizeHint": "Main text size of documents, chats and other content. Plugins use it unless a size is set in their settings.",
     "sidebarFontSize": "Sidebar font size",

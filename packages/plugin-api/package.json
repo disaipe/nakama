@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./settings-doc": "./src/settings-doc.ts",
+    "./date-format": "./src/date-format.ts",
     "./ui": "./src/ui.tsx",
     "./theme.css": "./theme.css",
     "./vite": "./vite.ts"

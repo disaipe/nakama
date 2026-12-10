@@ -32,6 +32,8 @@ export const APP_KEYS = [
   "plugins-enabled-only",
   "pinned-spaces",
   "pinned-tabs-scope",
+  "time-format",
+  "date-format",
 ] as const
 export type AppKey = (typeof APP_KEYS)[number]
 

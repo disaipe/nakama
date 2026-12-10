@@ -46,7 +46,8 @@ import { toast } from "sonner"
 import { openFile } from "@/file-page/open"
 
 import i18n from "@/i18n"
-import { contentFontSize } from "@/lib/app-settings"
+import { contentFontSize, dateTimePrefs } from "@/lib/app-settings"
+import { formatDateTime } from "@nakama/plugin-api/date-format"
 import { writeLog, type LogLevel } from "@/lib/log"
 
 import { busyAgents, createAgents } from "./agents-host"
@@ -1248,6 +1249,9 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       isFocused: () => windowFocused,
       fontSize: () => contentFontSize.get(),
       onFontSizeChange: (fn) => track(contentFontSize.subscribe(fn)),
+      dateTime: () => dateTimePrefs.get(),
+      onDateTimeChange: (fn) => track(dateTimePrefs.subscribe(fn)),
+      formatDate: (value, style = "datetime") => formatDateTime(value, style, i18n.language, dateTimePrefs.get()),
       onBeforeClose: (fn) => {
         const handler = { pluginId: id, fn }
         closeHandlers.add(handler)

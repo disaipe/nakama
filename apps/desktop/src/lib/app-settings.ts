@@ -1,4 +1,7 @@
+import { DATE_FORMATS, DEFAULT_DATE_TIME, TIME_FORMATS, type DateFormat, type DateTimePrefs, type TimeFormat } from "@nakama/plugin-api/date-format"
+
 import { settingStore } from "./settings"
+import { Store } from "./store"
 
 /**
  * «Открытие вкладок»: что делает щелчок в дереве или списке любого плагина (`ctx.tabs.open(…, "browse" | "keep")`):
@@ -78,3 +81,22 @@ function applyFontSizes() {
 applyFontSizes()
 contentFontSize.subscribe(applyFontSizes)
 sidebarFontSize.subscribe(applyFontSizes)
+
+/** «Дата и время»: часы и вид даты во всех плагинах (`ctx.app.formatDate`). */
+export const timeFormat = settingStore<TimeFormat>("time-format", DEFAULT_DATE_TIME.time, (v): v is TimeFormat =>
+  TIME_FORMATS.includes(v as TimeFormat),
+)
+export const dateFormat = settingStore<DateFormat>("date-format", DEFAULT_DATE_TIME.date, (v): v is DateFormat =>
+  DATE_FORMATS.includes(v as DateFormat),
+)
+
+/** Оба значения одним объектом: новый только при смене (снимок для useSyncExternalStore). */
+export const dateTimePrefs = new Store<DateTimePrefs>({ time: timeFormat.get(), date: dateFormat.get() })
+
+function applyDateTime() {
+  const now = dateTimePrefs.get()
+  if (now.time !== timeFormat.get() || now.date !== dateFormat.get()) dateTimePrefs.set({ time: timeFormat.get(), date: dateFormat.get() })
+}
+
+timeFormat.subscribe(applyDateTime)
+dateFormat.subscribe(applyDateTime)

@@ -8,8 +8,11 @@
  * Во время выполнения этот модуль, `react`, `react/jsx-runtime` и `react-dom`
  * плагину отдаёт приложение (их нельзя включать в бандл плагина).
  */
-import { createContext, useContext, useSyncExternalStore, type ComponentType } from "react"
+import { createContext, useContext, useMemo, useSyncExternalStore, type ComponentType } from "react"
 
+import type { DateTimePrefs, DateTimeStyle } from "./date-format.ts"
+
+export * from "./date-format.ts"
 export * from "./find.ts"
 export * from "./sandbox.ts"
 
@@ -2200,6 +2203,15 @@ export interface PluginContext {
     fontSize(): number
     /** Подписка на смену `fontSize()`. */
     onFontSizeChange(listener: () => void): Dispose
+    /** Формат даты и времени из настроек приложения («Дата и время»); объект меняется только при смене. */
+    dateTime(): DateTimePrefs
+    /** Подписка на смену `dateTime()`. */
+    onDateTimeChange(listener: () => void): Dispose
+    /**
+     * Дата и время по настройкам приложения и языку интерфейса (`style` по умолчанию `datetime`).
+     * `value`: миллисекунды Unix или `Date`; неверная дата: пустая строка. В React: `useFormatDate(ctx)`.
+     */
+    formatDate(value: number | Date, style?: DateTimeStyle): string
   }
   log: PluginLogger
   /** Вызвать функцию при выключении плагина (таймеры, подписки и т. п.). */
@@ -2224,6 +2236,21 @@ export function useT(ctx: PluginContext): PluginI18n["t"] {
 /** React-хук: основной размер шрифта приложения (`ctx.app.fontSize()`), перерисовка при смене. */
 export function useAppFontSize(ctx: PluginContext): number {
   return useSyncExternalStore(ctx.app.onFontSizeChange, () => ctx.app.fontSize())
+}
+
+/**
+ * React-хук: `ctx.app.formatDate`, компонент перерисовывается при смене формата даты и времени
+ * в настройках приложения и языка интерфейса (функция новая после каждой смены).
+ */
+export function useFormatDate(ctx: PluginContext): PluginContext["app"]["formatDate"] {
+  const prefs = useSyncExternalStore(ctx.app.onDateTimeChange, () => ctx.app.dateTime())
+  useT(ctx)
+  const language = ctx.i18n.language
+  return useMemo(
+    () => (value, style) => ctx.app.formatDate(value, style),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- новая функция при смене формата и языка
+    [ctx, prefs, language],
+  )
 }
 
 /**
