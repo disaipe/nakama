@@ -1,4 +1,4 @@
-import { useT, type PluginContext } from "@nakama/plugin-api"
+import { useFormatDate, useT, type PluginContext } from "@nakama/plugin-api"
 import { cn } from "cn"
 import { CopyIcon, PencilIcon } from "lucide-react"
 
@@ -14,14 +14,14 @@ import type { Sequence } from "./sequence.ts"
 /** Правая панель «Коммит»: подробности выбранного в истории коммита. */
 export function createCommitPanel(ctx: PluginContext, repos: Repos, history: History, diff: DiffStore, seq: Sequence) {
   function Person({ label, name, email, time }: { label: string; name: string; email: string; time: number }) {
-    const date = new Intl.DateTimeFormat(ctx.i18n.language, { dateStyle: "medium", timeStyle: "short" })
+    const formatDate = useFormatDate(ctx)
     return (
       <div className="min-w-0 text-xs">
         <span className="text-sidebar-foreground/60">{label} </span>
         <span className="font-medium" title={email}>
           {name}
         </span>
-        <div className="text-sidebar-foreground/60 tabular-nums">{date.format(new Date(time * 1000))}</div>
+        <div className="text-sidebar-foreground/60 tabular-nums">{formatDate(time * 1000)}</div>
       </div>
     )
   }

@@ -519,7 +519,7 @@ export function createSidebar(
     useObservable(diff)
     const [open, setOpen] = useState(false)
     const [files, setFiles] = useState<GitCommitFile[] | null>(stashFiles.get(entry.oid) ?? null)
-    const when = new Date(entry.time * 1000).toLocaleString(ctx.i18n.language, { dateStyle: "short", timeStyle: "short" })
+    const when = ctx.app.formatDate(entry.time * 1000)
     const toggle = (next: boolean) => {
       setOpen(next)
       if (!next) return
