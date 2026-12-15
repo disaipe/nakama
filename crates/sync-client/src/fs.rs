@@ -43,6 +43,28 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> io::Error + '_ {
     move |e| io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
+/// Файл, который нельзя отдавать «программе по умолчанию»: исполняемый (бит `x`) или ярлык
+/// `.desktop`: открытие запустило бы его, а не показало. Папки тоже не открываются.
+pub fn launchable(path: &Path) -> io::Result<bool> {
+    let meta = fs::metadata(path)?;
+    if !meta.is_file() {
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 != 0 {
+            return Ok(true);
+        }
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    Ok([
+        "desktop", "exe", "bat", "cmd", "com", "msi", "app", "appimage", "sh",
+    ]
+    .iter()
+    .any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

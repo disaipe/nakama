@@ -1155,27 +1155,9 @@ pub async fn files_trash(app: AppHandle, plugin: String, root: String, path: Str
     .map_err(|e| FileError::new(ErrorCode::Io, e.to_string()))?
 }
 
-/// Файл, который нельзя отдавать «программе по умолчанию»: исполняемый (бит `x`) или ярлык
-/// `.desktop`: открытие запустило бы его, а не показало. Папки тоже не открываются.
-pub fn launchable(path: &Path) -> std::io::Result<bool> {
-    let meta = std::fs::metadata(path)?;
-    if !meta.is_file() {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 != 0 {
-            return Ok(true);
-        }
-    }
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    Ok([
-        "desktop", "exe", "bat", "cmd", "com", "msi", "app", "appimage", "sh",
-    ]
-    .iter()
-    .any(|e| ext.eq_ignore_ascii_case(e)))
-}
+/// Исполняемый файл, ярлык или папка: «открыть программой» запустило бы их (общая проверка с
+/// агентами, `sync_client::fs::launchable`).
+pub use sync_client::fs::launchable;
 
 // ---------- наблюдение ----------
 

@@ -1,0 +1,32 @@
+[package]
+name = "nakama-acp"
+description = "Агенты ACP nakama: записи с одобрением, файл окружения, процессы агентов, политика методов, файлы сессий; команды Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Команды Tauri (`commands`): их регистрирует окно; хост без окна обходится без Tauri.
+tauri = ["dep:tauri"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sha2.workspace = true
+sync-proto.workspace = true
+# Атомарная запись и проверка «открыть значит запустить» общие с файлами плагинов.
+sync-client.workspace = true
+log = "0.4.35"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
+# Установка агентов каталога (catalog.rs): архив релиза .tar.gz, проверка версии Node.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+semver = "1"
+# Опись навыков агентов (skills.rs): frontmatter `SKILL.md` и `~/.hermes/config.yaml`.
+serde_yaml_ng = "0.10"
+libc = "0.2.191"
+tauri = { version = "2", features = [], optional = true }
+
+[dev-dependencies]
+tempfile = "3"

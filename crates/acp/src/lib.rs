@@ -15,8 +15,16 @@
 //! с проверкой `sha256`; запись реестра с `source` одобрена вместе с установкой. ACP Registry
 //! пока не подключён. Доверие к проекту pi (решение 7) и вход через терминал (`authMethods`)
 //! пока не сделаны.
+//!
+//! Крейт без Tauri (`docs/plans/agent-host.md`, этап 2): его использует окно nakama и позже
+//! `nakama-host` без окна. События агента уходят в приёмник `conn::Sink` (колбэк), окно
+//! передаёт туда свой канал Tauri. Возможности окна (диалоги выбора, буфер обмена,
+//! программа по умолчанию) подставляет приложение (`Platform`); без окна их нет, и такие
+//! вызовы отвечают `denied`. Команды Tauri: модуль `commands` (возможность `tauri`).
 
 pub mod catalog;
+#[cfg(feature = "tauri")]
+pub mod commands;
 pub mod conn;
 pub mod env_file;
 pub mod files;
@@ -25,18 +33,17 @@ pub mod skills;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, State};
 
 use catalog::{Catalog, Entry};
 use conn::{Conn, Launch, Sink, Status};
-use files::{DirEntry, FileGrants, TextFile};
+use files::FileGrants;
 use registry::{AgentInfo, AgentRecord, Registry, expand_home, home};
 
 /// Срок запроса плагина по умолчанию и наибольший (`session/prompt`: ход агента длится долго).
@@ -256,6 +263,27 @@ pub fn read_env(env_file: &str) -> Result<Vec<(String, String)>> {
         .map_err(|e| invalid(format!("environment file {}: {e}", path.display())))
 }
 
+// ---------- возможности окна ----------
+
+/// Возможности окна, которых нет у хоста без экрана: системные диалоги выбора, буфер обмена,
+/// открытие программой по умолчанию. Вызываются не в главном потоке (команды ждут их в
+/// `spawn_blocking`), диалог может блокировать.
+pub struct Platform {
+    /// Папка в системном диалоге (заголовок окна); `None`: отмена.
+    pub pick_folder: Box<dyn Fn(Option<String>) -> Option<PathBuf> + Send + Sync>,
+    /// Файлы в системном диалоге; пусто: отмена.
+    pub pick_files: Box<dyn Fn(Option<String>) -> Vec<PathBuf> + Send + Sync>,
+    /// Файлы, скопированные в файловом менеджере.
+    pub clipboard_files: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
+    /// Картинка из буфера обмена в PNG.
+    pub clipboard_png: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
+    /// Открыть файл или папку программой по умолчанию.
+    pub open_path: OpenPath,
+}
+
+/// Открыть путь программой по умолчанию; ошибка: текст для плагина.
+pub type OpenPath = Box<dyn Fn(&Path) -> std::result::Result<(), String> + Send + Sync>;
+
 // ---------- состояние ----------
 
 /// Агент с идущим ходом (подтверждение при закрытии nakama).
@@ -273,6 +301,8 @@ pub struct AgentsState {
     conns: Mutex<HashMap<(String, String), Arc<Conn>>>,
     /// Папки сессий и выбранные пользователем файлы (поле ввода чата).
     pub files: FileGrants,
+    /// Возможности окна; `None`: хост без окна.
+    platform: Option<Platform>,
 }
 
 impl AgentsState {
@@ -288,16 +318,23 @@ impl AgentsState {
             catalog,
             conns: Mutex::new(HashMap::new()),
             files: FileGrants::default(),
+            platform: None,
         }
     }
 
-    pub fn load<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<Self, String> {
-        let dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| format!("app data dir: {e}"))?;
-        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-        Ok(Self::new(Registry::load(dir.join("acp.json"))))
+    /// Состояние в папке данных приложения: реестр `acp.json`, установки в `agents/`.
+    /// `platform`: возможности окна (`None`: хост без окна).
+    pub fn open(dir: &Path, platform: Option<Platform>) -> std::result::Result<Self, String> {
+        fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        let mut state = Self::new(Registry::load(dir.join("acp.json")));
+        state.platform = platform;
+        Ok(state)
+    }
+
+    fn platform(&self) -> Result<&Platform> {
+        self.platform.as_ref().ok_or_else(|| {
+            AgentError::new(ErrorCode::Denied, "not available without the app window")
+        })
     }
 
     pub fn agents(&self, plugin: &str) -> Vec<AgentInfo> {
@@ -530,6 +567,55 @@ impl AgentsState {
             .collect()
     }
 
+    /// Папка новой сессии в системном диалоге (`cwd` агента); `None`: отмена.
+    pub fn pick_folder(&self, title: Option<String>) -> Result<Option<String>> {
+        let picked = (self.platform()?.pick_folder)(title);
+        Ok(picked.map(|p| p.display().to_string()))
+    }
+
+    /// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
+    /// только их картинки плагин может прочитать (`FileGrants::read_image`).
+    pub fn pick_files(&self, plugin: &str, title: Option<String>) -> Result<Vec<String>> {
+        let paths: Vec<String> = (self.platform()?.pick_files)(title)
+            .into_iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        self.files.pick(plugin, &paths);
+        Ok(paths)
+    }
+
+    /// Файлы, скопированные в файловом менеджере (только обычные файлы): запоминаются как
+    /// выбранные.
+    pub fn clipboard_files(&self, plugin: &str) -> Result<Vec<String>> {
+        let paths: Vec<String> = (self.platform()?.clipboard_files)()
+            .into_iter()
+            .filter(|p| p.is_file())
+            .map(|p| p.display().to_string())
+            .collect();
+        self.files.pick(plugin, &paths);
+        Ok(paths)
+    }
+
+    /// Картинка из буфера обмена: PNG в base64; нет её: `None`.
+    pub fn clipboard_image(&self) -> Result<Option<String>> {
+        let png = (self.platform()?.clipboard_png)();
+        Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
+    }
+
+    /// Файл из папки сессии агента программой по умолчанию (исполняемые: `denied`).
+    pub fn open_file(&self, plugin: &str, path: &str) -> Result<()> {
+        let platform = self.platform()?;
+        let file = self.files.file_to_open(plugin, path)?;
+        (platform.open_path)(&file).map_err(|e| AgentError::new(ErrorCode::Io, e))
+    }
+
+    /// Папка сессии агента в файловом менеджере (только внутри папок сессий плагина).
+    pub fn open_folder(&self, plugin: &str, path: &str) -> Result<()> {
+        let platform = self.platform()?;
+        let dir = self.files.folder_to_open(plugin, path)?;
+        (platform.open_path)(&dir).map_err(|e| AgentError::new(ErrorCode::Io, e))
+    }
+
     /// Выход из nakama: все процессы агентов закрыть.
     pub fn shutdown(&self) {
         let all: Vec<Arc<Conn>> = self.conns.lock().unwrap().drain().map(|(_, c)| c).collect();
@@ -539,302 +625,10 @@ impl AgentsState {
     }
 }
 
-// ---------- команды ----------
-
-fn join_err(e: impl std::fmt::Display) -> AgentError {
-    AgentError::new(ErrorCode::Io, e.to_string())
-}
-
-#[tauri::command]
-pub fn agents_list(state: State<AgentsState>, plugin: String) -> Vec<AgentInfo> {
-    state.agents(&plugin)
-}
-
-#[tauri::command]
-pub fn agents_save(
-    state: State<AgentsState>,
-    plugin: String,
-    agent: AgentRecord,
-) -> Result<AgentInfo> {
-    state.save(&plugin, agent)
-}
-
-#[tauri::command]
-pub fn agents_remove(state: State<AgentsState>, plugin: String, agent: String) -> Result<()> {
-    state.remove(&plugin, &agent)
-}
-
-#[tauri::command]
-pub fn agents_approve(
-    state: State<AgentsState>,
-    plugin: String,
-    agent: String,
-    fingerprint: String,
-) -> Result<()> {
-    state.approve(&plugin, &agent, &fingerprint)
-}
-
-#[tauri::command]
-pub fn agents_check_env(state: State<AgentsState>, plugin: String, agent: String) -> Result<usize> {
-    state.check_env(&plugin, &agent)
-}
-
-/// Подключиться (или подключить окно к работающему процессу): сообщения в `events`
-/// (`{kind: "status" | "event" | "request", …}`).
-#[tauri::command]
-pub async fn agents_connect(
-    app: AppHandle,
-    plugin: String,
-    agent: String,
-    events: Channel<Value>,
-) -> Result<Status> {
-    // Запуск и `initialize` ждут ответа агента: не в потоке команд.
-    tauri::async_runtime::spawn_blocking(move || {
-        let sink: Sink = Box::new(move |message| events.send(message).is_ok());
-        app.state::<AgentsState>().connect(&plugin, &agent, sink)
-    })
-    .await
-    .map_err(join_err)?
-}
-
-#[tauri::command]
-pub fn agents_status(state: State<AgentsState>, plugin: String, agent: String) -> Option<Status> {
-    state.status(&plugin, &agent)
-}
-
-#[tauri::command]
-pub async fn agents_request(
-    app: AppHandle,
-    plugin: String,
-    agent: String,
-    method: String,
-    params: Option<Value>,
-    timeout_ms: Option<u64>,
-    ticket: Option<String>,
-) -> Result<Value> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AgentsState>().request(
-            &plugin,
-            &agent,
-            &method,
-            params.unwrap_or(Value::Null),
-            timeout_ms,
-            ticket,
-        )
-    })
-    .await
-    .map_err(join_err)?
-}
-
-#[tauri::command]
-pub fn agents_respond(
-    state: State<AgentsState>,
-    plugin: String,
-    agent: String,
-    id: String,
-    body: Value,
-) -> Result<()> {
-    state.respond(&plugin, &agent, &id, body)
-}
-
-#[tauri::command]
-pub fn agents_disconnect(state: State<AgentsState>, plugin: String, agent: Option<String>) {
-    state.disconnect(&plugin, agent.as_deref());
-}
-
-#[tauri::command]
-pub fn agents_busy(state: State<AgentsState>) -> Vec<Busy> {
-    state.busy()
-}
-
-/// Папка новой сессии в системном диалоге (`cwd` агента).
-#[tauri::command]
-pub async fn agents_pick_folder(app: AppHandle, title: Option<String>) -> Result<Option<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let mut dialog = app.dialog().file();
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
-        .await
-        .map_err(join_err)?;
-    Ok(picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.display().to_string()))
-}
-
-/// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
-/// только их картинки плагин может прочитать (`agents_read_image`).
-#[tauri::command]
-pub async fn agents_pick_files(
-    app: AppHandle,
-    plugin: String,
-    title: Option<String>,
-) -> Result<Vec<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let mut dialog = app.dialog().file();
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files())
-        .await
-        .map_err(join_err)?;
-    let paths: Vec<String> = picked
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|p| p.into_path().ok())
-        .map(|p| p.display().to_string())
-        .collect();
-    app.state::<AgentsState>().files.pick(&plugin, &paths);
-    Ok(paths)
-}
-
-/// Файлы, скопированные в файловом менеджере (только обычные файлы): запоминаются как выбранные.
-#[tauri::command]
-pub async fn agents_clipboard_files(app: AppHandle, plugin: String) -> Result<Vec<String>> {
-    let paths = tauri::async_runtime::spawn_blocking(crate::clipboard::file_list)
-        .await
-        .map_err(join_err)?;
-    let paths: Vec<String> = paths
-        .into_iter()
-        .filter(|p| p.is_file())
-        .map(|p| p.display().to_string())
-        .collect();
-    app.state::<AgentsState>().files.pick(&plugin, &paths);
-    Ok(paths)
-}
-
-/// Картинка из буфера обмена (снимок экрана, его WebKitGTK странице не отдаёт): PNG в base64.
-#[tauri::command]
-pub async fn agents_clipboard_image() -> Result<Option<String>> {
-    use base64::Engine as _;
-    let png = tauri::async_runtime::spawn_blocking(crate::clipboard::image_png)
-        .await
-        .map_err(join_err)?;
-    Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
-}
-
-/// Записи папки внутри папок сессий агентов плагина (дополнение `@путь`).
-#[tauri::command]
-pub async fn agents_list_dir(
-    app: AppHandle,
-    plugin: String,
-    path: String,
-) -> Result<Vec<DirEntry>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AgentsState>().files.list_dir(&plugin, &path)
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Картинка, выбранная пользователем или из папки сессии агента, `data:`-адресом.
-#[tauri::command]
-pub async fn agents_read_image(app: AppHandle, plugin: String, path: String) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AgentsState>().files.read_image(&plugin, &path)
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Текстовый файл из ответа агента: только внутри папок сессий агентов плагина.
-#[tauri::command]
-pub async fn agents_read_text(app: AppHandle, plugin: String, path: String) -> Result<TextFile> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AgentsState>().files.read_text(&plugin, &path)
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Файл из папки сессии агента программой по умолчанию (исполняемые: `denied`).
-#[tauri::command]
-pub async fn agents_open_file(app: AppHandle, plugin: String, path: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = app
-            .state::<AgentsState>()
-            .files
-            .file_to_open(&plugin, &path)?;
-        app.opener()
-            .open_path(file.to_string_lossy(), None::<&str>)
-            .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Папка сессии агента в файловом менеджере (только внутри папок сессий плагина).
-#[tauri::command]
-pub async fn agents_open_folder(app: AppHandle, plugin: String, path: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        let dir = app
-            .state::<AgentsState>()
-            .files
-            .folder_to_open(&plugin, &path)?;
-        app.opener()
-            .open_path(dir.to_string_lossy(), None::<&str>)
-            .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Агенты каталога (сеть: не чаще `CHECK_EVERY`, `refresh`: сразу).
-#[tauri::command]
-pub async fn agents_catalog(
-    app: AppHandle,
-    plugin: String,
-    refresh: Option<bool>,
-) -> Result<Vec<Entry>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        Ok(app
-            .state::<AgentsState>()
-            .catalog(&plugin, refresh.unwrap_or(false)))
-    })
-    .await
-    .map_err(join_err)?
-}
-
-/// Установка или обновление агента каталога (диалог показало ядро, `agents-host.ts`).
-#[tauri::command]
-pub async fn agents_install(
-    app: AppHandle,
-    plugin: String,
-    id: String,
-    tag: String,
-    env_file: Option<String>,
-    events: Channel<catalog::Progress>,
-) -> Result<AgentInfo> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<AgentsState>()
-            .install(&plugin, &id, &tag, env_file, &|p| {
-                let _ = events.send(p);
-            })
-    })
-    .await
-    .map_err(join_err)?
-}
-
 /// Опись навыков агентов (`skills.rs`): каталоги, навыки, оценка использования. Только чтение.
-#[tauri::command]
-pub async fn agents_skills() -> Result<skills::Report> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let home =
-            home().ok_or_else(|| AgentError::new(ErrorCode::NotFound, "no home directory"))?;
-        Ok(skills::report(&home))
-    })
-    .await
-    .map_err(join_err)?
-}
-
-#[tauri::command]
-pub async fn agents_uninstall(app: AppHandle, plugin: String, id: String) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<AgentsState>().uninstall(&plugin, &id))
-        .await
-        .map_err(join_err)?
+pub fn skills_report() -> Result<skills::Report> {
+    let home = home().ok_or_else(|| AgentError::new(ErrorCode::NotFound, "no home directory"))?;
+    Ok(skills::report(&home))
 }
 
 #[cfg(test)]

@@ -698,7 +698,7 @@ fn state_reuses_live_connections_and_disconnects_per_plugin() {
     let state = HermesState::new(
         program.clone(),
         fake_attach(url, calls.clone(), 0),
-        Arc::new(crate::sync::secrets::Memory::default()),
+        Arc::new(sync_client::secrets::Memory::default()),
         fast(),
     );
 
@@ -748,7 +748,7 @@ fn live_gateway_read_only() {
     let state = HermesState::new(
         program.clone(),
         system_attach(program),
-        Arc::new(crate::sync::secrets::Memory::default()),
+        Arc::new(sync_client::secrets::Memory::default()),
         Timing::default(),
     );
     let (sink, got) = collector();
@@ -966,7 +966,7 @@ fn urls_are_normalized_and_checked() {
 
 #[test]
 fn ssh_argv_keeps_options_before_the_host() {
-    let config = crate::ssh::SshConfig::locate().unwrap();
+    let config = nakama_ssh::SshConfig::locate().unwrap();
     let argv = backend::ssh_argv(&config, "myhost", &["-N"], &["bash", "-s"]);
     let dashdash = argv.iter().position(|a| a == "--").unwrap();
     assert_eq!(&argv[dashdash + 1..], ["myhost", "bash", "-s"]);

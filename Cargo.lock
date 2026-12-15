@@ -3023,16 +3023,40 @@ name = "nakama"
 version = "0.1.0"
 dependencies = [
  "arboard",
- "base64 0.22.1",
- "flate2",
  "gtk",
  "libc",
  "log",
+ "nakama-acp",
  "nakama-files",
+ "nakama-hermes",
+ "nakama-ssh",
  "notify-debouncer-full",
  "notify-rust",
  "png",
  "portable-pty",
+ "serde",
+ "serde_json",
+ "sync-client",
+ "sync-proto",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-log",
+ "tauri-plugin-opener",
+ "tauri-plugin-window-state",
+ "tempfile",
+ "trash",
+ "webkit2gtk",
+]
+
+[[package]]
+name = "nakama-acp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "libc",
+ "log",
  "reqwest",
  "semver",
  "serde",
@@ -3043,15 +3067,7 @@ dependencies = [
  "sync-proto",
  "tar",
  "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-log",
- "tauri-plugin-opener",
- "tauri-plugin-window-state",
  "tempfile",
- "trash",
- "tungstenite",
- "webkit2gtk",
 ]
 
 [[package]]
@@ -3065,6 +3081,24 @@ dependencies = [
  "sync-client",
  "tauri",
  "tempfile",
+]
+
+[[package]]
+name = "nakama-hermes"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "log",
+ "nakama-ssh",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sync-client",
+ "sync-proto",
+ "tauri",
+ "tempfile",
+ "tungstenite",
 ]
 
 [[package]]
@@ -3105,6 +3139,15 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tower",
+]
+
+[[package]]
+name = "nakama-ssh"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "tempfile",
 ]
 
 [[package]]

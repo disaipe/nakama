@@ -74,6 +74,6 @@ Not yet: other agents of the ACP catalog (Codex and others), the agent's plan, Â
 npm run build -w plugins/agents        # typecheck, tests, build into dist/agents
 ```
 
-The chat model and the ACP driver live in `packages/agent-chat` (`acp-chat.ts`), the agent process in the nakama core (`apps/desktop/src-tauri/src/acp/`, `ctx.agents`). Plan: `docs/plans/agent-chat.md`.
+The chat model and the ACP driver live in `packages/agent-chat` (`acp-chat.ts`), the agent process in the nakama core (`crates/acp`, `ctx.agents`). Plan: `docs/plans/agent-chat.md`.
 
 The logos of pi (from pi.dev, MIT) and Claude Code (from Simple Icons, CC0) belong to their owners and only mark the agent.

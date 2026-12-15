@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use super::{AgentError, ErrorCode, Result};
-use crate::files::write_atomic;
+use sync_client::fs::write_atomic;
 
 /// Запись агента. Пустой `id` при сохранении: новая запись.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -8,6 +8,7 @@ mod files;
 mod git;
 mod hermes;
 mod notify;
+mod pickers;
 mod plugins;
 mod rendering;
 mod ssh;
@@ -117,8 +118,14 @@ pub fn run() {
                 log::warn!("git watcher disabled: {e}");
             }
             app.manage(terminal::TerminalState::load(app.handle())?);
-            app.manage(hermes::HermesState::load(app.handle())?);
-            app.manage(acp::AgentsState::load(app.handle())?);
+            app.manage(hermes::HermesState::load(
+                app.handle(),
+                pickers::hermes(app.handle()),
+            )?);
+            app.manage(acp::AgentsState::load(
+                app.handle(),
+                pickers::acp(app.handle()),
+            )?);
             file_drop::start(app);
             Ok(())
         })

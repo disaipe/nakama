@@ -17,8 +17,9 @@
 | `crates/files/` | Rust (`nakama-files`, общий с мобильным приложением): файлы только внутри папок, выбранных пользователем; атомарная запись, корзина, watcher. Только десктоп (диалог выбора папки, «показать в папке», «открыть программой»): `apps/desktop/src-tauri/src/files.rs` |
 | `apps/desktop/src-tauri/src/git.rs` | Rust: git (системный `git`) только для репозиториев, выбранных пользователем, и их worktree; watcher каталога `.git` |
 | `apps/desktop/src-tauri/src/terminal.rs` | Rust: терминал, профили запуска с одобрением пользователя, сеансы в PTY (живут в ядре), поток вывода с подтверждением |
-| `apps/desktop/src-tauri/src/ssh.rs` | Rust: хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
-| `apps/desktop/src-tauri/src/acp/` | Rust: агенты ACP (`ctx.agents`): записи запуска с одобрением, файл окружения, процесс агента в ядре, политика методов |
+| `crates/ssh/` | Rust (`nakama-ssh`, терминал и Hermes): хосты `~/.ssh/config` (Include, разделы по комментариям) и свои SSH-хосты; argv `ssh` собирает Rust |
+| `crates/acp/` | Rust (`nakama-acp`, без Tauri, для окна и будущего `nakama-host`): агенты ACP (`ctx.agents`): записи запуска с одобрением, файл окружения, процесс агента в ядре, политика методов, файлы папок сессий; команды Tauri за возможностью `tauri`, возможности окна (диалоги, буфер, «открыть программой»): `Platform` из `apps/desktop/src-tauri/src/pickers.rs` |
+| `crates/hermes/` | Rust (`nakama-hermes`, так же устроен): Hermes (`ctx.hermes`): программа и одобрение, подключения (этот компьютер, SSH, адрес), соединение с gateway, политика методов, файлы агента |
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
 | `apps/mobile/` | приложение для Android (Tauri 2 mobile): библиотека markdown в папке данных и её синхронизация; файлы и синхронизация из общих крейтов, свои корзина (`trash.rs`) и секреты (`secrets.rs` + `gen/android/.../SecretsPlugin.kt`, Android Keystore). План: `docs/plans/mobile.md` |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |

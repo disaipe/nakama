@@ -211,7 +211,7 @@ impl FileGrants {
     /// `denied` («открыть» их значило бы запустить).
     pub fn file_to_open(&self, plugin: &str, path: &str) -> Result<PathBuf> {
         let real = self.session_file(plugin, path)?;
-        if crate::files::launchable(&real)
+        if sync_client::fs::launchable(&real)
             .map_err(|e| AgentError::new(ErrorCode::Io, e.to_string()))?
         {
             return Err(denied("not an openable document"));

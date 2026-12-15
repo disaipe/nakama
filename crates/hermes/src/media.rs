@@ -158,7 +158,7 @@ pub fn file_to_open(path: &str) -> Result<PathBuf> {
         ));
     }
     let real = fs::canonicalize(path).map_err(io(path))?;
-    if crate::files::launchable(&real).map_err(io(path))? {
+    if sync_client::fs::launchable(&real).map_err(io(path))? {
         return Err(HermesError::new(
             ErrorCode::Denied,
             "not an openable document",

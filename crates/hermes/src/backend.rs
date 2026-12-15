@@ -39,8 +39,8 @@ use serde_json::{Value, json};
 
 use super::conn::{Endpoint, PROTOCOL};
 use super::{ErrorCode, HermesError, Result};
-use crate::ssh::SshConfig;
-use crate::sync::secrets::Secrets;
+use nakama_ssh::SshConfig;
+use sync_client::secrets::Secrets;
 
 /// Подключение «этот компьютер»: есть всегда, удалить нельзя.
 pub const LOCAL: &str = "local";

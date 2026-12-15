@@ -14,9 +14,17 @@
 //! Тикет в окно и журнал не попадает. Соединение одно на пару (плагин, профиль) и переживает
 //! перезагрузку окна; выключение плагина его закрывает. Методы и параметры только из
 //! списка (`policy.rs`). Текст сообщений в журнал не пишется: только методы и коды.
+//!
+//! Крейт без Tauri (`docs/plans/agent-host.md`, этап 2): его использует окно nakama и позже
+//! `nakama-host` без окна. События соединения уходят в приёмник `conn::Sink` (колбэк), окно
+//! передаёт туда свой канал Tauri. Хранилище секретов и возможности окна (диалоги выбора,
+//! буфер обмена, программа по умолчанию) подставляет приложение (`HermesState::open`); без
+//! окна такие вызовы отвечают `denied`. Команды Tauri: модуль `commands` (возможность `tauri`).
 
 pub mod attach;
 pub mod backend;
+#[cfg(feature = "tauri")]
+pub mod commands;
 pub mod conn;
 pub mod media;
 pub mod policy;
@@ -29,15 +37,13 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use backend::{Backend, ConnectionSpec, LOCAL, LocalBackend, SshBackend, Target, UrlBackend};
+use base64::Engine as _;
+use conn::{Attach, Conn, Endpoint, Meta, Status, Timing};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, State};
-
-use crate::files::write_atomic;
-use crate::sync::secrets::Secrets;
-use backend::{Backend, ConnectionSpec, LOCAL, LocalBackend, SshBackend, Target, UrlBackend};
-use conn::{Attach, Conn, Endpoint, Meta, Status, Timing};
+use sync_client::fs::write_atomic;
+use sync_client::secrets::Secrets;
 
 /// Сколько ждать `hermes gateway attach` (он сам ждёт запуска gateway до 60 с).
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(75);
@@ -487,7 +493,35 @@ fn system_attach(program: Arc<Program>) -> Attach {
     })
 }
 
-// ---------- состояние и команды ----------
+// ---------- возможности окна ----------
+
+/// Возможности окна, которых нет у хоста без экрана: системные диалоги выбора, буфер обмена,
+/// открытие программой по умолчанию. Вызываются не в главном потоке (команды ждут их в
+/// `spawn_blocking`), диалог может блокировать.
+pub struct Platform {
+    /// Папка в системном диалоге (заголовок окна); `None`: отмена.
+    pub pick_folder: Box<dyn Fn(Option<String>) -> Option<PathBuf> + Send + Sync>,
+    /// Файлы в системном диалоге; пусто: отмена.
+    pub pick_files: Box<dyn Fn(Option<String>) -> Vec<PathBuf> + Send + Sync>,
+    /// Файлы, скопированные в файловом менеджере.
+    pub clipboard_files: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
+    /// Картинка из буфера обмена в PNG.
+    pub clipboard_png: Box<dyn Fn() -> Option<Vec<u8>> + Send + Sync>,
+    /// Открыть файл или папку программой по умолчанию.
+    pub open_path: OpenPath,
+}
+
+/// Открыть путь программой по умолчанию; ошибка: текст для плагина.
+pub type OpenPath = Box<dyn Fn(&Path) -> std::result::Result<(), String> + Send + Sync>;
+
+/// Хосты `~/.ssh/config` для подключения по SSH (читается при каждом вызове).
+pub fn ssh_hosts() -> Vec<nakama_ssh::ConfigHost> {
+    nakama_ssh::SshConfig::locate()
+        .map(|c| c.hosts())
+        .unwrap_or_default()
+}
+
+// ---------- состояние ----------
 
 /// Соединение: плагин, подключение, профиль.
 type Key = (String, String, Option<String>);
@@ -506,27 +540,28 @@ pub struct HermesState {
     backends: Mutex<HashMap<String, Running>>,
     /// Файлы, выбранные пользователем для вложений, по плагинам (`attach.rs`).
     picked: Mutex<HashMap<String, BTreeSet<String>>>,
+    /// Возможности окна; `None`: хост без окна.
+    platform: Option<Platform>,
 }
 
 impl HermesState {
-    pub fn load<R: Runtime>(app: &AppHandle<R>) -> std::result::Result<Self, String> {
-        let dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| format!("app data dir: {e}"))?;
-        fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    /// Состояние в папке данных приложения (`hermes.json`): пароли подключений «адрес» в
+    /// `secrets`, `platform`: возможности окна (`None`: хост без окна).
+    pub fn open(
+        dir: &Path,
+        secrets: Arc<dyn Secrets>,
+        platform: Option<Platform>,
+    ) -> std::result::Result<Self, String> {
+        fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let program = Arc::new(Program::load(dir.join("hermes.json")));
-        // Имя записи включает папку данных: у e2e (`XDG_DATA_HOME`): свои пароли.
-        let secrets = Arc::new(crate::sync::secrets::Keyring::with_service(
-            "nakama-hermes",
-            &dir.display().to_string(),
-        ));
-        Ok(Self::new(
+        let mut state = Self::new(
             program.clone(),
             system_attach(program),
             secrets,
             Timing::default(),
-        ))
+        );
+        state.platform = platform;
+        Ok(state)
     }
 
     fn new(
@@ -543,7 +578,24 @@ impl HermesState {
             conns: Mutex::new(HashMap::new()),
             backends: Mutex::new(HashMap::new()),
             picked: Mutex::new(HashMap::new()),
+            platform: None,
         }
+    }
+
+    fn platform(&self) -> Result<&Platform> {
+        self.platform.as_ref().ok_or_else(|| {
+            HermesError::new(ErrorCode::Denied, "not available without the app window")
+        })
+    }
+
+    /// Программа `hermes` этого компьютера: путь, одобрение.
+    pub fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// Одобрить именно то подключение, которое видел пользователь.
+    pub fn approve_connection(&self, id: &str, fingerprint: &str) -> Result<()> {
+        self.program.approve_connection(id, fingerprint)
     }
 
     /// Подключение по id: работающее (то же описание) или новое.
@@ -611,7 +663,7 @@ impl HermesState {
     }
 
     pub fn save_connection(&self, spec: ConnectionSpec) -> Result<ConnectionInfo> {
-        let hosts: Vec<String> = crate::ssh::SshConfig::locate()
+        let hosts: Vec<String> = nakama_ssh::SshConfig::locate()
             .map(|c| c.hosts().into_iter().map(|h| h.alias).collect())
             .unwrap_or_default();
         let before = (!spec.id.is_empty())
@@ -902,344 +954,83 @@ impl HermesState {
         }
         Ok(backend)
     }
-}
 
-#[tauri::command]
-pub fn hermes_program(state: State<HermesState>) -> ProgramInfo {
-    state.program.info()
-}
-
-#[tauri::command]
-pub fn hermes_set_program(state: State<HermesState>, program: String) -> Result<ProgramInfo> {
-    state.program.set(program)
-}
-
-#[tauri::command]
-pub fn hermes_approve(state: State<HermesState>, fingerprint: String) -> Result<()> {
-    state.program.approve(&fingerprint)
-}
-
-#[tauri::command]
-pub async fn hermes_connections(app: AppHandle) -> Result<Vec<ConnectionInfo>> {
-    // Пароли читает хранилище секретов (D-Bus), не в потоке команд.
-    tauri::async_runtime::spawn_blocking(move || app.state::<HermesState>().connections())
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
-}
-
-#[tauri::command]
-pub async fn hermes_save_connection(
-    app: AppHandle,
-    connection: ConnectionSpec,
-) -> Result<ConnectionInfo> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<HermesState>().save_connection(connection)
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-#[tauri::command]
-pub async fn hermes_remove_connection(app: AppHandle, id: String) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<HermesState>().remove_connection(&id))
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-#[tauri::command]
-pub fn hermes_approve_connection(
-    state: State<HermesState>,
-    id: String,
-    fingerprint: String,
-) -> Result<()> {
-    state.program.approve_connection(&id, &fingerprint)
-}
-
-/// Пароль из диалога ядра (плагин его не видит): вход и сохранение в хранилище секретов.
-#[tauri::command]
-pub async fn hermes_sign_in(app: AppHandle, connection: String, password: String) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<HermesState>().sign_in(&connection, &password)
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-#[tauri::command]
-pub async fn hermes_sign_out(app: AppHandle, connection: String) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<HermesState>().sign_out(&connection))
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-/// Хосты `~/.ssh/config` для подключения по SSH (читается при каждом вызове).
-#[tauri::command]
-pub async fn hermes_ssh_hosts() -> Result<Vec<crate::ssh::ConfigHost>> {
-    tauri::async_runtime::spawn_blocking(|| {
-        crate::ssh::SshConfig::locate()
-            .map(|c| c.hosts())
-            .unwrap_or_default()
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
-}
-
-/// Подключиться (или подключить окно к работающему соединению): сообщения в `events`
-/// (`{kind: "status" | "event" | "request", …}`).
-#[tauri::command]
-pub async fn hermes_connect(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    events: Channel<Value>,
-) -> Result<Status> {
-    // Описание подключения и пароль из хранилища секретов (D-Bus): не в потоке команд.
-    tauri::async_runtime::spawn_blocking(move || {
-        let sink: conn::Sink = Box::new(move |message| events.send(message).is_ok());
-        app.state::<HermesState>().connect(
-            &plugin,
-            connection.as_deref().unwrap_or(LOCAL),
-            profile,
-            sink,
-        )
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-#[tauri::command]
-pub fn hermes_status(
-    state: State<HermesState>,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-) -> Option<Status> {
-    state.status(&plugin, connection.as_deref().unwrap_or(LOCAL), profile)
-}
-
-#[tauri::command]
-pub async fn hermes_request(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    method: String,
-    params: Option<Value>,
-    timeout_ms: Option<u64>,
-) -> Result<Value> {
-    // Ожидание ответа не должно держать поток команд.
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<HermesState>().request(
-            &plugin,
-            connection.as_deref().unwrap_or(LOCAL),
-            profile,
-            &method,
-            params.unwrap_or(Value::Null),
-            timeout_ms,
-        )
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-#[tauri::command]
-pub async fn hermes_respond(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    id: Value,
-    body: Value,
-) -> Result<()> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<HermesState>().respond(
-            &plugin,
-            connection.as_deref().unwrap_or(LOCAL),
-            profile,
-            id,
-            body,
-        )
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
-
-/// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
-/// только их плагин может вложить по пути (`attach.rs`).
-#[tauri::command]
-pub async fn hermes_pick_files(
-    app: AppHandle,
-    plugin: String,
-    title: Option<String>,
-) -> Result<Vec<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let mut dialog = app.dialog().file();
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
+    /// Удалённое ли подключение (`local` всегда этот компьютер).
+    fn is_remote(&self, connection: &str) -> Result<bool> {
+        Ok(connection != LOCAL && self.program.connection(connection)?.remote())
     }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_files())
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?;
-    let paths: Vec<String> = picked
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|p| p.into_path().ok())
-        .map(|p| p.display().to_string())
-        .collect();
-    app.state::<HermesState>().pick(&plugin, &paths);
-    Ok(paths)
-}
 
-/// Папка (проекта, новой сессии) в системном диалоге; `None`: отмена.
-#[tauri::command]
-pub async fn hermes_pick_folder(app: AppHandle, title: Option<String>) -> Result<Option<String>> {
-    use tauri_plugin_dialog::DialogExt;
-    let mut dialog = app.dialog().file();
-    if let Some(title) = title {
-        dialog = dialog.set_title(title);
-    }
-    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?;
-    Ok(picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.display().to_string()))
-}
-
-/// Файлы, скопированные в буфер обмена (файловый менеджер кладёт туда список путей): только
-/// обычные файлы. Скопировал их пользователь, ядро запоминает их как выбранные для вложения.
-#[tauri::command]
-pub async fn hermes_clipboard_files(app: AppHandle, plugin: String) -> Result<Vec<String>> {
-    let paths = tauri::async_runtime::spawn_blocking(crate::clipboard::file_list)
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?;
-    let paths: Vec<String> = paths
-        .into_iter()
-        .filter(|p| p.is_file())
-        .map(|p| p.display().to_string())
-        .collect();
-    app.state::<HermesState>().pick(&plugin, &paths);
-    Ok(paths)
-}
-
-/// Картинка из буфера обмена (снимок экрана): PNG в base64 для `image.attach_bytes`; нет: `None`.
-/// WebKitGTK её странице не отдаёт, поэтому плагин просит ядро при вставке без данных.
-#[tauri::command]
-pub async fn hermes_clipboard_image() -> Result<Option<String>> {
-    use base64::Engine as _;
-    let png = tauri::async_runtime::spawn_blocking(crate::clipboard::image_png)
-        .await
-        .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?;
-    Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
-}
-
-/// Картинка вложения как `data:`-адрес (`media.rs`): у этого компьютера из папки Hermes или
-/// выбранная пользователем; у удалённого подключения с хоста (SSH по SSH, адрес через HTTP-сервер
-/// Hermes `/api/fs/read-data-url` с его правилами).
-#[tauri::command]
-pub async fn hermes_read_image(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    path: String,
-) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        let connection = connection.as_deref().unwrap_or(LOCAL);
-        if connection != LOCAL && state.program.connection(connection)?.remote() {
-            if !media::image_name(&path) {
+    /// Картинка вложения как `data:`-адрес (`media.rs`): у этого компьютера из папки Hermes или
+    /// выбранная пользователем; у удалённого подключения с хоста (SSH по SSH, адрес через
+    /// HTTP-сервер Hermes `/api/fs/read-data-url` с его правилами).
+    pub fn read_image(
+        &self,
+        plugin: &str,
+        connection: &str,
+        profile: Option<&str>,
+        path: &str,
+    ) -> Result<String> {
+        if self.is_remote(connection)? {
+            if !media::image_name(path) {
                 return Err(HermesError::new(ErrorCode::Denied, "not an image"));
             }
-            return state
-                .remote_backend(connection)?
-                .read_image(&path, profile.as_deref());
+            return self.remote_backend(connection)?.read_image(path, profile);
         }
-        let picked = state
+        let picked = self
             .picked
             .lock()
             .unwrap()
-            .get(&plugin)
+            .get(plugin)
             .cloned()
             .unwrap_or_default();
-        media::read_image(&path, &media::hermes_roots(), &picked)
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+        media::read_image(path, &media::hermes_roots(), &picked)
+    }
 
-/// HTML-превью из ответа агента (`::preview{file="…"}`) как текст (`media.rs`); у удалённого
-/// подключения с хоста (`/api/fs/read-text`).
-#[tauri::command]
-pub async fn hermes_read_preview(
-    app: AppHandle,
-    connection: Option<String>,
-    profile: Option<String>,
-    path: String,
-) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        let connection = connection.as_deref().unwrap_or(LOCAL);
-        if connection != LOCAL && state.program.connection(connection)?.remote() {
-            if !media::html_name(&path) {
+    /// HTML-превью из ответа агента (`::preview{file="…"}`) как текст (`media.rs`); у
+    /// удалённого подключения с хоста (`/api/fs/read-text`).
+    pub fn read_preview(
+        &self,
+        connection: &str,
+        profile: Option<&str>,
+        path: &str,
+    ) -> Result<String> {
+        if self.is_remote(connection)? {
+            if !media::html_name(path) {
                 return Err(HermesError::new(ErrorCode::Denied, "not an HTML file"));
             }
-            return state
-                .remote_backend(connection)?
-                .read_html(&path, profile.as_deref());
+            return self.remote_backend(connection)?.read_html(path, profile);
         }
-        media::read_html(&path)
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+        media::read_html(path)
+    }
 
-/// Путь из ответа агента (`` `docs/a.md` ``, `~/x`, `/etc/y`) как абсолютный: относительный
-/// от папки сессии `session` (её называет gateway), `~` от дома (у удалённого на хосте).
-/// Файл не читается и может не существовать.
-#[tauri::command]
-pub async fn hermes_resolve_path(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    session: Option<String>,
-    path: String,
-) -> Result<String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        let connection = connection.as_deref().unwrap_or(LOCAL);
-        let (full, _, _) =
-            state.agent_file(&plugin, connection, profile, session.as_deref(), &path)?;
+    /// Путь из ответа агента (`` `docs/a.md` ``, `~/x`, `/etc/y`) как абсолютный: относительный
+    /// от папки сессии `session` (её называет gateway), `~` от дома (у удалённого на хосте).
+    /// Файл не читается и может не существовать.
+    pub fn resolve_path(
+        &self,
+        plugin: &str,
+        connection: &str,
+        profile: Option<String>,
+        session: Option<&str>,
+        path: &str,
+    ) -> Result<String> {
+        let (full, _, _) = self.agent_file(plugin, connection, profile, session, path)?;
         Ok(full)
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    }
 
-/// Текстовый файл из ответа агента для просмотра (`media::read_text`, до 2 МБ, не двоичный):
-/// только внутри папки сессии, папок проектов и (у этого компьютера) папки Hermes. Путь как в
-/// `hermes_resolve_path`; ответ: настоящий путь и текст.
-#[tauri::command]
-pub async fn hermes_read_text(
-    app: AppHandle,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    session: Option<String>,
-    path: String,
-) -> Result<media::TextFile> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        let connection = connection.as_deref().unwrap_or(LOCAL);
-        let (full, roots, backend) = state.agent_file(
-            &plugin,
-            connection,
-            profile.clone(),
-            session.as_deref(),
-            &path,
-        )?;
+    /// Текстовый файл из ответа агента для просмотра (`media::read_text`, до 2 МБ, не двоичный):
+    /// только внутри папки сессии, папок проектов и (у этого компьютера) папки Hermes. Путь как
+    /// в `resolve_path`; ответ: настоящий путь и текст.
+    pub fn read_text(
+        &self,
+        plugin: &str,
+        connection: &str,
+        profile: Option<String>,
+        session: Option<&str>,
+        path: &str,
+    ) -> Result<media::TextFile> {
+        let (full, roots, backend) =
+            self.agent_file(plugin, connection, profile.clone(), session, path)?;
         match backend {
             Some(b) => b.read_text(&full, profile.as_deref(), &roots),
             None => {
@@ -1248,89 +1039,67 @@ pub async fn hermes_read_text(
                 media::read_text(&full, &roots)
             }
         }
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    }
 
-/// Папка на хосте удалённого подключения (`/api/fs/list`): только каталоги, по имени.
-#[tauri::command]
-pub async fn hermes_list_dirs(
-    app: AppHandle,
-    connection: String,
-    profile: Option<String>,
-    path: String,
-) -> Result<Value> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        state
-            .remote_backend(&connection)?
-            .list_dirs(&path, profile.as_deref())
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    /// Папка на хосте удалённого подключения (`/api/fs/list`): только каталоги, по имени.
+    pub fn list_dirs(&self, connection: &str, profile: Option<&str>, path: &str) -> Result<Value> {
+        self.remote_backend(connection)?.list_dirs(path, profile)
+    }
 
-/// Рабочая папка по умолчанию на хосте удалённого подключения (`/api/fs/default-cwd`).
-#[tauri::command]
-pub async fn hermes_default_cwd(
-    app: AppHandle,
-    connection: String,
-    profile: Option<String>,
-) -> Result<Option<String>> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state::<HermesState>();
-        state
-            .remote_backend(&connection)?
-            .default_cwd(profile.as_deref())
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    /// Рабочая папка по умолчанию на хосте удалённого подключения (`/api/fs/default-cwd`).
+    pub fn default_cwd(&self, connection: &str, profile: Option<&str>) -> Result<Option<String>> {
+        self.remote_backend(connection)?.default_cwd(profile)
+    }
 
-/// Файл агента программой по умолчанию: только документ этого компьютера (`media.rs`).
-#[tauri::command]
-pub async fn hermes_open_file(app: AppHandle, path: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        let file = media::file_to_open(&path)?;
-        app.opener()
-            .open_path(file.to_string_lossy(), None::<&str>)
-            .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    /// Файлы для вложения в системном диалоге; пусто: отмена. Выбранные ядро запоминает:
+    /// только их плагин может вложить по пути (`attach.rs`).
+    pub fn pick_files(&self, plugin: &str, title: Option<String>) -> Result<Vec<String>> {
+        let paths: Vec<String> = (self.platform()?.pick_files)(title)
+            .into_iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        self.pick(plugin, &paths);
+        Ok(paths)
+    }
 
-/// Папка проекта в файловом менеджере: только существующий каталог (`media.rs`).
-#[tauri::command]
-pub async fn hermes_open_folder(app: AppHandle, path: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
-    tauri::async_runtime::spawn_blocking(move || {
-        let dir = media::folder_to_open(&path)?;
-        app.opener()
-            .open_path(dir.to_string_lossy(), None::<&str>)
-            .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))
-    })
-    .await
-    .map_err(|e| HermesError::new(ErrorCode::Io, e.to_string()))?
-}
+    /// Папка (проекта, новой сессии) в системном диалоге; `None`: отмена.
+    pub fn pick_folder(&self, title: Option<String>) -> Result<Option<String>> {
+        let picked = (self.platform()?.pick_folder)(title);
+        Ok(picked.map(|p| p.display().to_string()))
+    }
 
-/// `all`: все соединения плагина (выключение плагина), иначе только профиль подключения.
-#[tauri::command]
-pub fn hermes_disconnect(
-    state: State<HermesState>,
-    plugin: String,
-    connection: Option<String>,
-    profile: Option<String>,
-    all: Option<bool>,
-) {
-    let which = if all.unwrap_or(false) {
-        None
-    } else {
-        Some((connection.unwrap_or_else(|| LOCAL.into()), profile))
-    };
-    state.disconnect(&plugin, which);
+    /// Файлы, скопированные в буфер обмена (файловый менеджер кладёт туда список путей): только
+    /// обычные файлы. Скопировал их пользователь, ядро запоминает их как выбранные для вложения.
+    pub fn clipboard_files(&self, plugin: &str) -> Result<Vec<String>> {
+        let paths: Vec<String> = (self.platform()?.clipboard_files)()
+            .into_iter()
+            .filter(|p| p.is_file())
+            .map(|p| p.display().to_string())
+            .collect();
+        self.pick(plugin, &paths);
+        Ok(paths)
+    }
+
+    /// Картинка из буфера обмена (снимок экрана): PNG в base64 для `image.attach_bytes`; нет:
+    /// `None`.
+    pub fn clipboard_image(&self) -> Result<Option<String>> {
+        let png = (self.platform()?.clipboard_png)();
+        Ok(png.map(|b| base64::engine::general_purpose::STANDARD.encode(b)))
+    }
+
+    /// Файл агента программой по умолчанию: только документ этого компьютера (`media.rs`).
+    pub fn open_file(&self, path: &str) -> Result<()> {
+        let platform = self.platform()?;
+        let file = media::file_to_open(path)?;
+        (platform.open_path)(&file).map_err(|e| HermesError::new(ErrorCode::Io, e))
+    }
+
+    /// Папка проекта в файловом менеджере: только существующий каталог (`media.rs`).
+    pub fn open_folder(&self, path: &str) -> Result<()> {
+        let platform = self.platform()?;
+        let dir = media::folder_to_open(path)?;
+        (platform.open_path)(&dir).map_err(|e| HermesError::new(ErrorCode::Io, e))
+    }
 }
 
 #[cfg(test)]

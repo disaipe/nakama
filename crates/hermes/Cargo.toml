@@ -1,0 +1,28 @@
+[package]
+name = "nakama-hermes"
+description = "Hermes в nakama: программа и одобрение, подключения (этот компьютер, SSH, адрес), соединение с gateway, политика методов, файлы агента; команды Tauri"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+# Команды Tauri (`commands`) и пароли в системном хранилище секретов: их регистрирует окно.
+tauri = ["dep:tauri", "sync-client/keyring"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sync-proto.workspace = true
+# Хранилище секретов (`Secrets`) и атомарная запись.
+sync-client.workspace = true
+nakama-ssh.workspace = true
+log = "0.4.35"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "query", "blocking"] }
+# WebSocket к gateway (локальный, туннель SSH или адрес dashboard, wss через rustls).
+tungstenite = { version = "0.27", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+libc = "0.2.191"
+tauri = { version = "2", features = [], optional = true }
+
+[dev-dependencies]
+tempfile = "3"

@@ -35,7 +35,7 @@ use sha2::{Digest, Sha512};
 
 use super::registry::{home, resolve};
 use super::{AgentError, ErrorCode, Result};
-use crate::files::write_atomic;
+use sync_client::fs::write_atomic;
 
 /// Откуда берётся агент каталога.
 pub enum Origin {
