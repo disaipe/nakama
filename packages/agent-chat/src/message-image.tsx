@@ -1,8 +1,8 @@
 import { useContext, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { useT, type PluginContext } from "@nakama/plugin-api"
-import { ImageOffIcon } from "lucide-react"
-import { PluginScopeContext, Spinner, Tip } from "@nakama/plugin-api/ui"
+import { ImageOffIcon, XIcon } from "lucide-react"
+import { ImageZoom, PluginScopeContext, Spinner, Tip } from "@nakama/plugin-api/ui"
 
 import { errorCode, type AgentFiles } from "./files.ts"
 
@@ -22,7 +22,7 @@ function remember(key: string, url: string) {
   if (imageCache.size > IMAGE_CACHE_MAX) imageCache.delete(imageCache.keys().next().value!)
 }
 
-/** Картинка вложения: путь читает ядро (`files.readImage`), `data:` как есть. Щелчок: во весь экран. */
+/** Картинка вложения: путь читает ядро (`files.readImage`), `data:` как есть. Щелчок: во весь экран, с масштабом. */
 export function MessageImage({ ctx, src, files, onError }: { ctx: PluginContext; src: string; files: AgentFiles; onError?: (e: unknown) => void }) {
   const t = useT(ctx)
   const inline = src.startsWith("data:") || /^https?:\/\//.test(src)
@@ -89,14 +89,18 @@ export function MessageImage({ ctx, src, files, onError }: { ctx: PluginContext;
       {open &&
         createPortal(
           <div className="contents" data-plugin-scope={scope ?? undefined}>
-            <div
-              role="dialog"
-              aria-label={name}
-              data-testid="hermes-image-view"
-              className="fixed inset-0 z-50 flex cursor-zoom-out items-center justify-center bg-overlay/70 p-6"
-              onClick={() => setOpen(false)}
-            >
-              <img src={url} alt={name} className="max-h-full max-w-full rounded-md object-contain shadow-lg" />
+            <div role="dialog" aria-label={name} data-testid="hermes-image-view" className="fixed inset-0 z-50 flex bg-overlay/70 p-2">
+              <ImageZoom src={url} alt={name} language={ctx.i18n.language} className="flex-1" autoFocus onBackgroundClick={() => setOpen(false)} />
+              <button
+                type="button"
+                className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-md border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                aria-label={t("image.close")}
+                title={t("image.close")}
+                data-testid="hermes-image-close"
+                onClick={() => setOpen(false)}
+              >
+                <XIcon className="size-4" />
+              </button>
             </div>
           </div>,
           document.body,

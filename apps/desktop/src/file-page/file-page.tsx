@@ -23,7 +23,7 @@ import { fileKind, fileName, folderOf, joinText, localLink, splitText, type Text
 import { openFile, peekReveal, revealRevision } from "./open"
 import { RenderedFind } from "./rendered-find"
 import { sandboxDocument } from "@nakama/plugin-api"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { ImageZoom, Spinner } from "@nakama/plugin-api/ui"
 
 type Mode = "view" | "source"
 type Status = "saved" | "dirty" | "saving" | "conflict" | "error"
@@ -60,7 +60,7 @@ const flushers = new Set<() => Promise<void>>()
 let closeHooked = false
 
 export function FilePage({ path, focused }: { path: string; focused: boolean }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const kind = fileKind(path)
   const reveal = peekReveal(path)
   const [mode, setModeState] = useState<Mode>(() => (reveal ? "source" : (modes.get(path) ?? "view")))
@@ -301,9 +301,7 @@ export function FilePage({ path, focused }: { path: string; focused: boolean }) 
         ) : "error" in loaded ? (
           <Problem path={path} error={loaded.error} />
         ) : "image" in loaded ? (
-          <div className="flex h-full items-center justify-center overflow-auto p-4">
-            <img src={loaded.image} alt={fileName(path)} className="max-h-full max-w-full object-contain" data-testid="file-image" />
-          </div>
+          <ImageZoom src={loaded.image} alt={fileName(path)} language={i18n.language} className="h-full" imgProps={{ "data-testid": "file-image" }} />
         ) : editing ? (
           <div ref={host} className="h-full [&_.cm-editor]:h-full" data-testid="file-editor" />
         ) : kind === "html" ? (

@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react"
 import { useFind, usePagePlace, useT, type PluginContext } from "@nakama/plugin-api"
-import { Spinner } from "@nakama/plugin-api/ui"
+import { ImageZoom, Spinner } from "@nakama/plugin-api/ui"
 import { CopyIcon, ImageOffIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
@@ -31,7 +31,7 @@ function RemoteImage({ ctx, files, path }: { ctx: PluginContext; files: AgentFil
       alive = false
     }
   }, [files, path])
-  if (url) return <img src={url} alt={mediaName(path)} className="max-h-full max-w-full rounded-md object-contain" data-agents-remote-image />
+  if (url) return <ImageZoom src={url} alt={mediaName(path)} language={ctx.i18n.language} className="h-full w-full" imgProps={{ "data-agents-remote-image": true }} />
   return (
     <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground" data-agents-remote-state={error ? "error" : "loading"}>
       {error ? <ImageOffIcon className="size-4 shrink-0" /> : <Spinner className="size-4" />}
@@ -84,7 +84,7 @@ export function RemoteFilePage({ ctx, store }: { ctx: PluginContext; store: Agen
       ) : kind === "html" ? (
         <PreviewFrame ctx={ctx} files={files} file={ref.path} height={null} fill />
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-3">
+        <div className="flex min-h-0 flex-1 items-center justify-center">
           <RemoteImage ctx={ctx} files={files} path={ref.path} />
         </div>
       )}

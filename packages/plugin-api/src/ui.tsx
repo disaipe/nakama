@@ -3,6 +3,7 @@
  * во время работы их отдаёт приложение. Классы Tailwind попадают в CSS плагина через `theme.css`.
  */
 export { FindBar } from "./find-bar.tsx"
+export { ImageZoom } from "./image-zoom.tsx"
 export { ResizeHandle } from "./resize-handle.tsx"
 export { Spinner } from "./spinner.tsx"
 export { PluginScopeContext } from "./plugin-scope.ts"

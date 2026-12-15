@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from "react"
 import { FileError, useT, type PluginContext } from "@nakama/plugin-api"
-import { cn } from "cn"
+import { ImageZoom } from "@nakama/plugin-api/ui"
 import { ExternalLinkIcon, FileIcon, FolderSearchIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -64,13 +64,12 @@ export function createFileView(
     )
   }
 
-  /** Картинка: вписана в окно; клик: исходный размер (и обратно). Внизу размеры. */
+  /** Картинка: вписана в окно, масштаб колесом, клавишами и кнопками (`ImageZoom`). Внизу размеры. */
   function ImageView({ file }: { file: FileRef }) {
     const t = useT(ctx)
     useObservable(library.assets)
     const revision = library.assets.revision
     const [state, setState] = useState<{ path: string; url: string | null; error?: string } | null>(null)
-    const [actual, setActual] = useState(false)
     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null)
     useEffect(() => {
       let cancelled = false
@@ -88,19 +87,16 @@ export function createFileView(
     const size = library.assets.size(file.root, file.path)
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <div className={cn("flex min-h-0 flex-1 justify-center rounded-lg bg-muted/40 p-2", actual ? "overflow-auto" : "overflow-hidden")}>
-          <img
-            src={current.url}
-            alt={file.path}
-            draggable={false}
-            data-ml-file-image={file.path}
-            data-actual={actual || undefined}
-            title={t(actual ? "file.fit" : "file.actualSize")}
-            onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-            onClick={() => setActual(!actual)}
-            className={cn("self-start", actual ? "max-w-none cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain")}
-          />
-        </div>
+        <ImageZoom
+          src={current.url}
+          alt={file.path}
+          language={ctx.i18n.language}
+          className="flex-1 rounded-lg bg-muted/40"
+          imgProps={{
+            "data-ml-file-image": file.path,
+            onLoad: (e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight }),
+          }}
+        />
         <p className="text-xs text-muted-foreground tabular-nums" data-ml-file-info>
           {[natural && `${natural.w} × ${natural.h} px`, size !== undefined && formatBytes(size, ctx.i18n.language)].filter(Boolean).join(" · ")}
         </p>
