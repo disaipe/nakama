@@ -23,6 +23,7 @@
 | `apps/desktop/src-tauri/src/tmux.rs` | Rust: свой сервер tmux терминала (сокет и конфиг в папке данных), сеансы переживают закрытие приложения |
 | `apps/mobile/` | приложение для Android (Tauri 2 mobile): библиотека markdown в папке данных и её синхронизация; файлы и синхронизация из общих крейтов, свои корзина (`trash.rs`) и секреты (`secrets.rs` + `gen/android/.../SecretsPlugin.kt`, Android Keystore). План: `docs/plans/mobile.md` |
 | `apps/server/` | сервер синхронизации `nakama-server`; `deploy/`: образ, compose, скрипт кросс-сборки (развёртывание: `docs/sync-server.md`) |
+| `apps/host/` | хост агентов без окна `nakama-host` (сервер, Raspberry Pi): ядро Rust из общих крейтов (`src/`: мост stdio, командная строка, сокет службы, секреты в файле, копии картинок) и логика плагина agents в Node (`js/host.ts`, бандл вшит в бинарник); `deploy/`: скрипт кросс-сборки, юнит systemd (развёртывание: `docs/agent-host.md`) |
 | `crates/sync-proto/` | общие Rust-библиотеки: протокол синхронизации для приложения и сервера |
 | `crates/sync-client/` | клиент синхронизации (движок, состояние, HTTP и SSE), общий для десктопа и мобильного приложения; команды Tauri в нём же (возможность `tauri`) |
 | `packages/agent-chat/` | общий код чата агентов (плагин agents): модель ленты, драйвер ACP (`acp-chat.ts`), лента и поле ввода, дерево сессий, окно выбора модели, Markdown, карточки, медиа; клиент Hermes, проекты, расписание, подключения (`src/hermes/`) |
@@ -32,7 +33,7 @@
 | `plugins/terminal/` | встроенный терминал на xterm.js: профили, вкладки, сеансы в ядре |
 | `plugins/agents/` | пространство «Агенты»: агенты ACP (pi, Claude Code, свои команды) и Hermes (`ctx.hermes`, драйвер `hermes-driver.ts`) в одном чате и общем дереве сессий: проекты, подключения и профили Hermes, расписание, модели, файлы из ответов; план: `docs/plans/agent-chat.md` |
 | `scripts/build-app.js` | сборка приложения в `bin/` |
-| `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>` |
+| `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>`, `nakama-host-<arch>` |
 | `Cargo.toml`, `target/` | один cargo workspace на весь Rust-код: общий `Cargo.lock`, профили сборки, кэш |
 
 ## Команды
@@ -49,6 +50,8 @@ npm run build:app                         # только бинарник → bi
 npm run build:release                     # бинарник + пакеты rpm/AppImage, полная оптимизация
 npm run mobile -- android build --debug --apk --target aarch64   # APK для Android (окружение: docs/plans/mobile.md)
 npm run build:server [-- arm64|amd64]     # сервер синхронизации → bin/nakama-server-<arch> (кросс-сборка musl)
+npm run build:host [-- arm64|amd64]       # хост агентов без окна → bin/nakama-host-<arch> (бандл JS + кросс-сборка musl)
+npm run build -w apps/host                # только бандл логики хоста (типы, тесты, apps/host/js/dist/host.mjs)
 cargo test && cargo clippy --all-targets && cargo fmt --check   # весь Rust, из корня репозитория
 ```
 

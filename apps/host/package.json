@@ -1,0 +1,23 @@
+{
+  "name": "@nakama/host",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Логика nakama-host (плагин agents без окна) в Node.js: бандл js/dist/host.mjs вшивается в бинарник apps/host",
+  "type": "module",
+  "scripts": {
+    "build": "npm run typecheck && npm test && vite build --config js/vite.config.ts",
+    "typecheck": "tsc --noEmit -p js",
+    "test": "node --test js/tests/*.test.ts"
+  },
+  "dependencies": {
+    "@nakama/agent-chat": "workspace:*",
+    "@nakama/plugin-api": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "react": "^19.3.1",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  }
+}

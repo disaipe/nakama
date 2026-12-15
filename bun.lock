@@ -72,6 +72,21 @@
         "vite": "^8.0.16",
       },
     },
+    "apps/host": {
+      "name": "@nakama/host",
+      "version": "0.1.0",
+      "dependencies": {
+        "@nakama/agent-chat": "workspace:*",
+        "@nakama/plugin-api": "*",
+      },
+      "devDependencies": {
+        "@types/node": "^26.6.6",
+        "@types/react": "^19.3.0",
+        "react": "^19.3.1",
+        "typescript": "~6.0.3",
+        "vite": "^8.0.16",
+      },
+    },
     "apps/mobile": {
       "name": "@nakama/mobile",
       "version": "0.1.0",
@@ -512,6 +527,8 @@
     "@nakama/agent-chat": ["@nakama/agent-chat@workspace:packages/agent-chat"],
 
     "@nakama/desktop": ["@nakama/desktop@workspace:apps/desktop"],
+
+    "@nakama/host": ["@nakama/host@workspace:apps/host"],
 
     "@nakama/mobile": ["@nakama/mobile@workspace:apps/mobile"],
 

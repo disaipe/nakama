@@ -1,0 +1,27 @@
+# Служба пользователя nakama-host (systemd --user). Установка: docs/agent-host.md.
+#   install -D -m 644 nakama-host.service ~/.config/systemd/user/nakama-host.service
+#   systemctl --user daemon-reload && systemctl --user enable --now nakama-host
+#   loginctl enable-linger $USER     # служба работает без входа пользователя
+# Журнал: journalctl --user -u nakama-host -f
+#   (нет журнала пользователя: journalctl _SYSTEMD_USER_UNIT=nakama-host.service -f)
+
+[Unit]
+Description=nakama-host: агенты nakama для телефона (без окна)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Бинарник и папка данных по умолчанию (~/.local/share/nakama-host); другая: --data <папка>.
+ExecStart=%h/.local/bin/nakama-host run
+# PATH службы: где искать node, агентов и hermes (у служб пользователя PATH короткий).
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LANG=ru_RU.UTF-8
+# Агенты завершаются самим хостом (SIGTERM, через 2 с SIGKILL): ждать его, а не убивать группу.
+KillMode=mixed
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
