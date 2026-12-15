@@ -12,9 +12,10 @@ import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, Facet, Prec, StateEffect, StateField, Transaction, type EditorState, type Extension, type Range } from "@codemirror/state"
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view"
 
+import { attachmentLink, readClip } from "./attachments.ts"
 import type { CellFocus } from "./editor-ui.ts"
 import { toggleWrapText, type Mark } from "./format.ts"
-import { inlineHtml } from "./inline-html.ts"
+import { inlineHtml, type CellImage } from "./inline-html.ts"
 import { formatTable, parseTable, splitRow, textLine, type Align } from "./table.ts"
 import { runTableOp, tableAt, writeTable, type TableContext, type TableOp } from "./table-edit.ts"
 
@@ -28,6 +29,67 @@ export interface TableEnv {
 }
 
 const tableEnv = Facet.define<TableEnv, TableEnv | null>({ combine: (v) => v[0] ?? null })
+
+/** Картинки в ячейках: адрес файла (как под строками, editor-images.ts). Нет: от картинки остаётся подпись. */
+export interface CellImages {
+  /** Адрес для `<img>`; `null`: файл не найден. */
+  resolve(ref: CellImage & { lineEnd: number }): Promise<string | null>
+  /** Показывать ли `![[…]]` (настройка «Wiki-ссылки»). */
+  wiki(): boolean
+  /** Файлы или картинки изменились: перечитать. */
+  subscribe(fn: () => void): () => void
+}
+export const cellImages = Facet.define<CellImages, CellImages | null>({ combine: (v) => v[0] ?? null })
+
+/** Вставка файлов в ячейку (Ctrl+V скриншота или файла): тот же обработчик, что у редактора (editor-paste.ts). */
+export interface CellPaste {
+  save: (clip: { files: File[]; fileUris: boolean; image: boolean }) => Promise<string[]>
+  docPath: () => string
+}
+export const cellPaste = Facet.define<CellPaste, CellPaste | null>({ combine: (v) => v[0] ?? null })
+
+/** Показать ячейку вне фокуса: оформленный текст и картинки. */
+function renderCell(view: EditorView, cell: HTMLElement, raw: string) {
+  const images = view.state.facet(cellImages)
+  cell.innerHTML = inlineHtml(raw, { images: !!images, wiki: images?.wiki() ?? false })
+  if (images) loadImages(cell, images)
+}
+
+/** Заготовки `data-ml-cell-image` → `<img>` (или подпись ненайденного файла). */
+function loadImages(cell: HTMLElement, images: CellImages) {
+  for (const slot of cell.querySelectorAll<HTMLElement>("[data-ml-cell-image]")) {
+    const d = slot.dataset
+    const ref = {
+      kind: d.kind === "wiki" ? ("wiki" as const) : ("md" as const),
+      src: d.src ?? "",
+      alt: d.alt ?? "",
+      width: d.width ? Number(d.width) : undefined,
+      height: d.height ? Number(d.height) : undefined,
+      lineEnd: 0,
+    }
+    void images
+      .resolve(ref)
+      .catch(() => null)
+      .then((url) => {
+        // Ячейку успели перерисовать или взять в фокус (там разметка).
+        if (!slot.isConnected) return
+        if (!url) {
+          const miss = document.createElement("span")
+          miss.className = "ml-cm-image-missing"
+          miss.textContent = `[${ref.alt || ref.src}]`
+          slot.replaceChildren(miss)
+          return
+        }
+        const img = document.createElement("img")
+        img.src = url
+        img.alt = ref.alt
+        img.draggable = false
+        if (ref.width) img.width = ref.width
+        if (ref.height) img.height = ref.height
+        slot.replaceChildren(img)
+      })
+  }
+}
 
 /** Показать таблицу, начинающуюся в `pos`, разметкой (`on`) или снова таблицей. */
 export const setRawTable = StateEffect.define<{ pos: number; on: boolean }>()
@@ -250,7 +312,7 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
   cell.dataset.col = String(col)
   cell.dataset.raw = raw
   cell.setAttribute("data-ml-cell", "")
-  cell.innerHTML = inlineHtml(raw)
+  renderCell(view, cell, raw)
   if (alignment !== "none") cell.style.textAlign = alignment
   let composing = false
   const env = () => view.state.facet(tableEnv)
@@ -279,12 +341,32 @@ function makeCell(view: EditorView, box: HTMLElement, row: number, col: number, 
   })
   cell.addEventListener("blur", () => {
     composing = false
-    cell.innerHTML = inlineHtml(cell.dataset.raw ?? "")
+    renderCell(view, cell, cell.dataset.raw ?? "")
     env()?.onCell(null)
     // Ячейку могли убрать вместе со строкой (это происходит внутри обновления редактора):
     // выравнивание после него.
     setTimeout(() => {
       if (box.isConnected) align(view, box)
+    })
+  })
+  cell.addEventListener("paste", (e) => {
+    // Файл или скриншот: сохранить во вложения и вставить ссылку; текст вставляется как обычно.
+    const paste = view.state.facet(cellPaste)
+    const clip = paste && e.clipboardData && readClip(e.clipboardData)
+    if (!clip) return
+    e.preventDefault()
+    const caret = caretOf(cell)
+    void paste.save(clip).then((paths) => {
+      const insert = paths.length ? paths.map((p) => attachmentLink(paste.docPath(), p)).join(" ") : clip.plain.replace(/\r?\n/g, " ")
+      if (!insert) return
+      if (document.activeElement === cell) {
+        document.execCommand("insertText", false, insert)
+        return
+      }
+      // Фокус ушёл, пока файл сохранялся: вставить туда, где была каретка.
+      const raw = cell.dataset.raw ?? ""
+      const at = caret ?? { start: raw.length, end: raw.length }
+      writeCell(view, box, row, col, (raw.slice(0, at.start) + insert + raw.slice(at.end)).trim(), true)
     })
   })
   cell.addEventListener("compositionstart", () => (composing = true))
@@ -392,6 +474,8 @@ function fill(view: EditorView, box: HTMLElement, rows: string[][], aligns: Alig
   box.replaceChildren(table)
 }
 
+const unsubscribes = new WeakMap<HTMLElement, () => void>()
+
 class TableWidget extends WidgetType {
   source: string
   rows: string[][]
@@ -410,7 +494,19 @@ class TableWidget extends WidgetType {
     box.className = "ml-lp-table"
     box.setAttribute("data-ml-live-table", "")
     fill(view, box, this.rows, this.aligns)
+    const images = view.state.facet(cellImages)
+    // Картинку изменили на диске: перечитать картинки в ячейках вне фокуса.
+    const reload = () => {
+      for (const cell of box.querySelectorAll<HTMLElement>("[data-ml-cell]")) {
+        if (cell !== document.activeElement && cell.querySelector("[data-ml-cell-image]")) renderCell(view, cell, cell.dataset.raw ?? "")
+      }
+    }
+    if (images) unsubscribes.set(box, images.subscribe(reload))
     return box
+  }
+  destroy(dom: HTMLElement) {
+    unsubscribes.get(dom)?.()
+    unsubscribes.delete(dom)
   }
   /** Текст поменялся (набор в ячейке, отмена): обновить на месте, не сбивая фокус и каретку. */
   updateDOM(box: HTMLElement, view: EditorView) {
@@ -437,7 +533,7 @@ class TableWidget extends WidgetType {
         cell.dataset.raw = raw
       } else if (cell.dataset.raw !== raw) {
         cell.dataset.raw = raw
-        cell.innerHTML = inlineHtml(raw)
+        renderCell(view, cell, raw)
       }
     }
     return true

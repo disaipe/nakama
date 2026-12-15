@@ -246,3 +246,24 @@ test("toggleWrapText: слово под кареткой, выделение, с
   assert.deepEqual(toggleWrapText("a ", 2, 2, "~~"), { text: "a ~~~~", start: 4, end: 4 })
   assert.deepEqual(toggleWrapText("**x**", 0, 5, "**"), { text: "x", start: 0, end: 1 })
 })
+
+test("inlineHtml: картинки ячейки таблицы", () => {
+  const slots = (html: string) => [...html.matchAll(/<span class="ml-cell-image" data-ml-cell-image ([^>]*)><\/span>/g)].map((m) => m[1])
+  // Без `images`: как раньше, подпись.
+  assert.equal(inlineHtml("![кот](a.png)"), "кот")
+  assert.deepEqual(slots(inlineHtml("x ![кот](a.png) y", { images: true })), ['data-kind="md" data-src="a.png" data-alt="кот"'])
+  assert.deepEqual(slots(inlineHtml("![](<my pic.png>) ![](https://e.x/i)", { images: true })), [
+    'data-kind="md" data-src="my pic.png" data-alt=""',
+    'data-kind="md" data-src="https://e.x/i" data-alt=""',
+  ])
+  assert.deepEqual(slots(inlineHtml('![a](pasted%2001.png "t")', { images: true })), ['data-kind="md" data-src="pasted%2001.png" data-alt="a"'])
+  // Не картинка и картинка в коде: как раньше.
+  assert.equal(inlineHtml("![d](doc.md)", { images: true }), "d")
+  assert.equal(inlineHtml("`![](a.png)`", { images: true }), '<code class="ml-lp-inline-code">![](a.png)</code>')
+  // Wiki: только при настройке; `\|` размера в таблице.
+  assert.deepEqual(slots(inlineHtml("![[a.png\\|300]]", { images: true, wiki: true })), ['data-kind="wiki" data-src="a.png" data-alt="a.png" data-width="300"'])
+  assert.deepEqual(slots(inlineHtml("![[a.png]]", { images: true, wiki: false })), [])
+  assert.deepEqual(slots(inlineHtml("![[note]]", { images: true, wiki: true })), [])
+  // Кавычки в пути экранированы.
+  assert.deepEqual(slots(inlineHtml('![<b>](a".png)', { images: true })), ['data-kind="md" data-src="a&quot;.png" data-alt="&lt;b&gt;"'])
+})

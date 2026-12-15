@@ -7,6 +7,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import type { Assets } from "./assets"
 import type { FileRef } from "./document"
 import { isExternal, resolveRelative, stripUrl } from "./paths"
+import { cellImages } from "./table-widget"
 import { imageRefs, imagesAnchor, resolveWiki, type ImageRef } from "./wiki"
 
 export interface ImageSource {
@@ -148,5 +149,6 @@ export function editorImages(source: ImageSource): Extension {
     update: (deco, tr) => (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? build(tr.state, source) : deco),
     provide: (field) => EditorView.decorations.from(field),
   })
-  return [field, indentImages]
+  // Картинки в ячейках таблиц живого просмотра (table-widget.ts) из того же источника.
+  return [field, indentImages, cellImages.of(source)]
 }

@@ -66,6 +66,25 @@ export const hasOnlyFileUris = (text: string) => {
   return lines.length > 0 && lines.every((l) => l.startsWith("file://"))
 }
 
+/**
+ * Что вставляют из буфера: файлы (`files`), файлы из файлового менеджера (`fileUris`: их список
+ * читает ядро) или картинку без данных (`image`: так WebKitGTK вставляет снимок экрана, её прочитает
+ * ядро). `null`: обычная вставка текста или HTML. Читать буфер можно только в обработчике, до `await`.
+ */
+export function readClip(data: DataTransfer): { files: File[]; fileUris: boolean; image: boolean; plain: string } | null {
+  const files = [...data.items].filter((i) => i.kind === "file").map((i) => i.getAsFile()).filter((f): f is File => !!f)
+  const uriList = data.types.includes("text/uri-list") ? data.getData("text/uri-list") : ""
+  const plain = data.getData("text/plain")
+  const types = [...data.types]
+  // Файл из файлового менеджера. WebKitGTK сообщает тип text/uri-list, но адреса file:// не
+  // отдаёт (getData: пустая строка), поэтому список файлов читает ядро (pasteFiles).
+  // Ссылка из браузера тоже text/uri-list, но с адресом и HTML, её вставляем как раньше.
+  const hiddenUris = types.includes("text/uri-list") && !uriList.trim() && !types.includes("text/html")
+  const fileUris = hasFileUris(uriList) || hasOnlyFileUris(plain) || hiddenUris
+  const image = files.length === 0 && !fileUris && !plain && !types.includes("text/html")
+  return files.length === 0 && !fileUris && !image ? null : { files, fileUris, image, plain }
+}
+
 /** Ключи «документ → значение» (ширина текста) после переименования или удаления. */
 export function movedKeys<T>(map: Record<string, T>, from: string, to: string | null): Record<string, T> {
   const out: Record<string, T> = {}

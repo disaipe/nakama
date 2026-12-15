@@ -56,6 +56,7 @@
 /* Ячейку правят на месте (src/table-widget.ts): в фокусе рамка и разметка ячейки. */
 .ml-live .ml-lp-table [data-ml-cell] { white-space: pre-wrap; outline: none; caret-color: var(--foreground); }
 .ml-live .ml-lp-table [data-ml-cell]:focus { background: var(--background); box-shadow: inset 0 0 0 2px var(--ring); }
+.ml-live .ml-lp-table .ml-cell-image img { display: inline-block; vertical-align: middle; max-width: 100%; height: auto; margin: 0.15em 0; border-radius: var(--radius-md, 6px); }
 
 /* Слияние конфликта синхронизации (src/sync-views.tsx): слева сервер (--diff-incoming-*), справа итог (--diff-added-*). */
 /* Высота до низа окна, одна вертикальная прокрутка у обеих колонок (строки переносятся). */
