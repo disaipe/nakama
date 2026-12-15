@@ -178,6 +178,31 @@ export function groupLanes<S extends TreeSession>(group: TreeGroup<S>, rows: S[]
   return group.project && grouping?.byLane ? splitByLane(rows, group.project.lanes) : null
 }
 
+/** Полоса проекта в дереве: все её сессии, показанные строки и сколько скрыто в свёрнутом списке. */
+export interface LanePart<S extends TreeSession> {
+  lane: Lane | null
+  /** Ключ сворачивания и «Показать ещё» полосы: `lane:<ключ группы>:<id полосы>` (сессии вне полос: пустой id). */
+  key: string
+  sessions: S[]
+  rows: S[]
+  hidden: number
+}
+
+/**
+ * Полосы проекта со своим свёрнутым списком у каждой: последние `limit` и «живые» считаются внутри
+ * полосы, иначе свежие сессии одной полосы вытесняют из списка все остальные. `full(key)`: полоса
+ * раскрыта целиком («Показать ещё» или режим «Все»). `null`: без полос.
+ */
+export function laneParts<S extends TreeSession>(group: TreeGroup<S>, grouping: TreeGrouping | undefined, sticky: (s: S) => boolean, limit: number, full: (key: string) => boolean): LanePart<S>[] | null {
+  return (
+    groupLanes(group, group.sessions, grouping)?.map(({ lane, sessions }) => {
+      const key = `lane:${group.key}:${lane?.id ?? ""}`
+      const preview = previewSessions(sessions, sticky, limit)
+      return { lane, key, sessions, rows: full(key) ? sessions : preview.shown, hidden: preview.hidden }
+    }) ?? null
+  )
+}
+
 /**
  * Самое громкое состояние скрытых строк (свёрнутая группа: точка на заголовке). Крутилку на
  * заголовке группы Hermes не рисует (`withWorking: false`), у полос и подключений рисует.

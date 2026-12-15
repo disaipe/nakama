@@ -39,7 +39,7 @@ import {
   folderGroups,
   folderName,
   GROUP_SORTS,
-  groupLanes,
+  laneParts,
   loudest,
   moveGroup,
   movableGroups,
@@ -238,12 +238,22 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
             const open = searching || !collapsed.has(g.key)
             const full = showAll || expanded.has(g.key)
             // Свёрнутая группа: последние сессии, а закреплённые, работающие, открытые, ждущие ответа и с новым ответом всегда.
-            const preview = previewSessions(g.sessions, (s) => s.id === p.active || p.isOpen(s.id) || p.statusOf(s) !== "idle", previewLimit(mode))
+            const sticky = (s: S) => s.id === p.active || p.isOpen(s.id) || p.statusOf(s) !== "idle"
+            // С полосами worktree свой свёрнутый список и своё «Показать ещё» у каждой полосы.
+            const parts = laneParts(g, p.grouping, sticky, previewLimit(mode), (key) => showAll || expanded.has(key))
+            const preview = previewSessions(g.sessions, sticky, previewLimit(mode))
             const rows = full ? g.sessions : preview.shown
             const hiddenStatus = open ? "idle" : loudest(g.sessions.map((s) => p.statusOf(s)))
             const parents = new Map(p.sessions.flatMap((s) => (s.parent ? [[s.id, s.parent] as [string, string]] : [])))
-            const parts = groupLanes(g, rows, p.grouping)
-            const laneCounts = parts ? new Map((groupLanes(g, g.sessions, p.grouping) ?? []).map((x) => [x.lane?.id ?? "", x.sessions.length])) : null
+            const more = (key: string, hidden: number, isFull: boolean, deep: boolean) =>
+              !showAll &&
+              hidden > 0 && (
+                <li>
+                  <button type="button" className={cn(row, deep ? "pl-10" : "pl-6", "text-xs text-muted-foreground")} data-tree-more={key} onClick={() => view.setExpanded(key, !isFull)}>
+                    {isFull ? t("tree.showLess") : t("tree.showMore", { count: hidden })}
+                  </button>
+                </li>
+              )
             const item = (s: S, stem: BranchStem | null, deep: boolean) => (
               <li key={s.id}>
                 {p.renaming === s.id ? (
@@ -300,8 +310,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                   <ul className="flex flex-col gap-0.5">
                     {parts
                       ? parts.map((part) => {
-                          const laneKey = part.lane ? `lane:${g.key}:${part.lane.id}` : ""
-                          const laneOpen = !part.lane || searching || !collapsed.has(laneKey)
+                          const laneOpen = !part.lane || searching || !collapsed.has(part.key)
                           const laneHidden = laneOpen ? "idle" : loudest(part.sessions.map((s) => p.statusOf(s)), true)
                           return (
                             <li key={part.lane?.id ?? ""}>
@@ -309,27 +318,26 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                                 <LaneHeader
                                   ctx={ctx}
                                   lane={part.lane}
-                                  laneKey={laneKey}
-                                  count={laneCounts?.get(part.lane.id) ?? 0}
+                                  laneKey={part.key}
+                                  count={part.sessions.length}
                                   open={laneOpen}
                                   hiddenStatus={laneHidden}
-                                  onToggle={() => view.toggle(laneKey)}
+                                  onToggle={() => view.toggle(part.key)}
                                   onNew={() => actions.newIn(part.lane!.path)}
                                   onOpenFolder={g.project ? p.projects?.ops(g.project).openFolder : undefined}
                                 />
                               )}
-                              {laneOpen && <ul className="flex flex-col gap-0.5">{list(part.sessions, !!part.lane)}</ul>}
+                              {laneOpen && (
+                                <ul className="flex flex-col gap-0.5">
+                                  {list(part.rows, !!part.lane)}
+                                  {more(part.key, part.hidden, expanded.has(part.key), !!part.lane)}
+                                </ul>
+                              )}
                             </li>
                           )
                         })
                       : list(rows, false)}
-                    {!showAll && preview.hidden > 0 && (
-                      <li>
-                        <button type="button" className={cn(row, "pl-6 text-xs text-muted-foreground")} data-tree-more={g.key} onClick={() => view.setExpanded(g.key, !full)}>
-                          {full ? t("tree.showLess") : t("tree.showMore", { count: preview.hidden })}
-                        </button>
-                      </li>
-                    )}
+                    {!parts && more(g.key, preview.hidden, full, false)}
                   </ul>
                 )}
               </li>

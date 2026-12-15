@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { countWork, isUnread, nextMarks, sessionStatus } from "../src/session-status.ts"
-import { folderGroups, folderName, groupLanes, movableGroups, moveGroup, shiftGroup, projectOf, type TreeGrouping, type TreeProject, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, toggleHidden, TreeSettings, type TreeSession } from "../src/session-tree.ts"
+import { folderGroups, folderName, groupLanes, laneParts, movableGroups, moveGroup, shiftGroup, projectOf, type TreeGrouping, type TreeProject, loudest, matchesQuery, patchMeta, previewLimit, previewSessions, toggleHidden, TreeSettings, type TreeSession } from "../src/session-tree.ts"
 
 const s = (id: string, cwd: string, lastActive: number, extra: Partial<TreeSession> = {}): TreeSession => ({ id, title: id, cwd, pinned: false, lastActive, ...extra })
 
@@ -147,6 +147,27 @@ test("проекты: сессии любого агента под папкой
   const plain = folderGroups([s("hermes-local/d", "/w/fo", 90, { source: "cron" })], "", { ...grouping, splitSources: false, byLane: false })
   assert.deepEqual(plain.map((g) => g.key), ["project:fo", "project:agent"])
   assert.equal(groupLanes(plain[0]!, plain[0]!.sessions, { ...grouping, byLane: false }), null)
+})
+
+test("свёрнутый список у каждой полосы свой: свежие сессии одной полосы не вытесняют другую", () => {
+  const fo = proj("fo", ["/w/fo"], [
+    { id: "m", label: "main", path: "/w/fo", main: true },
+    { id: "g", label: "user-guide", path: "/w/wt/guide", main: false },
+  ])
+  const grouping: TreeGrouping = { projects: [fo], splitSources: true, byLane: true }
+  const main = ["m1", "m2", "m3", "m4", "m5"].map((id, i) => s(id, "/w/fo", 100 - i))
+  const guide = ["g1", "g2", "g3", "g4"].map((id, i) => s(id, "/w/wt/guide", 50 - i))
+  const g = folderGroups([...main, ...guide], "", grouping)[0]!
+  const view = (full: (key: string) => boolean) =>
+    laneParts(g, grouping, (x) => x.id === "g4", 3, full)?.map((p) => [p.key, p.rows.map((x) => x.id), p.hidden, p.sessions.length])
+  assert.deepEqual(view(() => false), [
+    ["lane:project:fo:m", ["m1", "m2", "m3"], 2, 5],
+    // «Живая» g4 видна и за пределами трёх; одну скрытую не прячем.
+    ["lane:project:fo:g", ["g1", "g2", "g3", "g4"], 0, 4],
+  ])
+  // «Показать ещё» раскрывает только свою полосу.
+  assert.deepEqual(view((key) => key === "lane:project:fo:m")?.map((p) => p[1]), [["m1", "m2", "m3", "m4", "m5"], ["g1", "g2", "g3", "g4"]])
+  assert.equal(laneParts(g, { ...grouping, byLane: false }, () => false, 3, () => false), null)
 })
 
 test("порядок групп: по имени, вручную (новые сверху), скрытый проект не виден нигде, пустые проекты не в поиске", () => {
