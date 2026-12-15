@@ -31,7 +31,7 @@ import type { AcpChat, AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
-import { interimSteps, splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { interimSteps, previewCards, splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
 import { ContextMeter, MachineRunView, MessageTime, StepsRunView, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
 import { chatFontVars, CHAT_FONT_SIZE_DEFAULT } from "@nakama/agent-chat/chat-font.ts"
@@ -733,6 +733,8 @@ const ItemView = memo(function ItemView({
   sid,
   item,
   reasoning,
+  tools,
+  preview,
   answer,
   last,
   busy,
@@ -742,6 +744,9 @@ const ItemView = memo(function ItemView({
   sid: string
   item: Item
   reasoning: boolean
+  tools: boolean
+  /** Файл `desktop_preview` карточкой (`previewCards`): у повторных открытий в ходе нет. */
+  preview: string | null
   answer: boolean
   last: boolean
   busy: boolean
@@ -751,13 +756,17 @@ const ItemView = memo(function ItemView({
       return <UserBubble ctx={ctx} store={store} sid={sid} item={item} busy={busy} />
     case "assistant":
       return <AssistantBlock ctx={ctx} store={store} sid={sid} item={item} reasoning={reasoning} answer={answer} last={last} busy={busy} />
-    case "tool":
+    case "tool": {
+      // Файл, открытый агентом в панели предпросмотра Hermes desktop: карточкой и при скрытых инструментах.
+      const file = preview
       return (
         <div className="flex min-w-0 flex-col gap-1.5">
-          <ToolCard ctx={ctx} item={item} />
+          {(tools || !file) && <ToolCard ctx={ctx} item={item} />}
+          {file && <MediaCard ctx={ctx} host={store.mediaHost(sid)} path={file} />}
           {!!item.images?.length && <Images ctx={ctx} store={store} sid={sid} images={item.images} />}
         </div>
       )
+    }
     case "notice":
       return <Notice ctx={ctx} item={item} />
     case "machine":
@@ -911,8 +920,9 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
   // Пока грузится история, лента показывает отложенное (`chat.held`): повтор в неё не попадает.
   const shown = chat.loading && chat.held ? chat.held : items
   // Скрытые инструменты: промежуточные реплики хода одной строкой «Ход работы».
+  const previews = previewCards(shown)
   const rows = foldSteps(
-    groupRuns(visibleItems(shown, { tools, reasoning }), (it) => (it.kind === "machine" ? it : null)),
+    groupRuns(visibleItems(shown, { tools, reasoning, previews }), (it) => (it.kind === "machine" ? it : null)),
     interimSteps(shown, { tools, reasoning }),
   )
   const { answers, last } = turnEnds(items)
@@ -969,6 +979,8 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
             sid={sid}
             item={item}
             reasoning={reasoning}
+            tools={tools}
+            preview={previews.get(item.id) ?? null}
             answer={answers.has(item.id)}
             last={item.id === last}
             busy={s.running}

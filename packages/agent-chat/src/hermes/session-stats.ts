@@ -4,7 +4,7 @@
  */
 
 import { mediaPaths } from "../media.ts"
-import type { Item } from "../chat-model.ts"
+import { previewToolFile, type Item } from "../chat-model.ts"
 
 /** Счётчики `session.stats` (`gateway/session_usage.py::usage_stats`); чего нет в ответе: `null`. */
 export interface SessionStats {
@@ -135,15 +135,23 @@ export interface AgentFile {
 /** Разбор готового ответа не меняется: объект сообщения тот же, пока его не заменили. */
 const pathsOf = new WeakMap<Item, string[]>()
 
-/** Пути `MEDIA:` из ответов агента в загруженной истории: без повторов, свежие сверху. */
+/** Пути `MEDIA:` из ответов агента и файлы `desktop_preview` в загруженной истории: без повторов, свежие сверху. */
 export function agentFiles(items: readonly Item[]): AgentFile[] {
   const seen = new Set<string>()
   const out: AgentFile[] = []
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!
-    if (item.kind !== "assistant" || item.streaming) continue
-    let paths = pathsOf.get(item)
-    if (!paths) pathsOf.set(item, (paths = mediaPaths(item.text)))
+    let paths: string[] | undefined
+    if (item.kind === "tool") {
+      // Файл, открытый в панели предпросмотра Hermes desktop (`desktop_preview`).
+      const file = previewToolFile(item)
+      if (!file) continue
+      paths = [file]
+    } else {
+      if (item.kind !== "assistant" || item.streaming) continue
+      paths = pathsOf.get(item)
+      if (!paths) pathsOf.set(item, (paths = mediaPaths(item.text)))
+    }
     for (let j = paths.length - 1; j >= 0; j--) {
       const path = paths[j]!
       if (seen.has(path)) continue

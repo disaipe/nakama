@@ -5,7 +5,7 @@
  * своего протокола драйвер агента переводит в эти функции (Hermes: `applyEvent` плагина).
  */
 import type { MachineEntry } from "./machine.ts"
-import { lineMedia } from "./media.ts"
+import { lineMedia, mediaPaths } from "./media.ts"
 
 export interface UserItem {
   kind: "user"
@@ -392,12 +392,83 @@ export function splitPreviews(text: string): AnswerPart[] {
 }
 
 /**
+ * Файл, который агент открыл в панели предпросмотра Hermes desktop (`desktop_preview`,
+ * `action: "open"`): путь на диске (`/…`, `~/…`, `file://…`), иначе `null`. В nakama такой
+ * панели нет: лента показывает файл карточкой, щелчок открывает его рядом с чатом. Живое событие
+ * приходит с именем `desktop_preview`, история (`session.transcript`): обёрткой отложенных
+ * инструментов `tool_call` с `args.calls[] = {name, arguments}`.
+ */
+export function previewToolFile(it: ToolItem): string | null {
+  if (it.state === "error" || (it.name !== "desktop_preview" && it.name !== "tool_call")) return null
+  const args = parseArgs(it.args)
+  if (it.name === "desktop_preview") return previewOpenPath(args)
+  const calls = (args as { calls?: unknown } | null)?.calls
+  if (!Array.isArray(calls)) return null
+  for (const c of calls) {
+    const { name, arguments: inner } = (c ?? {}) as { name?: unknown; arguments?: unknown }
+    const path = name === "desktop_preview" ? previewOpenPath(parseArgs(inner)) : null
+    if (path) return path
+  }
+  return null
+}
+
+function parseArgs(args: unknown): unknown {
+  if (typeof args !== "string") return args
+  try {
+    return JSON.parse(args)
+  } catch {
+    return null
+  }
+}
+
+function previewOpenPath(args: unknown): string | null {
+  if (!args || typeof args !== "object") return null
+  const { action, url } = args as { action?: unknown; url?: unknown }
+  if (action !== "open" || typeof url !== "string") return null
+  let path = url.trim()
+  if (path.startsWith("file://")) {
+    try {
+      path = decodeURIComponent(new URL(path).pathname)
+    } catch {
+      return null
+    }
+  }
+  return /^(?:\/|~\/)[^\n]*[^/]$/.test(path) ? path : null
+}
+
+/**
+ * Карточки файлов `desktop_preview` в ленте: id вызова → путь. Один файл в ходе (до сообщения
+ * пользователя или служебного) показывается одной карточкой, у последнего открытия: агент часто
+ * открывает макет заново после правки. Файл, отданный в том же ходе ответом с `MEDIA:`, карточки
+ * у вызова не получает: он уже виден в ответе.
+ */
+export function previewCards(items: readonly Item[]): Map<string, string> {
+  const out = new Map<string, string>()
+  const later = new Set<string>()
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!
+    if (it.kind === "user" || it.kind === "machine") later.clear()
+    else if (it.kind === "assistant") for (const path of mediaPaths(it.text)) later.add(path)
+    else if (it.kind === "tool") {
+      const path = previewToolFile(it)
+      if (!path || later.has(path)) continue
+      later.add(path)
+      out.set(it.id, path)
+    }
+  }
+  return out
+}
+
+/**
  * Что рисовать в ленте: без скрытых вызовов инструментов и без пустых сообщений ассистента
  * (ход, который только вызывал инструмент, приходит без текста, иначе от него остаётся пустой отступ).
  */
-export function visibleItems(items: Item[], view: { tools: boolean; reasoning: boolean }): Item[] {
+export function visibleItems(
+  items: Item[],
+  view: { tools: boolean; reasoning: boolean; /** Карточки файлов `desktop_preview` (`previewCards`): видны и при скрытых инструментах. */ previews?: ReadonlyMap<string, string> },
+): Item[] {
   return items.filter((it) => {
-    if (it.kind === "tool") return view.tools
+    if (it.kind === "tool") return view.tools || !!view.previews?.has(it.id)
     if (it.kind === "assistant") return !!it.text.trim() || !!it.images?.length || !!it.outcome || !!it.error || (view.reasoning && !!it.reasoning?.trim())
     return true
   })

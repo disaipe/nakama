@@ -19,6 +19,8 @@ import {
   stagedAnswer,
   toggleChoice,
   interimSteps,
+  previewCards,
+  previewToolFile,
   visibleItems,
   type ClarifyItem,
   type Item,
@@ -209,4 +211,53 @@ test("превью: пролог в начале head, сообщения тол
   assert.deepEqual(intent("x".repeat(501)), { kind: "reject", id: 1, ack: { ok: false, error: "too_long", maxLength: 500 } })
   assert.deepEqual(intent("ещё", 5300, 5000), { kind: "reject", id: 1, ack: { ok: false, error: "throttled", retryAfterMs: 700 } })
   assert.deepEqual(ackMessage("tok", 1, { ok: true }), { type: "hermes-inline-preview-intent-ack", token: "tok", id: 1, ack: { ok: true } })
+})
+
+test("desktop_preview: файл на диске из вызова open, виден и при скрытых инструментах", () => {
+  const tool = (id: string, args: unknown, state: "done" | "error" = "done"): Item => ({ kind: "tool", id, name: "desktop_preview", context: "", args, state })
+  const open = tool("p1", { action: "open", label: "Макет", url: "/home/u/mockups/queue.html" })
+  assert.equal(previewToolFile(open as Extract<Item, { kind: "tool" }>), "/home/u/mockups/queue.html")
+  const cases: [unknown, string | null][] = [
+    [JSON.stringify({ action: "open", url: "~/a/b.html" }), "~/a/b.html"],
+    [{ action: "open", url: "file:///home/u/a%20b.html" }, "/home/u/a b.html"],
+    [{ action: "open", url: "https://example.com/" }, null],
+    [{ action: "open", url: "/home/u/dir/" }, null],
+    [{ action: "close" }, null],
+    ["не json", null],
+  ]
+  for (const [args, want] of cases) assert.equal(previewToolFile(tool("x", args) as Extract<Item, { kind: "tool" }>), want, JSON.stringify(args))
+  // История (`session.transcript`): вызов через обёртку отложенных инструментов `tool_call`.
+  const wrapped = (calls: unknown): Extract<Item, { kind: "tool" }> => ({ kind: "tool", id: "w", name: "tool_call", context: "Desktop Preview", args: { calls }, state: "done" })
+  assert.equal(previewToolFile(wrapped([{ name: "desktop_preview", arguments: { action: "open", label: "Макет", url: "/home/u/m/q.html" } }])), "/home/u/m/q.html")
+  assert.equal(previewToolFile(wrapped([{ name: "desktop_preview", arguments: { action: "close" } }])), null)
+  assert.equal(previewToolFile(wrapped([{ name: "terminal", arguments: { action: "open", url: "/a.html" } }])), null)
+  assert.equal(previewToolFile(tool("e", { action: "open", url: "/a.html" }, "error") as Extract<Item, { kind: "tool" }>), null)
+  const other: Item = { kind: "tool", id: "t1", name: "terminal", context: "", args: { action: "open", url: "/a.html" }, state: "done" }
+  const items = [open, other]
+  const previews = previewCards(items)
+  const ids = (view: { tools: boolean; reasoning: boolean; previews?: ReadonlyMap<string, string> }) => visibleItems(items, view).map((i) => i.id)
+  assert.deepEqual(ids({ tools: false, reasoning: false }), [])
+  assert.deepEqual(ids({ tools: false, reasoning: false, previews }), ["p1"])
+  assert.deepEqual(ids({ tools: true, reasoning: false, previews }), ["p1", "t1"])
+})
+
+test("desktop_preview: один файл в ходе одной карточкой, у последнего открытия; MEDIA того же файла заменяет её", () => {
+  const open = (id: string, url: string): Item => ({ kind: "tool", id, name: "desktop_preview", context: "", args: { action: "open", url }, state: "done" })
+  const items: Item[] = [
+    { kind: "user", id: "u1", text: "макет" },
+    open("a1", "/w/q.html"),
+    open("a2", "/w/other.html"),
+    { kind: "tool", id: "c1", name: "desktop_preview", context: "", args: { action: "close" }, state: "done" },
+    open("a3", "/w/q.html"),
+    { kind: "assistant", id: "r1", text: "Готово", streaming: false },
+    { kind: "user", id: "u2", text: "ещё" },
+    open("b1", "/w/q.html"),
+    open("b2", "/w/m.html"),
+    { kind: "assistant", id: "r2", text: "Вот:\nMEDIA:/w/m.html", streaming: false },
+  ]
+  assert.deepEqual([...previewCards(items)].sort(), [
+    ["a2", "/w/other.html"],
+    ["a3", "/w/q.html"],
+    ["b1", "/w/q.html"],
+  ])
 })

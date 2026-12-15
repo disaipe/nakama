@@ -75,3 +75,15 @@ test("файлы агента: MEDIA из ответов, без повторо�
     { path: "/w/bench.php", itemId: "r1" },
   ])
 })
+
+test("файлы агента: файл из desktop_preview open тоже в списке", () => {
+  const items: Item[] = [
+    a("r1", "MEDIA:/w/task.md"),
+    { kind: "tool", id: "p1", name: "desktop_preview", context: "", args: { action: "open", url: "/w/queue.html" }, state: "done" },
+    { kind: "tool", id: "p2", name: "desktop_preview", context: "", args: { action: "close" }, state: "done" },
+  ]
+  assert.deepEqual(agentFiles(items), [
+    { path: "/w/queue.html", itemId: "p1" },
+    { path: "/w/task.md", itemId: "r1" },
+  ])
+})
