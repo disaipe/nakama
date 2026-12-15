@@ -53,6 +53,8 @@ semver = "1"
 sha2.workspace = true
 # Опись навыков агентов (acp/skills.rs): frontmatter `SKILL.md` и `~/.hermes/config.yaml`.
 serde_yaml_ng = "0.10"
+# Размер и положение окна между запусками (lib.rs).
+tauri-plugin-window-state = "2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -83,6 +83,17 @@ pub fn run() {
         .plugin(log_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Размер, положение и «развёрнуто» окна между запусками (`~/.config/<id>/.window-state.json`).
+        // Рамку не запоминает: её задаёт настройка `nakama.window-frame`.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .setup(|app| {
             // Настройки приложения и плагинов (JSON в `settings/`): до всего остального.
             files::settings::setup(app.handle(), true)?;
