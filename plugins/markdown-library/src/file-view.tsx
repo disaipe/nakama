@@ -34,6 +34,7 @@ export function createFileView(
   library: Library,
   FavoriteButton: React.ComponentType<{ file: FileRef }>,
   PageMenuButton: React.ComponentType<{ file: FileRef }>,
+  NavButtons: React.ComponentType,
 ) {
   /** Действия с файлом в шапке и на пустом экране. */
   function Actions({ file, primary }: { file: FileRef; primary?: boolean }) {
@@ -174,6 +175,7 @@ export function createFileView(
       // Высота до низа окна: PDF и большая картинка прокручиваются внутри себя.
       <div className="flex h-[calc(100svh-var(--app-header)-2rem)] w-full flex-col" data-testid="ml-file" data-kind={kind}>
         <div className="mb-2 flex items-center gap-3 text-sm">
+          <NavButtons />
           <div className="min-w-0 flex-1 truncate text-muted-foreground" title={file.path}>
             {crumbs.join(" / ")}
           </div>

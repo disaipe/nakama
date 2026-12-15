@@ -17,6 +17,7 @@ import { findInText, linksTo, type Match } from "./search"
 import { isFavorite, movedFavorites, removedFavorites, toggleFavorite, type Favorite } from "./favorites"
 import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl, SUPPORTED_EXTENSIONS } from "./paths"
 import { SyncModel } from "./sync"
+import { NavHistory, type NavEntry } from "./nav-history"
 import { docMode, type Layout } from "./settings"
 
 export const EDITOR_PAGE = "editor"
@@ -88,6 +89,8 @@ export class Library extends Observable {
   readonly assets: Assets
   /** Синхронизация папок с сервером. */
   readonly sync: SyncModel
+  /** История переходов «Назад» / «Вперёд», своя у каждой группы вкладок. */
+  readonly nav = new NavHistory()
 
   constructor(private ctx: PluginContext) {
     super()
@@ -279,6 +282,55 @@ export class Library extends Observable {
     this.open(file, how)
   }
 
+  // ---------- история переходов (Назад / Вперёд) ----------
+
+  /**
+   * Есть ли ещё файл ресурса в библиотеке (записи удалённых «Назад» пропускает). Пока списки файлов
+   * не прочитаны, считается, что есть.
+   */
+  navExists = (resource: string): boolean => {
+    const file = this.fileOf(resource)
+    if (!file) return false
+    const node = this.nodeAt(file.root, file.path)
+    if (node) return true
+    if (fileKind(file.path) === "other") {
+      // Список файлов знает только знакомые типы, дерево: прочие при «Показывать все файлы».
+      return node === undefined || !this.showAll()
+    }
+    const files = this.assets.files(file.root)
+    if (files) return files.includes(file.path)
+    return node === undefined
+  }
+
+  canGoBack(group: number) {
+    return this.nav.canBack(group, this.navExists)
+  }
+
+  canGoForward(group: number) {
+    return this.nav.canForward(group, this.navExists)
+  }
+
+  /** «Назад» в группе: документ открывается как по ссылке (`browse`), вкладками решает настройка. */
+  goBack(group: number) {
+    this.goTo(this.nav.back(group, this.navExists))
+  }
+
+  goForward(group: number) {
+    this.goTo(this.nav.forward(group, this.navExists))
+  }
+
+  private goTo(entry: NavEntry | null) {
+    const file = entry && this.fileOf(entry.resource)
+    if (!entry || !file) return
+    // Документ открывается заново (вкладку заменили): курсор на строку, где с него ушли. Живой
+    // документ помнит позицию сам; в просмотре позиция не восстанавливается.
+    if (entry.line !== undefined && !this.sessions.has(entry.resource) && fileKind(file.path) === "note" && docMode(this.ctx) !== "preview") {
+      this.pendingReveal = { resource: entry.resource, line: entry.line, col: 0, length: 0 }
+    }
+    this.open(file, "browse")
+    this.notify()
+  }
+
   /** Забрать отложенную прокрутку для документа (один раз). */
   takeReveal(file: FileRef): Reveal | null {
     const r = this.pendingReveal
@@ -384,7 +436,8 @@ export class Library extends Observable {
       // ссылки между папками библиотеки не исправляются: пути у них разные.
       await this.dropSessionsUnder(resourceOf(node))
       this.ctx.tabs.close(EDITOR_PAGE, resourceOf(node))
-      await this.ctx.files.move(node.root, node.path, root, dir)
+      const moved = await this.ctx.files.move(node.root, node.path, root, dir)
+      this.nav.retarget(resourceOf(node), resourceOf({ root, path: moved.path }))
       const favs = this.storedFavorites()
       const left = removedFavorites(favs, node.root, node.path)
       if (left.length !== favs.length) this.saveFavorites(left)
@@ -687,6 +740,7 @@ export class Library extends Observable {
     }
     await this.dropSessionsUnder(root)
     this.ctx.tabs.close(EDITOR_PAGE, root)
+    this.nav.drop((r) => r.startsWith(`${root}/`))
     await this.ctx.files.removeRoot(root)
     this.roots = this.roots.filter((r) => r.info.path !== root)
     this.expanded = new Set([...this.expanded].filter((k) => !k.startsWith(`${root}\0`)))
@@ -934,6 +988,7 @@ export class Library extends Observable {
     }
     const fromR = resourceOf({ root, path: from })
     this.ctx.tabs.retarget(EDITOR_PAGE, fromR, resourceOf({ root, path: to }), (r) => ({ title: tabTitleOf(r), tooltip: r }))
+    this.nav.retarget(fromR, resourceOf({ root, path: to }))
     const favs = this.storedFavorites()
     const moved = movedFavorites(favs, root, from, to)
     if (moved.some((f, i) => f !== favs[i])) this.ctx.settings.set("favorites", moved)
@@ -981,6 +1036,7 @@ export class Library extends Observable {
       await this.dropSessionsUnder(resource)
       this.ctx.tabs.close(EDITOR_PAGE, resource)
       await this.ctx.files.trash(node.root, node.path)
+      this.nav.drop((r) => r === resource || r.startsWith(`${resource}/`))
       const favs = this.storedFavorites()
       const left = removedFavorites(favs, node.root, node.path)
       if (left.length !== favs.length) this.saveFavorites(left)

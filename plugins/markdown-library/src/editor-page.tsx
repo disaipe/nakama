@@ -5,11 +5,12 @@ import { CodeIcon, EyeIcon, SparklesIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import type { DocSession } from "./document"
-import type { Library } from "./library"
+import { resourceOf, type Library, type Reveal } from "./library"
 import { useObservable } from "./observable"
 import { createFavoriteButton, createPageMenuButton } from "./favorite-button"
 import { createEditorOverlays } from "./editor-overlays"
 import { createFileView } from "./file-view"
+import { createNavButtons } from "./nav-buttons"
 import { refreshLive } from "./live-preview"
 import { createPreview } from "./preview"
 import { createPreviewFind } from "./preview-find"
@@ -27,7 +28,8 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
   const PreviewFind = createPreviewFind(ctx)
   const FavoriteButton = createFavoriteButton(ctx, library)
   const PageMenuButton = createPageMenuButton(ctx, library)
-  const FileView = createFileView(ctx, library, FavoriteButton, PageMenuButton)
+  const NavButtons = createNavButtons(ctx, library)
+  const FileView = createFileView(ctx, library, FavoriteButton, PageMenuButton, NavButtons)
   const StatusBar = createStatusBar(ctx)
   const SyncDialog = createSyncDialog(ctx, library)
   const { ConflictBanner, MergePanel, HistoryDialog } = createSyncViews(ctx, library)
@@ -38,6 +40,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<ReturnType<DocSession["attach"]>>(null)
     const ready = session.state !== null
+    const { group } = usePagePlace()
     useEffect(() => {
       if (!host.current || !ready) return
       view.current = session.attach(host.current)
@@ -46,18 +49,29 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       // Курсор только в группе в фокусе: документ соседней группы фокус не забирает.
       if (focus) view.current?.focus()
       return () => {
+        // Уход с документа: строка курсора в историю переходов («Назад» вернёт на неё).
+        const state = view.current?.state ?? session.state
+        if (state) library.nav.rememberLine(group, resourceOf(session.file), state.doc.lineAt(state.selection.main.head).number - 1)
         view.current = null
         session.detach()
       }
       // focus не зависимость: смена фокуса группы не пересоздаёт вид.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session, ready])
-    // Открыли из поиска или «Ссылок на файл»: выделить совпадение и прокрутить к нему.
+    // Открыли из поиска, «Ссылок на файл» или «Назад»: выделить совпадение и прокрутить к нему.
+    // Вид, пересозданный в том же кадре (React в режиме разработки запускает эффекты дважды), прокрутку
+    // ещё не выполнил: ту же цель применить и к новому виду.
+    const revealed = useRef<{ reveal: Reveal; view: EditorView } | null>(null)
     useEffect(() => {
       const v = view.current
       if (!v) return
-      const r = library.takeReveal(session.file)
+      const last = revealed.current
+      const r = library.takeReveal(session.file) ?? (last && last.view !== v ? last.reveal : null)
       if (!r) return
+      revealed.current = { reveal: r, view: v }
+      requestAnimationFrame(() => {
+        if (revealed.current?.view === v) revealed.current = null
+      })
       const doc = v.state.doc
       if (r.line >= doc.lines) return
       const line = doc.line(r.line + 1)
@@ -178,14 +192,56 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       setFindIndex(before)
     }, [session, mode, resource, setMode, revision, showFind, setFindIndex])
 
-    // Ctrl+E: просмотр ↔ редактор, Ctrl+Shift+E: текст ↔ умный редактор, Ctrl+S: сохранить сейчас.
+    // История переходов: документ, показанный в группе (заметка, картинка, PDF, другое), в неё
+    // попадает; повтор текущей записи (возврат на страницу, переход «Назад») ничего не добавляет.
+    const group = place.group
+    const shown = place.resource && library.fileOf(place.resource) ? place.resource : null
+    useEffect(() => {
+      if (shown) library.nav.visit(group, shown)
+    }, [group, shown])
+
+    // Боковые кнопки мыши «назад» / «вперёд» над страницей своей группы.
+    useEffect(() => {
+      const mine = (e: MouseEvent) =>
+        (e.button === 3 || e.button === 4) &&
+        e.target instanceof Element &&
+        e.target.closest("[data-ml-group]")?.getAttribute("data-ml-group") === String(group)
+      const onUp = (e: MouseEvent) => {
+        if (!mine(e)) return
+        e.preventDefault()
+        if (e.button === 3) library.goBack(group)
+        else library.goForward(group)
+      }
+      // Нажатие и auxclick тех же кнопок: только не отдать их окну (переход по истории WebKit).
+      const swallow = (e: MouseEvent) => mine(e) && e.preventDefault()
+      document.addEventListener("mouseup", onUp, true)
+      document.addEventListener("mousedown", swallow, true)
+      document.addEventListener("auxclick", swallow, true)
+      return () => {
+        document.removeEventListener("mouseup", onUp, true)
+        document.removeEventListener("mousedown", swallow, true)
+        document.removeEventListener("auxclick", swallow, true)
+      }
+    }, [group])
+
+    // Ctrl+E: просмотр ↔ редактор, Ctrl+Shift+E: текст ↔ умный редактор, Ctrl+S: сохранить сейчас,
+    // Ctrl+Alt+← / →: назад / вперёд по истории переходов (Alt+← у CodeMirror занят).
     // По коду клавиши: работает и в русской раскладке.
     // Клавиши: страницы в группе в фокусе (в разделённой области копий страницы две).
     const focused = place.focused
     useEffect(() => {
       if (!focused) return
       const onKey = (e: KeyboardEvent) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+        if (!(e.ctrlKey || e.metaKey)) return
+        if (e.altKey) {
+          if (!e.shiftKey && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
+            e.preventDefault()
+            e.stopPropagation()
+            if (e.code === "ArrowLeft") library.goBack(group)
+            else library.goForward(group)
+          }
+          return
+        }
         if (e.shiftKey) {
           if (e.code === "KeyE") {
             e.preventDefault()
@@ -206,17 +262,17 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
       }
       document.addEventListener("keydown", onKey, true)
       return () => document.removeEventListener("keydown", onKey, true)
-    }, [mode, setMode, session, showFind, focused])
+    }, [mode, setMode, session, showFind, focused, group])
 
     if (!session) {
       // Не заметка (картинка, PDF, другое): просмотр файла.
       const file = library.viewFileAt(place.resource)
       if (file)
         return (
-          <>
+          <div className="contents" data-ml-group={group}>
             <ConflictBanner file={file} />
             <FileView key={`${file.root}\0${file.path}`} file={file} />
-          </>
+          </div>
         )
       return <p className="text-sm text-muted-foreground">{t("noFile")}</p>
     }
@@ -242,7 +298,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
 
     // Сведения о документе у правого края области страницы, а не колонки текста.
     return (
-      <div className="flex w-full flex-1 flex-col">
+      <div className="flex w-full flex-1 flex-col" data-ml-group={group}>
       <div
         className={cn("mx-auto flex w-full flex-1 flex-col", layout === "column" && "max-w-3xl")}
         style={look.style}
@@ -251,6 +307,7 @@ export function createEditorPage(ctx: PluginContext, library: Library) {
         data-layout={layout}
       >
         <div className="sticky top-0 z-10 -mx-1 mb-2 flex items-center gap-3 bg-background px-1 pb-2 text-sm">
+          <NavButtons />
           <div className="min-w-0 flex-1 truncate text-muted-foreground" title={session.file.path}>
             {crumbs.join(" / ")}
           </div>
