@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@nakama/plugin-api/ui"
 import { useStore } from "@/lib/use-store"
 import { answerHermesSecret, hermesSecretDialog, type HermesSecretRequest } from "../hermes-host"
 
@@ -53,8 +54,8 @@ function SecretContent({ req }: { req: HermesSecretRequest }) {
                 : t("hermes.secretDescription", { plugin: req.pluginName, name: req.envVar ?? "", prompt: req.prompt.trim() })}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <Input
-          type="password"
+        <PasswordInput
+          component={Input}
           autoFocus
           autoComplete="off"
           data-testid="hermes-secret-input"

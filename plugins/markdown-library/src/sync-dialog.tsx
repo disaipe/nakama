@@ -9,6 +9,7 @@ import { LockIcon, RefreshCwIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@nakama/plugin-api/ui"
 import type { Library } from "./library"
 import { Field, Modal, Section } from "./modal"
 import { useObservable } from "./observable"
@@ -366,12 +367,12 @@ export function createSyncDialog(ctx: PluginContext, library: Library) {
         )}
         {needPass && (
           <Field label={t("sync.bind.passphrase")} hint={existing ? undefined : t("sync.bind.passphraseHint")}>
-            <Input type="password" autoComplete="new-password" value={pass} data-ml-sync-pass onChange={(e) => setPass(e.target.value)} />
+            <PasswordInput component={Input} autoComplete="new-password" value={pass} data-ml-sync-pass onChange={(e) => setPass(e.target.value)} />
           </Field>
         )}
         {needPass && !existing && (
           <Field label={t("sync.bind.passphraseRepeat")}>
-            <Input type="password" autoComplete="new-password" value={pass2} aria-invalid={mismatch || undefined} data-ml-sync-pass2 onChange={(e) => setPass2(e.target.value)} />
+            <PasswordInput component={Input} autoComplete="new-password" value={pass2} aria-invalid={mismatch || undefined} data-ml-sync-pass2 onChange={(e) => setPass2(e.target.value)} />
           </Field>
         )}
         {mismatch && pass2 && <p className="text-xs text-destructive">{t("sync.bind.mismatch")}</p>}

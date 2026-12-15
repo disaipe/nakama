@@ -4,6 +4,7 @@
  */
 export { FindBar } from "./find-bar.tsx"
 export { ImageZoom } from "./image-zoom.tsx"
+export { PasswordInput } from "./password-input.tsx"
 export { ResizeHandle } from "./resize-handle.tsx"
 export { Spinner } from "./spinner.tsx"
 export { PluginScopeContext } from "./plugin-scope.ts"
