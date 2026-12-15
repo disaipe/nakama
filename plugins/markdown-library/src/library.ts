@@ -368,8 +368,9 @@ export class Library extends Observable {
       await this.flushUnder(node)
       const before = this.allFiles(node.root)
       try {
-        if (op === "move") await this.moveTo(node, root, dir, before)
-        else await this.copyTo(node, root, dir, before)
+        // Перетаскивание не раскрывает папку назначения (её раскрывает только удержание над ней).
+        if (op === "move") await this.moveTo(node, root, dir, before, !drag)
+        else await this.copyTo(node, root, dir, before, !drag)
       } catch (e) {
         if (e instanceof FileError && e.code === "exists") throw new Error(this.ctx.i18n.t("error.exists", { name: nameOf(node.path) }), { cause: e })
         throw e
@@ -377,7 +378,7 @@ export class Library extends Observable {
     })
   }
 
-  private async moveTo(node: NodeRef, root: string, dir: string, before: string[]) {
+  private async moveTo(node: NodeRef, root: string, dir: string, before: string[], reveal: boolean) {
     if (root !== node.root) {
       // В другую папку библиотеки: документы закрываются (с сохранением), отметки снимаются;
       // ссылки между папками библиотеки не исправляются: пути у них разные.
@@ -388,21 +389,21 @@ export class Library extends Observable {
       const left = removedFavorites(favs, node.root, node.path)
       if (left.length !== favs.length) this.saveFavorites(left)
       this.moveSettings(node.root, node.path, null)
-      if (dir) this.setExpanded(root, dir, true)
+      if (dir && reveal) this.setExpanded(root, dir, true)
       await Promise.all([this.reloadTree(node.root), this.reloadTree(root)])
       return
     }
     const { path } = await this.ctx.files.move(node.root, node.path, root, dir)
     this.movePaths(root, node.path, path)
     await this.resyncUnder({ root, path })
-    if (dir) this.setExpanded(root, dir, true)
+    if (dir && reveal) this.setExpanded(root, dir, true)
     await this.reloadTree(root)
     await this.updateLinks(root, { from: node.path, to: path, kind: node.kind }, before)
   }
 
-  private async copyTo(node: NodeRef, root: string, dir: string, before: string[]) {
+  private async copyTo(node: NodeRef, root: string, dir: string, before: string[], reveal: boolean) {
     const { path } = await this.ctx.files.copy(node.root, node.path, root, dir)
-    if (dir) this.setExpanded(root, dir, true)
+    if (dir && reveal) this.setExpanded(root, dir, true)
     await this.reloadTree(root)
     if (root !== node.root) return
     // Копии документов в другой папке: относительные ссылки на те же файлы, что у оригинала.
