@@ -9,6 +9,7 @@ import { Check, EllipsisVertical, Lock, Pencil, Trash2 } from "lucide-react"
 import { useObservable } from "../../../plugins/markdown-library/src/observable"
 import type { SyncModel } from "../../../plugins/markdown-library/src/sync"
 import { formatSize, formatTime, skippedKey } from "../../../plugins/markdown-library/src/sync-format"
+import { PasswordInput } from "@nakama/plugin-api/ui"
 import { invoke } from "@tauri-apps/api/core"
 import { renameDevice } from "./ctx"
 import { t as appT } from "./i18n"
@@ -127,7 +128,7 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
         <div className="text-sm font-medium">{appT("vaults")}</div>
         {vaults === null && <p className="text-sm text-muted-foreground">{appT("loading")}</p>}
         {vaults?.some((v) => v.encrypted) && (
-          <input className={input} type="password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={t("sync.bind.passphrase")} data-testid="sync-pass" />
+          <PasswordInput className={input} value={pass} onChange={(e) => setPass(e.target.value)} placeholder={t("sync.bind.passphrase")} data-testid="sync-pass" />
         )}
         {vaults?.map((v) => (
           <button
@@ -150,8 +151,8 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
         {encrypt && (
           <>
             <p className="text-xs text-muted-foreground">{t("sync.bind.encryptHint")}</p>
-            <input className={input} type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder={t("sync.bind.passphrase")} data-testid="sync-new-pass" />
-            <input className={input} type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder={t("sync.bind.passphraseRepeat")} data-testid="sync-new-pass2" />
+            <PasswordInput className={input} value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder={t("sync.bind.passphrase")} data-testid="sync-new-pass" />
+            <PasswordInput className={input} value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder={t("sync.bind.passphraseRepeat")} data-testid="sync-new-pass2" />
             {mismatch && <p className="text-xs text-destructive">{t("sync.bind.mismatch")}</p>}
             <p className="text-xs text-muted-foreground">{t("sync.bind.passphraseHint")}</p>
           </>
@@ -392,7 +393,6 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
 
   /** Окно «Синхронизация». */
   function SyncScreen({ onBack, onConflict }: { onBack: () => void; onConflict: (path: string) => void }) {
-    const t = useT(ctx)
     useObservable(sync)
     const [accounts, setAccounts] = useState<SyncAccount[] | null>(null)
     const reload = useCallback(async () => {
@@ -405,21 +405,10 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
     }, [])
     const status = sync.statusOf(root)
     const account = accounts?.find((a) => a.id === status?.account) ?? accounts?.[0] ?? null
-    const disconnect = async (a: SyncAccount) => {
-      const ok = await ctx.ui.confirm({ title: t("sync.disconnect.title", { url: a.url }), description: t("sync.disconnect.body"), confirmLabel: t("sync.disconnect"), danger: true })
-      if (!ok) return
-      try {
-        await ctx.sync.disconnect(a.id)
-        sync.forget(root)
-        await reload()
-      } catch (e) {
-        sync.toastError("sync.failed", e)
-      }
-    }
     return (
       <>
         <Header title={appT("sync")} onBack={onBack} />
-        <div className="safe-bottom min-h-0 flex-1 overflow-y-auto p-4" data-testid="sync-screen">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="sync-screen">
           <div className="flex flex-col gap-4">
             {accounts === null && <p className="text-sm text-muted-foreground">{appT("loading")}</p>}
             {accounts !== null && !account && <ConnectForm onDone={reload} />}
@@ -431,13 +420,6 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
             {account && !status && <BindForm account={account} onDone={reload} />}
             {status && <StatusCard status={status} />}
             {status && <ConflictList status={status} onOpen={onConflict} />}
-            {account && <Devices account={account} onRenamedSelf={reload} />}
-            {account && <BackgroundCard />}
-            {account && (
-              <button className={`${ghost} text-destructive`} data-testid="sync-disconnect" onClick={() => void disconnect(account)}>
-                {appT("disconnect")}
-              </button>
-            )}
           </div>
         </div>
       </>
@@ -594,7 +576,7 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
     return (
       <>
         <Header title={label(path)} onBack={leave} />
-        <div className="safe-bottom min-h-0 flex-1 overflow-y-auto p-4" data-testid="conflict-screen">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="conflict-screen">
           {body}
         </div>
       </>
@@ -640,7 +622,7 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
     return (
       <>
         <Header title={t("sync.history.title", { name: label(path) })} onBack={selected ? close : onBack} />
-        <div className="safe-bottom min-h-0 flex-1 overflow-y-auto p-4" data-testid="history-screen">
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="history-screen">
           {h?.error && <div className="pb-2 text-sm text-destructive">{h.error}</div>}
           {!h?.versions && <p className="text-sm text-muted-foreground">{appT("loading")}</p>}
           {h?.versions?.length === 0 && !h.error && <p className="text-sm text-muted-foreground">{t("sync.history.empty")}</p>}
@@ -682,5 +664,69 @@ export function createSyncScreens(ctx: PluginContext, sync: SyncModel, root: str
     )
   }
 
-  return { SyncScreen, ConflictScreen, HistoryScreen }
+  // ---------- общие настройки (вкладка «Настройки», settings.tsx) ----------
+
+  /**
+   * Подключение к серверу (общее для всех разделов): адрес и это устройство, «Отключиться от
+   * сервера»; без подключения: форма кода приглашения. `onChange`: подключились или отключились.
+   */
+  function ServerCard({ account, onChange }: { account: SyncAccount | null; onChange: () => Promise<void> }) {
+    const t = useT(ctx)
+    const disconnect = async (a: SyncAccount) => {
+      const ok = await ctx.ui.confirm({ title: t("sync.disconnect.title", { url: a.url }), description: t("sync.disconnect.body"), confirmLabel: t("sync.disconnect"), danger: true })
+      if (!ok) return
+      try {
+        await ctx.sync.disconnect(a.id)
+        sync.forget(root)
+        await onChange()
+      } catch (e) {
+        sync.toastError("sync.failed", e)
+      }
+    }
+    if (!account) return <ConnectForm onDone={onChange} />
+    return (
+      <div className="flex flex-col rounded-lg border text-sm" data-testid="settings-server">
+        <div className="flex justify-between gap-3 px-3 py-2">
+          <span className="text-muted-foreground">{appT("settings.address")}</span>
+          <span className="min-w-0 truncate" data-testid="settings-server-url">
+            {account.url}
+          </span>
+        </div>
+        <div className="flex justify-between gap-3 border-t px-3 py-2">
+          <span className="text-muted-foreground">{appT("settings.thisDevice")}</span>
+          <span className="min-w-0 truncate">{account.deviceName}</span>
+        </div>
+        <button className={`${ghost} justify-start rounded-none border-t text-destructive`} data-testid="sync-disconnect" onClick={() => void disconnect(account)}>
+          {appT("disconnect")}
+        </button>
+      </div>
+    )
+  }
+
+  /** Экран «Устройства» (общий): устройства сервера, переименование, отзыв, приглашение. */
+  function DevicesScreen({ account, onBack, onRenamedSelf }: { account: SyncAccount; onBack: () => void; onRenamedSelf: () => Promise<void> }) {
+    const t = useT(ctx)
+    return (
+      <>
+        <Header title={t("sync.devices")} onBack={onBack} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="settings-devices">
+          <Devices account={account} onRenamedSelf={onRenamedSelf} />
+        </div>
+      </>
+    )
+  }
+
+  /** Экран «Фоновая синхронизация» (общий: заметки и канал агентов). */
+  function BackgroundScreen({ onBack }: { onBack: () => void }) {
+    return (
+      <>
+        <Header title={appT("background")} onBack={onBack} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="settings-background">
+          <BackgroundCard />
+        </div>
+      </>
+    )
+  }
+
+  return { SyncScreen, ConflictScreen, HistoryScreen, ServerCard, DevicesScreen, BackgroundScreen }
 }

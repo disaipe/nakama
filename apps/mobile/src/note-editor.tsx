@@ -204,7 +204,7 @@ export function createNoteEditor(
             <SheetItem icon={<Trash2 className="size-5" />} label={appT("delete")} danger testid="delete" onClick={() => void remove()} />
           </Sheet>
         )}
-        <div className={`${editing ? "" : "safe-bottom"} min-h-0 flex-1 overflow-y-auto`} data-testid="note-scroll" data-mode={mode}>
+        <div className="min-h-0 flex-1 overflow-y-auto" data-testid="note-scroll" data-mode={mode}>
           {session.state === null ? (
             !session.problem && <p className="p-4 text-sm text-muted-foreground">{t("status.loading")}</p>
           ) : mode !== "preview" ? (

@@ -9,6 +9,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod background;
+mod downloads;
 mod secrets;
 mod trash;
 
@@ -23,6 +24,8 @@ use tauri::{AppHandle, Emitter, Manager as _, RunEvent};
 
 /// Плагин, чьи команды и корень у библиотеки: тот же id, что у десктопа.
 pub const PLUGIN: &str = "markdown-library";
+/// Канал компаньона раздела «Агенты»: тот же владелец, что у плагина agents на ПК.
+pub const COMPANION: &str = "agents";
 
 /// Корзина, синхронизация изменённой библиотеки; буфера обмена с файлами нет.
 fn platform(app: &AppHandle, trash: Arc<trash::Trash>) -> files::Platform {
@@ -68,8 +71,9 @@ fn shared_manager(data: &Path) -> Result<Arc<sync_client::Manager>, String> {
     Ok(manager)
 }
 
-/// Фоновый проход (WorkManager, `android.rs`): все привязки, кроме поставленных на
-/// паузу, по одному разу. Окно, если оно есть в этом процессе, видит смену состояния.
+/// Фоновый проход (WorkManager, `android.rs`): все привязки библиотеки и канал агентов
+/// (связь с ПК, `docs/plans/agent-companion.md`), кроме поставленных на паузу, по одному
+/// разу. Окно, если оно есть в этом процессе, видит смену состояния.
 pub fn background_sync(data: &Path) -> bool {
     let manager = match shared_manager(data) {
         Ok(m) => m,
@@ -78,13 +82,18 @@ pub fn background_sync(data: &Path) -> bool {
             return false;
         }
     };
-    let statuses = match manager.statuses(PLUGIN) {
+    let mut statuses = match manager.statuses(PLUGIN) {
         Ok(s) => s,
         Err(e) => {
             log::warn!("background sync: {}", e.message);
             return false;
         }
     };
+    match manager.companion_status(COMPANION) {
+        Ok(Some(s)) => statuses.push(s),
+        Ok(None) => {}
+        Err(e) => log::warn!("background sync: {}", e.message),
+    }
     let mut ok = true;
     for s in statuses.iter().filter(|s| s.state != State::Paused) {
         if let Err(e) = manager.sync_now(&s.binding) {
@@ -131,11 +140,26 @@ fn setup(app: &AppHandle) -> Result<(), String> {
 /// Вернулись в приложение: сеть могла пропасть, пока оно было в фоне, а события
 /// сервера не приходили. Переподключить каналы событий и синхронизировать сразу,
 /// не дожидаясь повтора.
+/// Окну сообщается событием `app://resumed`: оно открывает живой канал заново (его
+/// соединение могло умереть так же молча).
 fn resumed(app: &AppHandle) {
-    let Some(sync) = app.try_state::<SyncState>() else {
-        return;
-    };
-    if let Err(e) = sync.manager.resume() {
+    log::info!("app resumed: reconnect sync streams");
+    if let Some(sync) = app.try_state::<SyncState>()
+        && let Err(e) = sync.manager.resume()
+    {
+        log::warn!("sync on resume: {}", e.message);
+    }
+    let _ = app.emit("app://resumed", ());
+}
+
+/// То же по `visibilitychange` окна: на части прошивок `RunEvent::Resumed` после сна
+/// экрана не приходит, а страница своё «снова видно» получает.
+#[tauri::command]
+fn app_resume(app: AppHandle) {
+    log::info!("window visible: reconnect sync streams");
+    if let Some(sync) = app.try_state::<SyncState>()
+        && let Err(e) = sync.manager.resume()
+    {
         log::warn!("sync on resume: {}", e.message);
     }
 }
@@ -151,8 +175,10 @@ pub fn run() {
                 .build(),
         )
         .plugin(background::init())
+        .plugin(downloads::init())
         .setup(|app| Ok(setup(app.handle())?))
         .invoke_handler(tauri::generate_handler![
+            app_resume,
             files::settings::settings_load,
             files::settings::settings_write,
             files::settings::settings_flush,
@@ -171,6 +197,7 @@ pub fn run() {
             files::files_copy,
             background::background_get,
             background::background_set,
+            downloads::media_save,
             sync_client::commands::sync_device_name,
             sync_client::commands::sync_accounts,
             sync_client::commands::sync_connect,
@@ -191,6 +218,17 @@ pub fn run() {
             sync_client::commands::sync_resolve,
             sync_client::commands::sync_history,
             sync_client::commands::sync_version_content,
+            sync_client::commands::companion_status,
+            sync_client::commands::companion_enable,
+            sync_client::commands::companion_disable,
+            sync_client::commands::companion_read,
+            sync_client::commands::companion_write,
+            sync_client::commands::companion_remove,
+            sync_client::commands::companion_list,
+            sync_client::commands::companion_sync,
+            sync_client::commands::companion_live_supported,
+            sync_client::commands::companion_live_send,
+            sync_client::commands::companion_live_listen,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

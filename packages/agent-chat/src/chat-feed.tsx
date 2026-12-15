@@ -84,6 +84,22 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
+  // Высота области или содержимого поменялась без перерисовки ленты (клавиатура телефона, размер
+  // окна, выросла карточка или пузырь под строками): лента, которая держится низа, остаётся внизу.
+  const content = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = scroller.current
+    const box = content.current
+    if (!el || !box) return
+    const ro = new ResizeObserver(() => {
+      if (!stick.current || el.scrollHeight - el.scrollTop - el.clientHeight < 1) return
+      el.scrollTop = el.scrollHeight
+      placedAt.current = el.scrollTop
+    })
+    ro.observe(el)
+    ro.observe(box)
+    return () => ro.disconnect()
+  }, [])
   // Раскрытые карточки (инструменты, уведомления) переживают уход сообщения за край ленты.
   const [opened] = useState(() => new Set<string>())
   // Видимое место ленты: верхняя нарисованная строка и её отступ от края области. В WebKit нет
@@ -214,7 +230,7 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
         capture()
       }}
     >
-      <div className={cn("mx-auto w-full px-4", !wide && "max-w-3xl")}>
+      <div ref={content} className={cn("mx-auto w-full px-4", !wide && "max-w-3xl")}>
         <div ref={head} className="flex flex-col gap-3 pt-3 has-[*]:pb-3">
           {hasOlder && (
             <Button variant="ghost" size="sm" className="self-center" disabled={loadingOlder} onClick={loadOlder}>

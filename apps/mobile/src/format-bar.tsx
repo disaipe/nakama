@@ -66,7 +66,7 @@ export function FormatBar({ session, library }: { session: DocSession; library: 
     </button>
   )
   return (
-    <div className="safe-bottom shrink-0 border-t bg-background" role="toolbar" aria-label={t("fmt.label")} data-testid="format-bar">
+    <div className="shrink-0 border-t bg-background" role="toolbar" aria-label={t("fmt.label")} data-testid="format-bar">
       <div className="no-scrollbar flex items-center gap-0.5 overflow-x-auto px-1 py-1">
         {BLOCKS.map(([kind, label, icon]) => key(kind, label, icon, () => apply((s) => toggleBlock(s, kind)), block === kind))}
         <div className="mx-1 h-6 w-px shrink-0 bg-border" />

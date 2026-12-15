@@ -1,5 +1,6 @@
 /**
- * Значки агентов: настоящие логотипы агентов каталога (по `source` записи), у своих команд буква имени.
+ * Значки агентов (общие для плагина agents и телефона): настоящие логотипы агентов каталога (по
+ * `source` записи), у своих команд буква имени.
  * Hermes: значок репозитория hermes-agent (MIT, `hermes-logo.ts`). pi: `favicon.svg` сайта pi.dev (github.com/earendil-works/pi-website, MIT); Claude Code: значок
  * из Simple Icons (CC0) в цвете бренда; goose: `documentation/static/img/goose.svg` репозитория
  * aaif-goose/goose (Apache-2.0) цветом текста. Логотипы принадлежат их владельцам.
@@ -7,8 +8,8 @@
 import type { ReactNode } from "react"
 import { cn } from "cn"
 
+import { agentGlyph } from "./agent-glyph.ts"
 import { HERMES_LOGO } from "./hermes-logo.ts"
-import { agentGlyph } from "./store.ts"
 
 /** Цвета логотипов: данные брендов, а не тема (логотип одинаков в светлой и тёмной теме). */
 // theme-colors: data

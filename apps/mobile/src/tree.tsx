@@ -240,7 +240,8 @@ export function TreeScreen({
         <SyncBadge status={status} onClick={onSync} />
       </Header>
       {error && <div className="px-4 py-2 text-sm text-destructive">{error}</div>}
-      <ul className="min-h-0 flex-1 overflow-y-auto py-1" data-testid="note-list" data-dir={dir}>
+      {/* Дерево библиотеки (как боковое меню ПК): размер из «Размера шрифта бокового меню» (sidebar-size.ts). */}
+      <ul className="min-h-0 flex-1 overflow-y-auto py-1" data-app-sidebar="left" data-testid="note-list" data-dir={dir}>
         {list.length === 0 && <li className="px-4 py-8 text-center text-sm text-muted-foreground">{t("empty")}</li>}
         {list.map((n) => (
           <li key={n.path} className="flex items-center">
@@ -251,7 +252,7 @@ export function TreeScreen({
               onContextMenu={(e) => (e.preventDefault(), setSheet({ kind: "actions", node: n }))}
             >
               {n.kind === "dir" ? <Folder className="size-5 shrink-0 text-muted-foreground" /> : <FileText className="size-5 shrink-0 text-muted-foreground" />}
-              <span className="min-w-0 flex-1 truncate">{label(n)}</span>
+              <span className="min-w-0 flex-1 truncate text-base">{label(n)}</span>
             </button>
             <button
               className="shrink-0 px-4 py-3 text-muted-foreground active:bg-accent"
@@ -264,7 +265,7 @@ export function TreeScreen({
           </li>
         ))}
       </ul>
-      <div className="safe-bottom flex shrink-0 gap-2 border-t p-3">
+      <div className="flex shrink-0 gap-2 border-t p-3">
         <button className={`${primary} flex-1`} onClick={() => setSheet({ kind: "create", what: "note" })} data-testid="new-note">
           <Plus className="size-4" /> {t("newNote")}
         </button>

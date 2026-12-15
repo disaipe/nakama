@@ -3105,6 +3105,7 @@ dependencies = [
 name = "nakama-mobile"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "jni 0.22.4",
  "log",
  "nakama-files",

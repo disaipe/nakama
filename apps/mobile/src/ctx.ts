@@ -131,36 +131,41 @@ interface LoadedSettings {
 const settingsDocs = new Map<string, SettingsDoc>()
 let loadedSettings: LoadedSettings | null = null
 
-function loadSettingsDoc(file: string, doc: SettingsDoc) {
-  const key = `plugins/${file}`
+/** `doc`: ключ файла в командах ядра (`app` или `plugins/<id>`). */
+function loadSettingsDoc(doc: string, settings: SettingsDoc) {
   // На телефоне файл руками не удаляют: метки переноса нет, нет файла: перенос из копии.
-  doc.load({ file: loadedSettings?.files[key] ?? null, broken: key in (loadedSettings?.broken ?? {}) })
+  settings.load({ file: loadedSettings?.files[doc] ?? null, broken: doc in (loadedSettings?.broken ?? {}) })
 }
 
 void invoke<LoadedSettings>("settings_load")
   .then((l) => {
     loadedSettings = l
-    for (const [file, doc] of settingsDocs) loadSettingsDoc(file, doc)
+    for (const [doc, settings] of settingsDocs) loadSettingsDoc(doc, settings)
   })
   .catch((e) => console.error("settings: load failed, localStorage values are used:", e))
 
-function settingsDoc(key: string, file: string): SettingsDoc {
-  let doc = settingsDocs.get(file)
-  if (!doc) {
-    doc = new SettingsDoc({
+function settingsDoc(key: string, doc: string): SettingsDoc {
+  let settings = settingsDocs.get(doc)
+  if (!settings) {
+    settings = new SettingsDoc({
       ...objectMirror(localStorage, key),
-      writeFile: (data) =>
-        void invoke("settings_write", { key: `plugins/${file}`, value: data }).catch((e) => console.error(`settings: write ${file}.json failed:`, e)),
+      writeFile: (data) => void invoke("settings_write", { key: doc, value: data }).catch((e) => console.error(`settings: write ${doc}.json failed:`, e)),
     })
-    settingsDocs.set(file, doc)
-    if (loadedSettings) loadSettingsDoc(file, doc)
+    settingsDocs.set(doc, settings)
+    if (loadedSettings) loadSettingsDoc(doc, settings)
   }
-  return doc
+  return settings
 }
+
+/**
+ * Общие настройки приложения, одни для всех разделов (размер шрифта боковых меню и т. п.):
+ * `settings/app.json`, копия в localStorage.
+ */
+export const appSettings = settingsDoc("nakama.settings.app", "app")
 
 /** Настройки «плагина» `file` (копия в localStorage под ключом `key`; у раздела «Агенты» свои). */
 export function createSettings(key = SETTINGS_KEY, file = PLUGIN): PluginContext["settings"] {
-  const doc = settingsDoc(key, file)
+  const doc = settingsDoc(key, `plugins/${file}`)
   return {
     get: <T>(k: string, fallback: T) => doc.get(k, fallback),
     set: <T>(k: string, value: T) => doc.set(k, value),
@@ -182,13 +187,13 @@ export function createState(key = SETTINGS_KEY, file = PLUGIN): PluginContext["s
     get: <T>(k: string, fallback: T) => doc.get(k, fallback),
     set: <T>(k: string, value: T) => doc.set(k, value),
     subscribe: doc.subscribe,
-    moveFromSettings: (keys) => doc.moveFrom(settingsDoc(key, file), keys),
+    moveFromSettings: (keys) => doc.moveFrom(settingsDoc(key, `plugins/${file}`), keys),
   }
 }
 
 // ---------- переводы ----------
 
-function createI18n(): PluginContext["i18n"] {
+export function createI18n(): PluginContext["i18n"] {
   const resources: Translations[] = []
   const listeners = new Set<() => void>()
   const lookup = (lang: string, key: string) => {
@@ -231,7 +236,7 @@ function createI18n(): PluginContext["i18n"] {
 
 // ---------- синхронизация ----------
 
-const SYNC_ERROR_CODES: readonly SyncErrorCode[] = ["offline", "unauthorized", "not_found", "invalid", "wrong_password", "denied", "refused", "server", "io"]
+const SYNC_ERROR_CODES: readonly SyncErrorCode[] = ["offline", "unauthorized", "not_found", "invalid", "wrong_password", "denied", "refused", "server", "io", "unsupported"]
 
 /** Ошибка команды `sync_*` (`{ code, message }`) → SyncError, как у десктопа. */
 function toSyncError(e: unknown): Error {

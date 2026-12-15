@@ -61,7 +61,7 @@ export function SearchScreen({ library, onBack }: { library: MobileLibrary; onBa
           data-testid="search-input"
         />
       </div>
-      <div className="safe-bottom min-h-0 flex-1 overflow-y-auto" data-testid="search-results" data-running={running} data-query={result?.query ?? ""}>
+      <div className="min-h-0 flex-1 overflow-y-auto" data-testid="search-results" data-running={running} data-query={result?.query ?? ""}>
         {result && result.groups.length === 0 && !running && <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("searchNothing")}</p>}
         {result?.truncated && <p className="px-4 pt-3 text-xs text-muted-foreground">{t("searchTruncated")}</p>}
         <ul className="py-1">

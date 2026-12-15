@@ -177,7 +177,9 @@ export async function submitPrompt(
       const r = await request<{ path: string; mime: string }>("image.attach_bytes", params, { timeoutMs: 120_000 })
       images.push({ path: r.path, mime: r.mime })
     } else {
-      const r = await request<{ ref_text: string }>("file.attach", { session_id: id, path: a.path, name: a.name }, { timeoutMs: 120_000 })
+      // Файл без пути на этой машине (вложение с телефона): байтами, gateway сам кладёт его в папку сессии.
+      const source = a.path ? { path: a.path } : { data_url: `data:application/octet-stream;base64,${a.base64 ?? ""}` }
+      const r = await request<{ ref_text: string }>("file.attach", { session_id: id, ...source, name: a.name }, { timeoutMs: 120_000 })
       refs.push(r.ref_text)
     }
   }

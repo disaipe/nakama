@@ -54,6 +54,8 @@ export const CHAT_PAGE = "chat"
 export const AGENTS_PAGE = "agents"
 /** Страница «Навыки»: опись навыков агентов компьютера. */
 export const SKILLS_PAGE = "skills"
+/** Страница «Телефон»: связь с телефоном (`companion.ts`). */
+export const PHONE_PAGE = "phone"
 /** Ресурс вкладки новой сессии (папка ещё не выбрана). */
 export const NEW_RESOURCE = "new"
 /** Свои ключи состояния вида (`ctx.state`): последняя папка формы, «тихие» при закрытии сессии. */
@@ -118,12 +120,8 @@ export function treeRows(agent: string, sessions: readonly AgentSession[], meta:
   })
 }
 
-/** Значок агента в строке дерева: первая буква имени (у pi: «π», как на странице «Агенты»). */
-export function agentGlyph(name: string): string {
-  const n = name.trim()
-  if (n.toLowerCase() === "pi") return "π"
-  return (Array.from(n)[0] ?? "?").toUpperCase()
-}
+/** Значок агента в строке дерева: первая буква имени (общий код с телефоном: `@nakama/agent-chat/agent-glyph.ts`). */
+export { agentGlyph } from "@nakama/agent-chat/agent-glyph.ts"
 
 /**
  * Агент по умолчанию (форма новой сессии): выбранный (в форме или кнопкой на странице «Агенты»),
@@ -218,6 +216,11 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Файлы ответа сессии: читает ядро для её агента. */
+  /** Файл с телефона вложением сообщения в папке `cwd` (как его передать, решает драйвер агента). */
+  attachFile(agent: string, cwd: string, name: string, base64: string): Promise<Attachment> {
+    return this.driverOf(agent).attachFile(agent, cwd, name, base64)
+  }
+
   filesOf(key: string): AgentFiles {
     const agent = this.agentOf(key) ?? ""
     return this.driverOf(agent).files(agent)
@@ -734,6 +737,11 @@ export class AgentsStore implements DriverHost {
     return this.ctx.settings.get<SessionMetaMap>("sessionMeta", {})
   }
 
+  /** Своё имя и закрепление сессий (зеркало для телефона). */
+  get sessionMeta(): SessionMetaMap {
+    return this.meta
+  }
+
   /** Имя сессии для вкладки и списка: своё, иначе от агента, иначе «Новая сессия». */
   titleOf(key: string): string {
     return this.meta[key]?.title || this.session(key)?.title || this.ctx.i18n.t("untitled")
@@ -1199,6 +1207,20 @@ export class AgentsStore implements DriverHost {
     await this.connect(agent)
   }
 
+  /**
+   * Процесс агента завершился сам или его закрыли в обход хранилища (переустановка командной
+   * строкой хоста): лента остаётся на экране, но сессия считается незагруженной, и `open` после
+   * запуска агента поднимает её в новом процессе. Запросы разрешений прежнего процесса недействительны.
+   */
+  lost(agent: string) {
+    for (const [key, chat] of this.chats) {
+      if (this.agentOf(key) !== agent || chat.loading) continue
+      chat.loaded = false
+      chat.permissions = []
+      chat.forms = []
+    }
+  }
+
   /** Процесс агента перезапущен или сменился: его сессии и чаты не действуют. */
   private forget(agent: string) {
     this.conns.get(agent)?.reset()
@@ -1517,15 +1539,16 @@ export class AgentsStore implements DriverHost {
 
   /**
    * Сообщение: текст и вложения (блоки для агента собирает драйвер). Во время хода сообщение ждёт
-   * в очереди плагина: до начала его хода у пузыря отметка «в очереди».
+   * в очереди плагина: до начала его хода у пузыря отметка «в очереди». Ответ: `false`, если
+   * сообщение не ушло (нет агента, драйвер отказал: вложения не принимаются).
    */
-  async send(key: string, text: string, attachments: Attachment[] = [], how?: "queue"): Promise<void> {
+  async send(key: string, text: string, attachments: Attachment[] = [], how?: "queue"): Promise<boolean> {
     const chat = this.chat(key)
     const c = this.connOf(key)
-    if (!c) return
+    if (!c) return false
     const driver = this.driverOf(c.id)
     const ready = await driver.prepare(c, text, attachments)
-    if (!ready) return
+    if (!ready) return false
     const prompt = ready
     const item = { ...(addUserInput(chat.state, text, localId("in"), ready.files, ready.images).items.at(-1) as UserItem) }
     // Очередь у самого агента: сообщение уходит сразу, ход и очередь видны по событиям.
@@ -1534,14 +1557,15 @@ export class AgentsStore implements DriverHost {
       if (k) await driver.turn(c, k.sid, chat, item, prompt, how)
       c.sessions = c.sessions.map((x) => (x.sessionId === k?.sid ? { ...x, updatedAt: Date.now() } : x))
       this.changed()
-      return
+      return true
     }
     if (chat.state.running || chat.queue.length) {
       chat.queue = [...chat.queue, { item: { ...item, queued: true }, prompt }]
       this.changed()
-      return
+      return true
     }
     await this.run(key, item, prompt)
+    return true
   }
 
   /** Убрать сообщение из очереди (ещё не ушло агенту). */

@@ -2,6 +2,8 @@
 @import "../../desktop/src/index.css";
 /* Оформление документа markdown-library (живой просмотр, картинки, подсветка кода). */
 @import "../../../plugins/markdown-library/src/content.css";
+/* Общий чат агентов (раздел «Агенты»): подсветка кода, точки состояния; классы пакета через его @source. */
+@import "../../../packages/agent-chat/style.css";
 /* Классы Tailwind в модулях библиотеки (панели редактора, просмотр). */
 @source "../../../plugins/markdown-library/src";
 
@@ -17,7 +19,13 @@ body,
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
+/* Отступ под системную полосу: только у корня (нижняя панель разделов или экран без неё).
+   На блоке со своим p-* он затёр бы нижний отступ блока, и кнопки легли бы на панель. */
 .safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+/* Листы и подтверждения поверх всего (в том числе нижней панели): отступ всегда. */
+.safe-bottom-overlay {
   padding-bottom: env(safe-area-inset-bottom);
 }
 

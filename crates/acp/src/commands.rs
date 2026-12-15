@@ -191,6 +191,20 @@ pub async fn agents_read_text(app: AppHandle, plugin: String, path: String) -> R
     blocking(app, move |state| state.files.read_text(&plugin, &path)).await
 }
 
+/// Новый файл (вложение с телефона) внутри папок сессий агентов плагина; ответ: настоящий путь.
+#[tauri::command]
+pub async fn agents_save_file(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+    data: String,
+) -> Result<String> {
+    blocking(app, move |state| {
+        state.files.save_file(&plugin, &path, &data)
+    })
+    .await
+}
+
 /// Файл из папки сессии агента программой по умолчанию (исполняемые: `denied`).
 #[tauri::command]
 pub async fn agents_open_file(app: AppHandle, plugin: String, path: String) -> Result<()> {

@@ -124,6 +124,11 @@ export interface SessionTreeProps<S extends TreeSession> {
   /** Все известные внешние источники (и скрытые): фильтр «Вида» → «Источники». */
   sources?: string[]
   projects?: SessionTreeProjects
+  /**
+   * Часть секции: `header`: только поиск и «Вид», `tree`: только группы и сессии (телефон: одна
+   * шапка над деревьями нескольких хостов); нет: обе.
+   */
+  part?: "header" | "tree"
 }
 
 /**
@@ -193,9 +198,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
           ] as MenuItem[])
         : []),
     ])
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5" data-testid={`${testPrefix}-sessions`}>
-      {/* Шапка прилипает к верху панели: прокручиваются только группы и сессии. */}
+  const header = (
       <div className="sticky top-0 z-10 -mx-1 flex items-center gap-1 bg-sidebar px-1 pb-0.5" data-testid={`${testPrefix}-sessions-header`}>
         <Input value={p.query} placeholder={t("tree.search")} aria-label={t("tree.search")} data-testid={`${testPrefix}-search`} onChange={(e) => p.onQuery(e.target.value)} className="h-7 text-xs" />
         <Tip content={t("tree.view")}>
@@ -225,6 +228,12 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
           </Tip>
         )}
       </div>
+  )
+  if (p.part === "header") return header
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" data-testid={`${testPrefix}-sessions`}>
+      {/* Шапка прилипает к верху панели: прокручиваются только группы и сессии. */}
+      {p.part !== "tree" && header}
       {p.notice}
       {groups.length === 0 && !p.notice && (
         <p className="px-2 py-1 text-xs text-muted-foreground" data-tree-empty="">

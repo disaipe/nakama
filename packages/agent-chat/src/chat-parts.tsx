@@ -217,16 +217,17 @@ const stepLine = (text: string) =>
 /**
  * Свёрнутый ход работы (`StepsRun`): промежуточные реплики хода при скрытых инструментах одной
  * строкой «Ход работы · N» с последней репликой; щелчок раскрывает все реплики (раскрытие
- * помнит лента). Группа собирается заново при каждой отрисовке: сравниваем по репликам.
+ * помнит лента). На телефоне в ходе и вызовы инструментов (`turnWork`): раскрытый ход показывает
+ * их карточками. Группа собирается заново при каждой отрисовке: сравниваем по репликам.
  */
 export const StepsRunView = memo(
-  function StepsRunView({ ctx, run, media }: { ctx: PluginContext; run: StepsRun<AssistantItem>; media?: MediaHost }) {
+  function StepsRunView({ ctx, run, media }: { ctx: PluginContext; run: StepsRun<AssistantItem | ToolItem>; media?: MediaHost }) {
     const t = useT(ctx)
     const [open, toggle] = useKeptOpen(`steps:${run.first.id}`)
     const clock = useClock(ctx)
     const { steps } = run
     const last = steps[steps.length - 1]!
-    const times = steps.map((s) => s.time).filter((x): x is number => x != null)
+    const times = steps.map((s) => (s.kind === "assistant" ? s.time : undefined)).filter((x): x is number => x != null)
     const from = clock(times[0])
     const to = clock(times[times.length - 1])
     return (
@@ -236,17 +237,27 @@ export const StepsRunView = memo(
           <ListIcon className="size-3.5 shrink-0" />
           <span className="shrink-0 font-medium text-foreground">{t("steps.title")}</span>
           <span className="shrink-0 tabular-nums">· {steps.length}</span>
-          {!open && <span className="min-w-0 flex-1 truncate" data-steps-last>{stepLine(last.text)}</span>}
+          {!open && (
+            <span className="min-w-0 flex-1 truncate" data-steps-last>
+              {last.kind === "tool" ? `${last.name} ${last.context}`.trim() : stepLine(last.text)}
+            </span>
+          )}
           {open && <span className="flex-1" />}
           {from && <span className="shrink-0 tabular-nums">{from === to ? from : `${from}–${to}`}</span>}
         </button>
         {open && (
           <div className="flex flex-col gap-1.5 border-t px-2 py-1.5 pl-7 text-muted-foreground" data-steps-body>
-            {steps.map((s) => (
-              <div key={s.id} className="min-w-0 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_p]:my-0" data-step={s.id}>
-                <Markdown ctx={ctx} text={s.text} media={media} />
-              </div>
-            ))}
+            {steps.map((s) =>
+              s.kind === "tool" ? (
+                <div key={s.id} className="min-w-0 text-foreground" data-step={s.id} data-step-tool="">
+                  <ToolCard ctx={ctx} item={s} />
+                </div>
+              ) : (
+                <div key={s.id} className="min-w-0 [&_h1]:text-xs [&_h2]:text-xs [&_h3]:text-xs [&_h4]:text-xs [&_p]:my-0" data-step={s.id}>
+                  <Markdown ctx={ctx} text={s.text} media={media} />
+                </div>
+              ),
+            )}
           </div>
         )}
       </div>

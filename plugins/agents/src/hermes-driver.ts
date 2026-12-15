@@ -460,6 +460,11 @@ export class HermesDriver implements AgentDriver {
     return { sessionId, state: this.withConfig(c.id, { ...emptyAcpChat(), ...applySnapshot(emptyChat(), r) } as HermesChat) }
   }
 
+  /** Файл с телефона: байтами, gateway Hermes кладёт его в папку сессии сам (`file.attach` с `data_url`). */
+  async attachFile(_agent: string, _cwd: string, name: string, base64: string): Promise<Attachment> {
+    return { id: crypto.randomUUID(), kind: "file", name, base64 }
+  }
+
   /** Вложения уходят во время хода; в пузыре: картинки байтами или путём, файлы именами. */
   async prepare(_c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null> {
     if (!text.trim() && !attachments.length) return null

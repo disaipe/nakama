@@ -300,6 +300,7 @@ pub fn run() {
             acp::agents_list_dir,
             acp::agents_read_image,
             acp::agents_read_text,
+            acp::agents_save_file,
             acp::agents_open_file,
             acp::agents_open_folder,
             acp::agents_catalog,

@@ -26,6 +26,7 @@ nakama-files.workspace = true
 # На Android: Keystore (SecretsPlugin.kt в gen/android).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 sync-client = { workspace = true, features = ["tauri", "keyring"] }
+base64.workspace = true
 
 # HTTPS на Android: reqwest проверяет сертификаты через системное хранилище
 # (rustls-platform-verifier), которому нужен контекст приложения из JVM (android.rs).

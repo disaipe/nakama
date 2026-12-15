@@ -501,3 +501,28 @@ export function interimSteps(items: readonly Item[], view: { tools: boolean; rea
   flush()
   return out
 }
+
+/**
+ * Ход работы на телефоне (`foldSteps`): в каждом ходе все вызовы инструментов и промежуточные
+ * реплики, кроме итогового ответа хода (последняя реплика с текстом), картинок, исхода и ошибки.
+ * Так «Ход работы» раскрывается списком инструментов, а итог хода виден сообщением.
+ */
+export function turnWork(items: readonly Item[]): Set<string> {
+  const out = new Set<string>()
+  let turn: (AssistantItem | ToolItem)[] = []
+  const flush = () => {
+    const final = [...turn].reverse().find((it) => it.kind === "assistant")
+    for (const it of turn) {
+      if (it === final) continue
+      if (it.kind === "assistant" && (it.images?.length || it.outcome || it.error)) continue
+      out.add(it.id)
+    }
+    turn = []
+  }
+  for (const it of items) {
+    if (it.kind === "user" || it.kind === "machine") flush()
+    else if (it.kind === "tool" || (it.kind === "assistant" && it.text.trim())) turn.push(it)
+  }
+  flush()
+  return out
+}

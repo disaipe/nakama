@@ -8,7 +8,8 @@ import { toasts } from "./ctx"
 import { t } from "./i18n"
 import { ghost } from "./ui"
 
-export function Header({ title, onBack, children }: { title: string; onBack?: () => void; children?: ReactNode }) {
+/** Шапка экрана: заголовок, под ним необязательная строка (`subtitle`: хост и агент сессии). */
+export function Header({ title, subtitle, onBack, children }: { title: string; subtitle?: ReactNode; onBack?: () => void; children?: ReactNode }) {
   return (
     <header className="safe-top shrink-0 border-b">
       <div className="flex h-14 items-center gap-1 px-2">
@@ -17,7 +18,16 @@ export function Header({ title, onBack, children }: { title: string; onBack?: ()
             <ChevronLeft className="size-5" />
           </button>
         )}
-        <h1 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
+        {subtitle ? (
+          <div className="min-w-0 flex-1 px-2 leading-tight">
+            <h1 className="truncate text-base font-semibold">{title}</h1>
+            <div className="truncate text-xs text-muted-foreground" data-testid="header-subtitle">
+              {subtitle}
+            </div>
+          </div>
+        ) : (
+          <h1 className="min-w-0 flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
+        )}
         {children}
       </div>
     </header>

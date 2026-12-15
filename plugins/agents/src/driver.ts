@@ -122,6 +122,8 @@ export interface DriverHost {
   retitle(key: string): void
   /** Чат сессии (заводится, если его нет). */
   chat(key: string): Chat
+  /** Процесс агента завершился: открытые сессии жили в нём, новый процесс поднимет их заново. */
+  lost(agent: string): void
   /** История сессии заново (после сжатия, отката). */
   reopen(key: string, keep?: boolean): Promise<void>
   /** Просьба команды к окну чата: текст в поле ввода или окно выбора модели. */
@@ -181,6 +183,12 @@ export interface AgentDriver {
   formConfig?(agent: string): AcpConfigOption[] | null
   /** Блоки сообщения; `null`: отправить нельзя (причину драйвер уже показал). */
   prepare(c: AgentConn, text: string, attachments: Attachment[]): Promise<PreparedPrompt | null>
+  /**
+   * Файл с телефона (байты, base64) вложением сообщения в сессии с папкой `cwd`. ACP: файл
+   * пишется в `<cwd>/.nakama/inbox/<день>/` через ядро и уходит агенту ссылкой; Hermes: байтами,
+   * gateway кладёт его в папку сессии сам.
+   */
+  attachFile(agent: string, cwd: string, name: string, base64: string): Promise<Attachment>
   /**
    * Сообщение `item` в ленту и ход: у `ownQueue` до приёма агентом, иначе до конца хода.
    * `how: "queue"`: во время хода явно в очередь (кнопка), иначе по `busyMode`.

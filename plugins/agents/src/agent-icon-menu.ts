@@ -3,7 +3,7 @@ import { createElement } from "react"
 import type { IconComponent } from "@nakama/plugin-api"
 import { cn } from "cn"
 
-import { AgentIcon } from "./agent-icon.tsx"
+import { AgentIcon } from "@nakama/agent-chat/agent-icon.tsx"
 
 export function agentIconComponent(source: string | null | undefined, name: string, tag?: string): IconComponent {
   return function Icon({ className }: { className?: string }) {

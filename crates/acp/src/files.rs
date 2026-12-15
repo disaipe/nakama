@@ -219,6 +219,105 @@ impl FileGrants {
         Ok(real)
     }
 
+    /// Записать новый файл (вложение с телефона) внутри папок сессий плагина: путь абсолютный,
+    /// без `.` и `..`, имя не скрытое; недостающие папки создаются, проверка после
+    /// `canonicalize` до и после создания (ссылка наружу не пройдёт). Существующий файл не
+    /// перезаписывается: имя получает « (2)», « (3)»… Ответ: настоящий путь записанного файла.
+    pub fn save_file(&self, plugin: &str, path: &str, data: &str) -> Result<String> {
+        use base64::Engine as _;
+        let p = Path::new(path);
+        if !p.is_absolute() {
+            return Err(AgentError::new(
+                ErrorCode::Invalid,
+                "the path must be absolute",
+            ));
+        }
+        if p.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )
+        }) {
+            return Err(AgentError::new(
+                ErrorCode::Invalid,
+                "the path must not contain . or ..",
+            ));
+        }
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty() && !n.starts_with('.') && n.len() <= 255)
+            .filter(|n| !n.chars().any(char::is_control))
+            .ok_or_else(|| AgentError::new(ErrorCode::Invalid, "invalid file name"))?;
+        let parent = p
+            .parent()
+            .ok_or_else(|| AgentError::new(ErrorCode::Invalid, "no parent folder"))?;
+        // Ближайшая существующая папка над файлом: внутри папок сессий.
+        let mut existing = parent;
+        while !existing.exists() {
+            existing = existing
+                .parent()
+                .ok_or_else(|| denied("the file is outside the agent's session folders"))?;
+        }
+        let real = fs::canonicalize(existing)
+            .map_err(|e| AgentError::new(ErrorCode::Io, format!("{}: {e}", existing.display())))?;
+        if !self.in_session_dirs(plugin, &real) {
+            return Err(denied("the file is outside the agent's session folders"));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| AgentError::new(ErrorCode::Invalid, "the content is not base64"))?;
+        if bytes.len() as u64 > MAX_SAVE {
+            return Err(AgentError::new(ErrorCode::Invalid, "file is over 20 MB"));
+        }
+        fs::create_dir_all(parent)
+            .map_err(|e| AgentError::new(ErrorCode::Io, format!("{}: {e}", parent.display())))?;
+        let dir = fs::canonicalize(parent)
+            .map_err(|e| AgentError::new(ErrorCode::Io, format!("{}: {e}", parent.display())))?;
+        if !self.in_session_dirs(plugin, &dir) || !dir.is_dir() {
+            return Err(denied("the file is outside the agent's session folders"));
+        }
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i..]),
+            _ => (name, ""),
+        };
+        for n in 1..=1000 {
+            let candidate = if n == 1 {
+                name.to_string()
+            } else {
+                format!("{stem} ({n}){ext}")
+            };
+            let file = dir.join(&candidate);
+            let mut out = match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file)
+            {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => {
+                    return Err(AgentError::new(
+                        ErrorCode::Io,
+                        format!("{}: {e}", file.display()),
+                    ));
+                }
+            };
+            use std::io::Write as _;
+            if let Err(e) = out.write_all(&bytes).and_then(|_| out.sync_all()) {
+                let _ = fs::remove_file(&file);
+                return Err(AgentError::new(
+                    ErrorCode::Io,
+                    format!("{}: {e}", file.display()),
+                ));
+            }
+            return Ok(file.display().to_string());
+        }
+        Err(AgentError::new(
+            ErrorCode::Io,
+            "too many files with this name",
+        ))
+    }
+
     /// Папка для файлового менеджера: существующий каталог внутри папок сессий плагина.
     pub fn folder_to_open(&self, plugin: &str, path: &str) -> Result<PathBuf> {
         let real = canonical(path)?;
@@ -241,6 +340,8 @@ pub struct TextFile {
 
 /// Наибольший текстовый файл для просмотра.
 const MAX_TEXT: u64 = 2 << 20;
+/// Наибольший записываемый файл (вложение с телефона меньше: 2,9 МБ).
+const MAX_SAVE: u64 = 20 << 20;
 
 #[cfg(test)]
 mod tests {
@@ -483,6 +584,79 @@ mod tests {
                 .code,
             ErrorCode::Denied
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn saves_new_files_only_inside_session_folders() {
+        use base64::Engine as _;
+        let root = tmp("save");
+        let work = root.join("work");
+        fs::create_dir_all(&work).unwrap();
+        fs::create_dir_all(root.join("outside")).unwrap();
+        let g = FileGrants::default();
+        let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+        let inbox = work.join(".nakama/inbox/2026-12-10");
+        let path = inbox.join("notes.txt").display().to_string();
+        // До сессии: нельзя.
+        assert_eq!(
+            g.save_file("p", &path, &b64("a")).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        g.grant_session_dirs("p", &json!({ "cwd": work.display().to_string() }));
+        // Папки создаются, файл пишется, повтор того же имени не затирает прежний.
+        let first = g.save_file("p", &path, &b64("one")).unwrap();
+        assert!(first.ends_with("/work/.nakama/inbox/2026-12-10/notes.txt"));
+        assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+        let second = g.save_file("p", &path, &b64("two")).unwrap();
+        assert!(second.ends_with("/notes (2).txt"));
+        assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+        assert_eq!(fs::read_to_string(&second).unwrap(), "two");
+        let bare = g
+            .save_file("p", &inbox.join("README").display().to_string(), &b64("r"))
+            .unwrap();
+        assert!(bare.ends_with("/README"));
+        // Вне папки сессии, через `..`, скрытое имя, относительный путь, не base64, другой плагин.
+        let outside = root.join("outside/x.txt").display().to_string();
+        assert_eq!(
+            g.save_file("p", &outside, &b64("x")).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        assert!(!root.join("outside/x.txt").exists());
+        let up = format!("{}/../outside/y.txt", work.display());
+        assert_eq!(
+            g.save_file("p", &up, &b64("x")).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.save_file("p", &inbox.join(".env").display().to_string(), &b64("x"))
+                .unwrap_err()
+                .code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.save_file("p", "work/a.txt", &b64("x")).unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.save_file("p", &path, "не base64").unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert_eq!(
+            g.save_file("q", &path, &b64("x")).unwrap_err().code,
+            ErrorCode::Denied
+        );
+        // Ссылка внутри папки сессии, ведущая наружу: нельзя.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("outside"), work.join("out")).unwrap();
+            let via = work.join("out/sub/z.txt").display().to_string();
+            assert_eq!(
+                g.save_file("p", &via, &b64("x")).unwrap_err().code,
+                ErrorCode::Denied
+            );
+            assert!(!root.join("outside/sub").exists());
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }

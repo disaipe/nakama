@@ -22,6 +22,7 @@ import {
 } from "@nakama/agent-chat/acp-chat.ts"
 import { imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, type PromptPart } from "@nakama/agent-chat/acp-input.ts"
 import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { cleanFileName, inboxDir } from "@nakama/agent-chat/companion-model.ts"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import { resolveSessionPath } from "@nakama/agent-chat/path-links.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
@@ -147,6 +148,12 @@ export class AcpDriver implements AgentDriver {
     }
     const prompt = promptBlocks(text, parts, caps)
     return prompt.length ? { prompt, images, files, text, attachments } : null
+  }
+
+  /** Файл с телефона: в папку вложений сессии (ядро проверяет, что она внутри папки сессии), агенту ссылкой. */
+  async attachFile(_agent: string, cwd: string, name: string, base64: string): Promise<Attachment> {
+    const path = await this.ctx.agents.saveFile(`${inboxDir(cwd, new Date())}/${cleanFileName(name)}`, base64)
+    return { id: crypto.randomUUID(), kind: "file", name: path.split("/").pop() || name, path }
   }
 
   /** Ход: сообщение в ленту, `session/prompt` до конца хода (ACP держит ответ весь ход). */
@@ -310,7 +317,11 @@ export class AcpDriver implements AgentDriver {
     c.wired = true
     const agent = c.id
     this.ctx.agents.onStatus(agent, (s) => {
+      const was = c.connected
       c.status = s
+      // Процесс завершился (упал, переустановлен, остановлен из командной строки хоста):
+      // сессии прежнего процесса новый процесс сам не знает, их нужно загрузить заново.
+      if (was && !c.connected) this.host.lost(agent)
       this.host.changed()
     })
     this.ctx.agents.onEvent(agent, (e) => {

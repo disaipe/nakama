@@ -1,5 +1,5 @@
 import { definePlugin } from "@nakama/plugin-api"
-import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon, WandSparklesIcon } from "lucide-react"
+import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon, SmartphoneIcon, WandSparklesIcon } from "lucide-react"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
 import { CronPage } from "@nakama/agent-chat/hermes/cron-page.tsx"
 import { cronBadge as cronBadgeOf } from "@nakama/agent-chat/hermes/cron-model.ts"
@@ -15,11 +15,14 @@ import { activeSession, createFilesSection, createSessionInfo, createWorkSection
 import { workMemory } from "@nakama/agent-chat/work.ts"
 import { CHAT_STATE_KEYS } from "@nakama/agent-chat/session-tree.ts"
 import { createSessionsSection } from "./sessions-section.tsx"
+import { COMPANION_STATE_KEYS, PhoneLink } from "./companion.ts"
+import { PhonePage } from "./phone-page.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
-import { AGENTS_PAGE, AGENTS_STATE_KEYS, AgentsStore, CHAT_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
+import { AGENTS_PAGE, AGENTS_STATE_KEYS, AgentsStore, CHAT_PAGE, PHONE_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
 import { UNLOAD_AFTER_DEFAULT, UNLOAD_AFTER_KEY } from "./unload.ts"
 
 let store: AgentsStore | null = null
+let phone: PhoneLink | null = null
 
 export default definePlugin({
   activate(ctx) {
@@ -27,9 +30,9 @@ export default definePlugin({
     ctx.i18n.addTranslations(agentChatTranslations)
     ctx.i18n.addTranslations(translations)
     const t = (key: string) => () => ctx.i18n.t(key)
-    // Состояние вида (свёрнутые группы, черновики, отметки прочтения, последняя папка) прежние
-    // версии хранили в настройках: переезжает в `ctx.state`.
-    ctx.state.moveFromSettings([...CHAT_STATE_KEYS, ...AGENTS_STATE_KEYS])
+    // Состояние вида (свёрнутые группы, черновики, отметки прочтения, последняя папка, журнал
+    // связи с телефоном) прежние версии хранили в настройках: переезжает в `ctx.state`.
+    ctx.state.moveFromSettings([...CHAT_STATE_KEYS, ...AGENTS_STATE_KEYS, ...COMPANION_STATE_KEYS])
     const s = new AgentsStore(ctx)
     store = s
     s.init()
@@ -77,7 +80,7 @@ export default definePlugin({
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE, section: true })
     // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes), «Агенты» (настройка агентов) и «Навыки».
-    // Эти страницы: самостоятельные разделы (`section`), не вкладки.
+    // Эти страницы и «Телефон»: самостоятельные разделы (`section`), не вкладки.
     const cron = cronHost(ctx, s)
     ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE, section: true })
     /** Отметка «Расписания»: число активных задач, точка при ошибке последнего запуска. */
@@ -97,6 +100,12 @@ export default definePlugin({
     // «Навыки»: опись навыков всех агентов компьютера (только просмотр).
     ctx.pages.register({ id: SKILLS_PAGE, title: t("skills.title"), component: createSkillsPage(ctx), space: SPACE, section: true })
     ctx.sidebar.addItem({ id: "skills", title: t("skills.title"), icon: WandSparklesIcon, page: SKILLS_PAGE, space: SPACE, slot: "footer", order: 30 })
+    // «Телефон»: связь с телефоном через канал компаньона (docs/plans/agent-companion.md).
+    const link = new PhoneLink(ctx, s)
+    phone = link
+    void link.init()
+    ctx.pages.register({ id: PHONE_PAGE, title: t("phone.title"), component: () => <PhonePage ctx={ctx} store={s} link={link} />, space: SPACE, section: true })
+    ctx.sidebar.addItem({ id: "phone", title: t("phone.title"), icon: SmartphoneIcon, page: PHONE_PAGE, space: SPACE, slot: "footer", order: 40 })
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()
     ctx.onDispose(
@@ -171,6 +180,8 @@ export default definePlugin({
     start()
   },
   deactivate() {
+    phone?.dispose()
+    phone = null
     store?.dispose()
     store = null
   },

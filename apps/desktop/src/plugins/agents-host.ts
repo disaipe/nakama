@@ -201,6 +201,7 @@ export function createAgents({ id, name, track, guard, confirm }: Deps): PluginA
     listDir: (path) => call<{ name: string; dir: boolean }[]>("agents_list_dir", { plugin: id, path }),
     readImage: (path) => call<string>("agents_read_image", { plugin: id, path }),
     readText: (path) => call<{ path: string; text: string }>("agents_read_text", { plugin: id, path }),
+    saveFile: (path, base64) => call<string>("agents_save_file", { plugin: id, path, data: base64 }),
     openFile: (path) => call<void>("agents_open_file", { plugin: id, path }),
     openFolder: (path) => call<void>("agents_open_folder", { plugin: id, path }),
     catalog: (options) => catalog(options?.refresh ?? false),

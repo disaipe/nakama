@@ -13,7 +13,7 @@ import { ArrowDownWideNarrowIcon, ChevronRightIcon, CopyIcon, FileTextIcon, Pane
 import { Button } from "@nakama/agent-chat/ui/button.tsx"
 import { Input } from "@nakama/agent-chat/ui/input.tsx"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
-import { AgentIcon } from "./agent-icon.tsx"
+import { AgentIcon } from "@nakama/agent-chat/agent-icon.tsx"
 import { SKILL_AGENTS, groupSkills, selectSkills, skillStats, type SkillFilter, type SkillGroup, type SkillSort } from "./skills-model.ts"
 
 type T = ReturnType<typeof useT>
