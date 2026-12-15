@@ -2,12 +2,12 @@
 import type { PluginContext } from "@nakama/plugin-api"
 import { syntaxTree } from "@codemirror/language"
 import { StateField, type EditorState, type Extension } from "@codemirror/state"
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view"
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view"
 
 import type { Assets } from "./assets"
 import type { FileRef } from "./document"
 import { isExternal, resolveRelative, stripUrl } from "./paths"
-import { imageRefs, resolveWiki, type ImageRef } from "./wiki"
+import { imageRefs, imagesAnchor, resolveWiki, type ImageRef } from "./wiki"
 
 export interface ImageSource {
   /** Адрес для `<img>`; `null`: файл не найден. */
@@ -106,11 +106,47 @@ function build(state: EditorState, source: ImageSource): DecorationSet {
   )
 }
 
+/** Левый отступ блоков картинок: до начала текста их строки или пункта списка (замер по экрану: табы, маркеры Live Preview). */
+const indentImages = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.measure(view)
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged || u.geometryChanged || u.selectionSet || u.transactions.length) this.measure(u.view)
+    }
+    measure(view: EditorView) {
+      view.requestMeasure({
+        key: this,
+        read: () => {
+          const text = view.state.sliceDoc()
+          const tree = syntaxTree(view.state)
+          return [...view.contentDOM.querySelectorAll<HTMLElement>("[data-ml-editor-images]")].map((box) => {
+            const line = view.state.doc.lineAt(view.posAtDOM(box))
+            const at = view.coordsAtPos(imagesAnchor(text, line.from, tree), 1)
+            const margin = parseFloat(box.style.marginLeft) || 0
+            // Край блока без отступа; текст строки и картинки сдвинуты внутрь на одинаковые 2px.
+            const left = box.getBoundingClientRect().left - margin
+            return { box, indent: at ? Math.max(0, Math.round(at.left - left - 2)) : 0 }
+          })
+        },
+        write: (all) => {
+          for (const { box, indent } of all) {
+            const value = indent > 1 ? `${indent}px` : ""
+            if (box.style.marginLeft !== value) box.style.marginLeft = value
+          }
+        },
+      })
+    }
+  },
+)
+
 export function editorImages(source: ImageSource): Extension {
-  return StateField.define<DecorationSet>({
+  const field = StateField.define<DecorationSet>({
     create: (state) => build(state, source),
     // Разбор дошёл до новой части документа (он идёт по частям): картинки ниже появляются.
     update: (deco, tr) => (tr.docChanged || syntaxTree(tr.startState) !== syntaxTree(tr.state) ? build(tr.state, source) : deco),
     provide: (field) => EditorView.decorations.from(field),
   })
+  return [field, indentImages]
 }

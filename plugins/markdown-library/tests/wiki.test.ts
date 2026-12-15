@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { markdownLanguage } from "@codemirror/lang-markdown"
 import { fromMarkdown } from "mdast-util-from-markdown"
 
-import { embedSize, imageRefs, parseWiki, remarkWiki, resolveWiki, wikiLabel } from "../src/wiki.ts"
+import { embedSize, imageRefs, imagesAnchor, indentPrefix, parseWiki, remarkWiki, resolveWiki, wikiLabel } from "../src/wiki.ts"
 
 const FILES = [
   "Личное/Машина.md",
@@ -123,4 +123,30 @@ test("remarkWiki: имена с подчёркиваниями не станов
   const nodes = flat(run("![[PvpTN-dJiGiAX5bwCSUAgiBhqs0ilg_l4FfT13O9bkk_.jpg]]"))
   assert.ok(!nodes.some((n) => n.type === "emphasis"))
   assert.equal(nodes.filter((n) => n.type === "image").length, 1)
+})
+
+test("indentPrefix: картинки под строкой начинаются с её текста", () => {
+  const cut = (s: string) => s.slice(0, indentPrefix(s))
+  assert.equal(cut("![](a.png)"), "")
+  assert.equal(cut("text ![](a.png)"), "")
+  assert.equal(cut("    ![](a.png)"), "    ")
+  assert.equal(cut("\t\t![[a.png]]"), "\t\t")
+  assert.equal(cut("- ![](a.png)"), "- ")
+  assert.equal(cut("  * text ![](a.png)"), "  * ")
+  assert.equal(cut("12. ![](a.png)"), "12. ")
+  assert.equal(cut("- [x] ![](a.png)"), "- [x] ")
+  assert.equal(cut("> > - ![](a.png)"), "> > - ")
+  // Без пробела после `-` это не маркер списка.
+  assert.equal(cut("-![](a.png)"), "")
+})
+
+test("imagesAnchor: продолжение пункта списка выравнивается по тексту пункта", () => {
+  const doc = ["Plain", "![](a.png)", "", "- item", "  ![](a.png)", "- ![](a.png)", "\t- [ ] nested", "\t\t![](a.png)", "", "> ![](a.png)", ""].join("\n")
+  const from = (n: number) => doc.split("\n").slice(0, n - 1).join("\n").length + (n > 1 ? 1 : 0)
+  const at = (n: number) => imagesAnchor(doc, from(n))
+  assert.equal(at(2), from(2))
+  assert.equal(at(5), from(4) + 2) // текст «item»
+  assert.equal(at(6), from(6) + 2) // своя строка пункта
+  assert.equal(at(8), from(7) + "\t- [ ] ".length) // текст «nested»
+  assert.equal(at(10), from(10) + 2)
 })

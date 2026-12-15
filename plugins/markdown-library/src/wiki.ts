@@ -217,3 +217,26 @@ export function remarkWiki(options: { resolve: (target: string) => string | null
   }
   return () => (tree: MdNode) => walk(tree)
 }
+
+/**
+ * Длина начала строки до её текста: отступ, `>` цитат, маркер списка и флажок задачи.
+ * Картинки под строкой начинаются там же, где текст строки.
+ */
+export function indentPrefix(text: string): number {
+  return /^(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]+)?/.exec(text)![0].length
+}
+
+/**
+ * Позиция, с которой начинаются картинки под строкой, начинающейся с `lineFrom`: начало её текста,
+ * а для продолжения пункта списка (строка пункта без своего маркера): начало текста пункта.
+ */
+export function imagesAnchor(text: string, lineFrom: number, tree: MarkdownTree = markdownLanguage.parser.parse(text)): number {
+  const lineText = (from: number) => text.slice(from, (text.indexOf("\n", from) + 1 || text.length + 1) - 1)
+  const own = lineFrom + indentPrefix(lineText(lineFrom))
+  for (let n: ReturnType<MarkdownTree["resolveInner"]> | null = tree.resolveInner(own, 1); n; n = n.parent) {
+    if (n.name !== "ListItem") continue
+    const first = text.lastIndexOf("\n", n.from - 1) + 1
+    return first === lineFrom ? own : first + indentPrefix(lineText(first))
+  }
+  return own
+}
