@@ -316,8 +316,11 @@ impl Tmux {
         // Команда несколькими аргументами: tmux запускает её сам, без оболочки (одну
         // строку он отдал бы `sh -c`, а bash без интерактивности стирает, например, PS1).
         // Окружение профиля через `env`: так аргументов всегда больше одного.
+        // `SHELL` тоже через `env`: tmux ставит в него свой `default-shell` (/bin/sh) поверх
+        // `-e`, и `:sh` в vim, подоболочка mc и т. п. открыли бы sh. Профиль может его заменить.
         out.push("--".into());
         out.push("env".into());
+        out.push(format!("SHELL={}", crate::terminal::login_shell()));
         out.extend(env.iter().map(|(k, v)| format!("{k}={v}")));
         out.extend(argv.iter().cloned());
         out
@@ -414,9 +417,53 @@ pub(crate) mod tests {
             ["tmux", "-S", "/d/tmux.sock", "-f", "/d/tmux.conf"]
         );
         let tail = &argv[argv.iter().position(|a| a == "--").unwrap()..];
+        let shell = format!("SHELL={}", crate::terminal::login_shell());
         assert_eq!(
             tail,
-            ["--", "env", "A=1 2", "/bin/my sh", "-c", "echo 'hi'"]
+            [
+                "--",
+                "env",
+                &shell,
+                "A=1 2",
+                "/bin/my sh",
+                "-c",
+                "echo 'hi'"
+            ]
         );
+    }
+
+    #[test]
+    fn new_session_keeps_user_shell() {
+        if version().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let t = Tmux::new(dir.path());
+        t.prepare().unwrap();
+        let out = dir.path().join("shell.txt");
+        let script = format!("printf %s \"$SHELL\" > '{}'", out.display());
+        let mut argv = t.new_session(
+            "terminal_sh",
+            dir.path(),
+            80,
+            24,
+            &BTreeMap::new(),
+            &["/bin/sh".into(), "-c".into(), script],
+        );
+        // Клиент без терминала: сеанс создаётся отсоединённым.
+        let at = argv.iter().position(|a| a == "new-session").unwrap();
+        argv.insert(at + 1, "-d".into());
+        let ok = Command::new(&argv[0]).args(&argv[1..]).status().unwrap();
+        assert!(ok.success());
+        let mut got = String::new();
+        for _ in 0..50 {
+            got = std::fs::read_to_string(&out).unwrap_or_default();
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = t.run(&["kill-server"]);
+        assert_eq!(got, crate::terminal::login_shell());
     }
 }

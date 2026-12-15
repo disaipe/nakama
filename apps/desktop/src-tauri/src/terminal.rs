@@ -226,7 +226,7 @@ pub struct Profiles {
 }
 
 /// Оболочка пользователя: `$SHELL`, иначе `/bin/sh`.
-fn login_shell() -> String {
+pub(crate) fn login_shell() -> String {
     std::env::var("SHELL")
         .ok()
         .filter(|s| !s.trim().is_empty())
