@@ -4,12 +4,13 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { pluginTheme } from "./scripts/plugin-theme";
+import { noE2eInBuild } from "../../scripts/no-e2e-in-build";
 
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss(), pluginTheme(
+  plugins: [react(), tailwindcss(), noE2eInBuild(), pluginTheme(
       path.resolve(import.meta.dirname, "src/index.css"),
       path.resolve(import.meta.dirname, "../../packages/plugin-api/theme.css"),
     )],
