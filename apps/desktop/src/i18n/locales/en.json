@@ -24,8 +24,6 @@
   },
   "plugins": {
     "group": "Plugins",
-    "manage": "Plugins",
-    "title": "Plugins",
     "folder": "Folder:",
     "rescan": "Rescan",
     "enabledOnly": "Enabled only",
@@ -82,6 +80,7 @@
     "title": "Settings",
     "app": "Application",
     "plugins": "Plugins",
+    "pluginSettings": "Plugin settings",
     "description": "Application and plugin settings.",
     "tabOpenStyle": "Opening tabs",
     "tabOpenStyleOption": {

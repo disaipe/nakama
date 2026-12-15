@@ -22,9 +22,7 @@ import {
   disable,
   enable,
   hostState,
-  navigate,
   openSettings,
-  pluginInfoPage,
   plugins,
   pluginsDir,
   refresh,
@@ -49,7 +47,8 @@ const statusVariant: Record<PluginStatus, "default" | "secondary" | "destructive
   invalid: "destructive",
 }
 
-export function PluginManagerPage() {
+/** Менеджер плагинов: раздел «Плагины» окна «Настройки». `onInfo`: открыть описание (README) плагина. */
+export function PluginManager({ onInfo }: { onInfo: (pluginId: string) => void }) {
   const { t } = useTranslation()
   const host = useStore(hostState)
   const list = useStore(plugins)
@@ -68,12 +67,11 @@ export function PluginManagerPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4" data-testid="plugin-manager">
+    <div className="flex flex-col gap-4" data-testid="plugin-manager">
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold">{t("plugins.title")}</h1>
+        <div className="min-w-0">
           {dir && (
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm break-all text-muted-foreground">
               {t("plugins.folder")} <code className="rounded bg-muted px-1 py-0.5 text-xs">{dir}</code>
             </p>
           )}
@@ -161,7 +159,7 @@ export function PluginManagerPage() {
                 {(p.hasReadme || hasSettings) && (
                   <div className="flex gap-2">
                     {p.hasReadme && (
-                      <Button variant="outline" size="sm" data-plugin-info-open={p.id} onClick={() => navigate(pluginInfoPage(p.id))}>
+                      <Button variant="outline" size="sm" data-plugin-info-open={p.id} onClick={() => onInfo(p.id)}>
                         <BookOpenIcon />
                         {t("plugins.details")}
                       </Button>

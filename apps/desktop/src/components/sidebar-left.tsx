@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useTranslation } from "react-i18next"
-import { BlocksIcon, Settings2Icon } from "lucide-react"
+import { Settings2Icon } from "lucide-react"
 
 import { NavSecondary } from "@/components/nav-secondary"
 import {
@@ -12,7 +12,7 @@ import {
 import { ResizeHandle } from "@/components/resize-handle"
 import { leftWidth, PANEL_DEFAULT, PANEL_MIN } from "@/lib/panel-sizes"
 import { useStore } from "@/lib/use-store"
-import { currentPage, navigate, openSettings, pluginInfoId, PLUGINS_PAGE, settingsDialog } from "@/plugins/host"
+import { openSettings, settingsDialog } from "@/plugins/host"
 import { PluginFooterItems, PluginSidebarGroup } from "@/plugins/ui/plugin-sidebar-group"
 import { PluginSidebarSections } from "@/plugins/ui/plugin-sidebar-sections"
 
@@ -22,20 +22,11 @@ export function SidebarLeft({
   ...props
 }: React.ComponentProps<typeof Sidebar> & { width: number; maxWidth: number }) {
   const { t } = useTranslation()
-  const page = useStore(currentPage)
   const settingsOpen = useStore(settingsDialog).open
   // Свёрнутая панель уехала за край, а ручка осталась бы у края окна и меняла ширину вслепую.
   const collapsed = useSidebar().state === "collapsed"
 
   const navSecondary = [
-    {
-      title: t("plugins.manage"),
-      icon: <BlocksIcon />,
-      // Описание плагина открывается из менеджера: пункт остаётся подсвеченным.
-      isActive: page === PLUGINS_PAGE || pluginInfoId(page) !== null,
-      onSelect: () => navigate(PLUGINS_PAGE),
-      testId: "open-plugin-manager",
-    },
     {
       title: t("nav.settings"),
       icon: <Settings2Icon />,
@@ -48,7 +39,7 @@ export function SidebarLeft({
   return (
     // Панель под верхней полосой (переключатель пространств в ней, ячейкой шириной с панель).
     <Sidebar className="top-(--app-header) h-auto border-r-0" data-app-sidebar="left" {...props}>
-      {/* Прокручиваются только секции и пункты; нижнее меню (пункты плагинов, «Плагины», «Настройки») всегда внизу. */}
+      {/* Прокручиваются только секции и пункты; нижнее меню (пункты плагинов, «Настройки»; менеджер плагинов: раздел «Плагины» в них) всегда внизу. */}
       <SidebarContent>
         <PluginSidebarSections />
         <PluginSidebarGroup />

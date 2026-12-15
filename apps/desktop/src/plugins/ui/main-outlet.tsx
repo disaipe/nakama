@@ -2,16 +2,14 @@ import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 import { PagePlaceContext, type PagePlace } from "@nakama/plugin-api"
 
-import { currentPage, FILE_PAGE, pages, pluginInfoId, PLUGINS_PAGE } from "../host"
+import { currentPage, FILE_PAGE, pages } from "../host"
 import { FilePage } from "@/file-page/file-page"
 import type { Group, Tab } from "../tabs"
 import { PluginBoundary } from "./plugin-boundary"
-import { PluginInfoPage } from "./plugin-info-page"
-import { PluginManagerPage } from "./plugin-manager-page"
 import { useStore } from "@/lib/use-store"
 
 /**
- * Страница группы вкладок: главная, менеджер плагинов, описание плагина или страница плагина.
+ * Страница группы вкладок: главная, «Файл» ядра или страница плагина.
  * Странице плагина ядро даёт её место (`PagePlaceContext`): ресурс своей вкладки, группу и фокус.
  * Без вкладок в левой группе показывается страница пространства по умолчанию (`currentPage`) или главная.
  */
@@ -38,10 +36,7 @@ export function GroupOutlet({
   const place = useMemo<PagePlace>(() => ({ resource, group, focused, primary }), [resource, group, focused, primary])
 
   if (page === null) return <>{home}</>
-  if (page === PLUGINS_PAGE) return <PluginManagerPage />
   if (page === FILE_PAGE) return resource ? <FilePage key={resource} path={resource} focused={focused} /> : null
-  const infoId = pluginInfoId(page)
-  if (infoId) return <PluginInfoPage key={infoId} pluginId={infoId} />
 
   const entry = all.find((p) => p.key === page)
   if (!entry) return <p className="text-sm text-muted-foreground">{t("plugins.pageUnavailable")}</p>

@@ -13,10 +13,7 @@ import {
   guardMenu,
   navigationRevision,
   pages,
-  pluginInfoId,
-  plugins,
   FILE_PAGE,
-  PLUGINS_PAGE,
   reportPluginError,
   resolveLabel,
   selectedSpace,
@@ -57,15 +54,11 @@ import { Spinner } from "@nakama/plugin-api/ui"
 /** Текст вкладки: свой (имя файла) или заголовок страницы. */
 function useTitle(): (tab: Tab) => string {
   const { t } = useTranslation()
-  const list = useStore(plugins)
   const all = useStore(pages)
   useStore(navigationRevision) // заголовок-функция страницы могла измениться
   return (tab) => {
     if (tab.title) return tab.title
-    if (tab.page === PLUGINS_PAGE) return t("plugins.title")
     if (tab.page === FILE_PAGE) return t("file.title")
-    const info = pluginInfoId(tab.page)
-    if (info) return list.find((p) => p.id === info)?.manifest?.name ?? info
     const entry = all.find((p) => p.key === tab.page)
     return entry ? resolveLabel(entry.pluginId, entry.title) : tab.page
   }

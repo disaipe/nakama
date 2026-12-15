@@ -8,8 +8,12 @@
  * на пространство: открытие ресурса из другой группы переходит на его вкладку. Группа в фокусе
  * получает новые вкладки и клавиши вкладок.
  *
- * Открытая страница (`currentPage`): страница активной вкладки группы в фокусе; вкладок нет:
- * страница пространства по умолчанию (или главная).
+ * Открытая страница (`currentPage`): открытый раздел пространства (`PageSpec.section`), иначе
+ * страница активной вкладки группы в фокусе; вкладок нет: страница пространства по умолчанию (или главная).
+ *
+ * Раздел (страница с `section`) вкладкой не бывает: он занимает всю область контента, полоса вкладок
+ * остаётся без выделенной; переход на вкладку или открытие вкладки возвращает к вкладкам. У каждого
+ * пространства свой открытый раздел, он сохраняется вместе с вкладками.
  *
  * У закреплённых общий порядок для всех пространств (`pinOrder`). Настройка `pinnedTabsScope`:
  * `space`: закреплённые видны только в своём пространстве, `all`: во всех, и там они настоящие
@@ -32,15 +36,13 @@ import {
   HOME_SPACE,
   navigationRevision,
   pages,
-  pluginInfoId,
-  PLUGINS_PAGE,
   selectedSpace,
   spaces,
 } from "./host"
 
 export interface Tab {
   id: string
-  /** Полный ключ страницы: `<pluginId>.<pageId>`, `PLUGINS_PAGE`, `pluginInfoPage(id)`. */
+  /** Полный ключ страницы: `<pluginId>.<pageId>` или `FILE_PAGE`. */
   page: string
   /** Ресурс плагина (путь файла); `null`: страница без ресурсов, одна вкладка на страницу. */
   resource: string | null
@@ -67,6 +69,8 @@ interface SpaceTabs {
   ratio?: number
   /** Закреплённые других пространств, показанные здесь в правой группе (id). */
   pinnedRight?: string[]
+  /** Открытый раздел (полный ключ страницы с `section`): показан вместо вкладок. */
+  section?: string
 }
 
 type Closed = Omit<Tab, "id" | "pinned" | "preview"> & { index: number }
@@ -157,7 +161,23 @@ let seq = 0
 const newId = () => `t${Date.now().toString(36)}${(seq++).toString(36)}`
 
 /** Страница существует сейчас: ядра всегда, плагина, пока он включён. */
-export const pageExists = (page: string) => page === PLUGINS_PAGE || page === FILE_PAGE || pluginInfoId(page) !== null || pages.get().some((p) => p.key === page)
+export const pageExists = (page: string) => page === FILE_PAGE || pages.get().some((p) => p.key === page)
+
+/** Страница открывается разделом, а не вкладкой (`PageSpec.section`). */
+const isSection = (page: string) => pages.get().some((p) => p.key === page && p.section)
+
+/** Открытый раздел пространства (страница есть сейчас) или `null`. */
+export function openSection(space = activeSpace()): string | null {
+  const page = setOf(space).section
+  return page && isSection(page) ? page : null
+}
+
+/** Без открытого раздела: вкладки снова на экране. */
+function withoutSection(set: SpaceTabs): SpaceTabs {
+  if (set.section === undefined) return set
+  const { section: _, ...rest } = set
+  return rest
+}
 
 /** Пространство страницы; у страниц ядра своего нет: они открываются в текущем. */
 const spaceOfPage = (page: string) => pages.get().find((p) => p.key === page)?.space ?? null
@@ -246,7 +266,9 @@ export function focusedGroup(space = activeSpace()): Group {
 /** Доля ширины левой группы. */
 export const splitRatio = (space = activeSpace()) => setOf(space).ratio ?? 0.5
 
+/** Активная вкладка группы; открыт раздел: `null` (вкладки не на экране). */
 export function activeTab(space = activeSpace(), group: Group = focusedGroup(space)): Tab | null {
+  if (openSection(space)) return null
   const id = activeOf(setOf(space), group)
   return visibleTabs(space, group).find((t) => t.id === id) ?? null
 }
@@ -306,12 +328,29 @@ function update(space: string, fn: (set: SpaceTabs) => SpaceTabs) {
   sync()
 }
 
-/** Открытая страница определяется по активной вкладке открытого пространства. */
+/**
+ * Вкладки страниц-разделов (сохранённые до того, как страница стала разделом) удаляются из всех
+ * пространств: раздел вкладкой не бывает.
+ */
+function dropSectionTabs() {
+  const all = tabState.get()
+  let next: Record<string, SpaceTabs> | null = null
+  for (const [space, set] of Object.entries(all)) {
+    if (!set.tabs.some((t) => isSection(t.page))) continue
+    next ??= { ...all }
+    next[space] = normalize(space, { ...set, tabs: set.tabs.filter((t) => !isSection(t.page)) })
+  }
+  if (next) tabState.set(next)
+}
+
+/** Открытая страница: открытый раздел, иначе страница активной вкладки открытого пространства. */
 export function sync() {
+  dropSectionTabs()
   const space = activeSpace()
+  const section = openSection(space)
   const tab = activeTab(space)
   const fallback = spaces.get().find((s) => s.key === space)?.page ?? null
-  const page = tab ? tab.page : fallback !== null && pageExists(fallback) ? fallback : null
+  const page = section ?? (tab ? tab.page : fallback !== null && pageExists(fallback) ? fallback : null)
   currentPage.set(page)
   navigationRevision.update((n) => n + 1)
   tabsRevision.update((n) => n + 1)
@@ -347,13 +386,20 @@ export interface OpenSpec {
 export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpenOptions = {}) {
   const resource = spec.resource ?? null
   const current = activeSpace()
+  // Раздел: на всю область контента своего пространства, без вкладки.
+  if (isSection(spec.page)) {
+    const space = spaceOfPage(spec.page) ?? current
+    if (space !== current) selectedSpace.set(space)
+    update(space, (set) => ({ ...set, section: spec.page }))
+    return
+  }
   // Закреплённая другого пространства, видимая здесь, переход на неё здесь, второй вкладки нет.
   const foreign = where.space === "page" ? undefined : foreignPinned(current).find((t) => t.page === spec.page && t.resource === resource)
   if (foreign) {
     if (resource !== null && (spec.title !== undefined || spec.tooltip !== undefined)) describeTab(spec.page, resource, { title: spec.title, tooltip: spec.tooltip })
     const focus = focusedGroup(current)
     const g: Group = where.side ? (isSplit(current) ? (focus === 1 ? 0 : 1) : 1) : shownGroup(foreign, current)
-    update(current, (set) => ({ ...withActive(placeForeign(set, foreign.id, g), g, foreign.id), focus: g }))
+    update(current, (set) => ({ ...withActive(placeForeign(withoutSection(set), foreign.id, g), g, foreign.id), focus: g }))
     return
   }
   const same = (t: Tab) => t.page === spec.page && t.resource === resource
@@ -381,7 +427,8 @@ export function openTab(spec: OpenSpec, how: TabOpenMode = "keep", where: TabOpe
   const focus = focusedGroup(space)
   const target: Group = where.side ? (isSplit(space) ? (focus === 1 ? 0 : 1) : 1) : where.group ? (where.group === "right" ? 1 : 0) : focus
   const style = tabOpenStyle.get()
-  update(space, (set) => {
+  update(space, (open) => {
+    const set = withoutSection(open)
     const describe = (t: Tab): Tab => ({
       ...t,
       ...(spec.title !== undefined && { title: spec.title }),
@@ -443,7 +490,7 @@ function placeForeign(set: SpaceTabs, id: string, g: Group): SpaceTabs {
 }
 
 /**
- * Перейти на вкладку. Закреплённая другого пространства, видимая здесь, открывается здесь; другая
+ * Перейти на вкладку (открытый раздел закрывается). Закреплённая другого пространства, видимая здесь, открывается здесь; другая
  * вкладка другого пространства в нём.
  */
 export function activate(id: string) {
@@ -451,14 +498,14 @@ export function activate(id: string) {
   const foreign = foreignPinned(current).find((t) => t.id === id)
   if (foreign) {
     const g = shownGroup(foreign, current)
-    update(current, (set) => ({ ...withActive(set, g, id), focus: g }))
+    update(current, (set) => ({ ...withActive(withoutSection(set), g, id), focus: g }))
     return
   }
   const space = tabSpace(id) ?? current
   if (space !== current) selectedSpace.set(space)
   const tab = setOf(space).tabs.find((t) => t.id === id)
   const g = tab ? groupOf(tab) : 0
-  update(space, (set) => ({ ...withActive(set, g, id), focus: g }))
+  update(space, (set) => ({ ...withActive(withoutSection(set), g, id), focus: g }))
 }
 
 /** Фокус на группе (щелчок в её половине). */
@@ -476,7 +523,7 @@ export function focusGroup(g: Group) {
 export function moveToGroup(id: string, g: Group) {
   const current = activeSpace()
   if (foreignPinned(current).some((t) => t.id === id)) {
-    update(current, (set) => ({ ...withActive(placeForeign(set, id, g), g, id), focus: g }))
+    update(current, (set) => ({ ...withActive(placeForeign(withoutSection(set), id, g), g, id), focus: g }))
     return
   }
   const space = tabSpace(id)
@@ -493,7 +540,7 @@ export function moveToGroup(id: string, g: Group) {
       tabs.splice(insertIndex(tabs, activeOf(set, g)), 0, moved)
     }
     if (space !== activeSpace()) return { ...set, tabs }
-    return { ...withActive({ ...set, tabs }, g, id), focus: g }
+    return { ...withActive(withoutSection({ ...set, tabs }), g, id), focus: g }
   })
 }
 
@@ -598,7 +645,8 @@ export function reopenClosed() {
   if (k < 0) return
   const [c] = closed.splice(k, 1)
   const g = focusedGroup(space)
-  update(space, (set) => {
+  update(space, (open) => {
+    const set = withoutSection(open)
     const existing = set.tabs.find((t) => t.page === c.page && t.resource === c.resource)
     if (existing) return { ...withActive(set, groupOf(existing), existing.id), focus: groupOf(existing) }
     const tab: Tab = { id: newId(), page: c.page, resource: c.resource, title: c.title, tooltip: c.tooltip, pinned: false, preview: false, ...(g === 1 && { group: 1 as const }) }

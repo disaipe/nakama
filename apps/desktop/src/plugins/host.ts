@@ -141,6 +141,8 @@ export interface PageEntry {
   space: string
   tabMenu?: (resource: string | null) => MenuItem[]
   folder?: (resource: string | null) => string | null
+  /** Раздел: на всю область контента, без вкладки (`PageSpec.section`). */
+  section?: boolean
 }
 
 /**
@@ -265,19 +267,18 @@ function setSpaceBadge(key: string, badge: SpaceBadge | null) {
 }
 
 /**
- * Открытая страница: `null` это главная, `PLUGINS_PAGE` это менеджер, `pluginInfoPage(id)` это
- * описание плагина, иначе ключ страницы плагина `<pluginId>.<pageId>`.
+ * Открытая страница: `null` это главная, `FILE_PAGE` это «Файл» ядра, иначе ключ страницы плагина
+ * `<pluginId>.<pageId>`.
  */
-export const PLUGINS_PAGE = "core.plugins"
 /** Страница «Файл» ядра: просмотр и правка любого файла; ресурс вкладки: абсолютный путь. */
 export const FILE_PAGE = "core.file"
-const PLUGIN_INFO_PREFIX = "core.plugin-info:"
-export const pluginInfoPage = (id: string) => PLUGIN_INFO_PREFIX + id
-export const pluginInfoId = (page: string | null) =>
-  page?.startsWith(PLUGIN_INFO_PREFIX) ? page.slice(PLUGIN_INFO_PREFIX.length) : null
-/** Диалог «Настройки»: открыт ли и какой раздел: `SETTINGS_APP` или id плагина. */
+/**
+ * Диалог «Настройки»: открыт ли и какой раздел: `SETTINGS_APP`, `SETTINGS_PLUGINS` (менеджер
+ * плагинов) или id плагина. `info`: в разделе «Плагины» открыто описание (README) этого плагина.
+ */
 export const SETTINGS_APP = "app"
-export const settingsDialog = new Store<{ open: boolean; section: string }>({ open: false, section: SETTINGS_APP })
+export const SETTINGS_PLUGINS = "core.plugins"
+export const settingsDialog = new Store<{ open: boolean; section: string; info?: string | null }>({ open: false, section: SETTINGS_APP })
 export const openSettings = (pluginId: string | null = null) =>
   settingsDialog.set({ open: true, section: pluginId ?? SETTINGS_APP })
 /** Меняется, когда файлы плагинов на диске меняются (описание README перечитывается). */
@@ -926,6 +927,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
             space: spaceKey(page.space),
             tabMenu: page.tabMenu,
             folder: page.folder,
+            section: page.section === true,
           }),
         ),
       open: (pageId) => navigate(`${id}.${pageId}`),

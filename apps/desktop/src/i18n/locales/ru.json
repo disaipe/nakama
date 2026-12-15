@@ -24,8 +24,6 @@
   },
   "plugins": {
     "group": "Плагины",
-    "manage": "Плагины",
-    "title": "Плагины",
     "folder": "Папка:",
     "rescan": "Обновить",
     "enabledOnly": "Только включённые",
@@ -82,6 +80,7 @@
     "title": "Настройки",
     "app": "Приложение",
     "plugins": "Плагины",
+    "pluginSettings": "Настройки плагинов",
     "description": "Настройки приложения и плагинов.",
     "tabOpenStyle": "Открытие вкладок",
     "tabOpenStyleOption": {

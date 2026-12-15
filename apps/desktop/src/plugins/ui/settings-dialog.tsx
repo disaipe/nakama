@@ -1,11 +1,12 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react"
 import type { SettingField } from "@nakama/plugin-api"
-import { PuzzleIcon, SlidersHorizontalIcon } from "lucide-react"
+import { BlocksIcon, PuzzleIcon, SlidersHorizontalIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import {
   Breadcrumb,
   BreadcrumbItem,
+  BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
@@ -54,6 +55,7 @@ import {
   reportPluginError,
   resolveLabel,
   SETTINGS_APP,
+  SETTINGS_PLUGINS,
   settingsDialog,
   settingsFields,
   settingsOf,
@@ -61,6 +63,8 @@ import {
   spaces,
 } from "../host"
 import { PluginBoundary } from "./plugin-boundary"
+import { PluginInfo } from "./plugin-info"
+import { PluginManager } from "./plugin-manager"
 
 type Store = ReturnType<typeof settingsOf>
 
@@ -450,12 +454,12 @@ const OVERLAY_SELECTOR =
   "[data-radix-popper-content-wrapper], [role=menu], [role=alertdialog], [data-slot=alert-dialog-overlay], [data-sonner-toaster]"
 
 /**
- * Диалог «Настройки» (shadcn sidebar-13): слева разделы: «Приложение» и включённые
- * плагины с настройками, справа выбранный раздел.
+ * Диалог «Настройки» (shadcn sidebar-13): слева разделы: «Приложение», «Плагины» (менеджер
+ * плагинов и их описания) и включённые плагины с настройками, справа выбранный раздел.
  */
 export function SettingsDialog() {
   const { t } = useTranslation()
-  const { open, section } = useStore(settingsDialog)
+  const { open, section, info } = useStore(settingsDialog)
   const list = useStore(plugins)
   const fields = useStore(settingsFields)
   const panels = useStore(settingsPanels)
@@ -468,11 +472,16 @@ export function SettingsDialog() {
     .sort((a, b) => a.name.localeCompare(b.name))
   // Плагин выключили, пока его раздел открыт, показываем раздел приложения.
   const current = sections.find((s) => s.id === section) ?? null
-  const title = current ? current.name : t("settings.app")
+  const onPlugins = section === SETTINGS_PLUGINS
+  // Описание плагина, которого больше нет в папке: снова список.
+  const infoId = onPlugins && info && list.some((p) => p.id === info) ? info : null
+  const infoName = infoId ? (list.find((p) => p.id === infoId)?.manifest?.name ?? infoId) : null
+  const title = current ? current.name : onPlugins ? t("settings.plugins") : t("settings.app")
   const select = (id: string) => settingsDialog.set({ open: true, section: id })
+  const showInfo = (id: string | null) => settingsDialog.set({ open: true, section: SETTINGS_PLUGINS, info: id })
 
   return (
-    <Dialog open={open} onOpenChange={(o) => settingsDialog.set({ open: o, section })}>
+    <Dialog open={open} onOpenChange={(o) => settingsDialog.set({ open: o, section, info })}>
       <DialogContent
         className="overflow-hidden p-0 md:max-h-[560px] md:max-w-[760px] lg:max-w-[860px]"
         data-testid="settings-dialog"
@@ -484,7 +493,8 @@ export function SettingsDialog() {
       >
         <DialogTitle className="sr-only">{t("settings.title")}</DialogTitle>
         <DialogDescription className="sr-only">{t("settings.description")}</DialogDescription>
-        <SidebarProvider className="min-h-0 items-start" keyboardShortcut={false}>
+        {/* min-w-0: окно это grid, иначе широкое содержимое (код в README) распирает его за край. */}
+        <SidebarProvider className="min-h-0 min-w-0 items-start" keyboardShortcut={false}>
           <Sidebar collapsible="none" className="w-52 shrink-0 self-stretch">
             <SidebarContent>
               <SidebarGroup>
@@ -492,7 +502,7 @@ export function SettingsDialog() {
                   <SidebarMenu>
                     <SidebarMenuItem>
                       <SidebarMenuButton
-                        isActive={!current}
+                        isActive={!current && !onPlugins}
                         data-settings-nav={SETTINGS_APP}
                         onClick={() => select(SETTINGS_APP)}
                       >
@@ -500,12 +510,18 @@ export function SettingsDialog() {
                         <span>{t("settings.app")}</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton isActive={onPlugins} data-settings-nav={SETTINGS_PLUGINS} onClick={() => select(SETTINGS_PLUGINS)}>
+                        <BlocksIcon />
+                        <span>{t("settings.plugins")}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
                   </SidebarMenu>
                 </SidebarGroupContent>
               </SidebarGroup>
               {sections.length > 0 && (
                 <SidebarGroup>
-                  <SidebarGroupLabel>{t("settings.plugins")}</SidebarGroupLabel>
+                  <SidebarGroupLabel>{t("settings.pluginSettings")}</SidebarGroupLabel>
                   <SidebarGroupContent>
                     <SidebarMenu>
                       {sections.map((s) => (
@@ -528,15 +544,36 @@ export function SettingsDialog() {
                 <BreadcrumbList>
                   <BreadcrumbItem className="hidden md:block">{t("settings.title")}</BreadcrumbItem>
                   <BreadcrumbSeparator className="hidden md:block" />
-                  <BreadcrumbItem>
-                    <BreadcrumbPage data-testid="settings-crumb">{title}</BreadcrumbPage>
-                  </BreadcrumbItem>
+                  {infoName ? (
+                    <>
+                      <BreadcrumbItem className="hidden md:block">
+                        <BreadcrumbLink asChild>
+                          <button type="button" data-settings-crumb-plugins onClick={() => showInfo(null)}>
+                            {title}
+                          </button>
+                        </BreadcrumbLink>
+                      </BreadcrumbItem>
+                      <BreadcrumbSeparator className="hidden md:block" />
+                      <BreadcrumbItem>
+                        <BreadcrumbPage data-testid="settings-crumb">{infoName}</BreadcrumbPage>
+                      </BreadcrumbItem>
+                    </>
+                  ) : (
+                    <BreadcrumbItem>
+                      <BreadcrumbPage data-testid="settings-crumb">{title}</BreadcrumbPage>
+                    </BreadcrumbItem>
+                  )}
                 </BreadcrumbList>
               </Breadcrumb>
             </header>
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 pt-0">
+            {/* Ключ: при смене раздела или открытии описания прокрутка начинается сверху. */}
+            <div key={`${section}:${infoId ?? ""}`} className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 pt-0">
               {current ? (
                 <PluginSection key={current.id} pluginId={current.id} />
+              ) : infoId ? (
+                <PluginInfo key={infoId} pluginId={infoId} onBack={() => showInfo(null)} />
+              ) : onPlugins ? (
+                <PluginManager onInfo={showInfo} />
               ) : (
                 <AppSection />
               )}

@@ -11,11 +11,13 @@ import { useGroups, useTabScrollMemory, type GroupView } from "./use-tabs"
  * Область контента: две группы вкладок рядом, граница служит ручкой. Правая половина в DOM всегда
  * (скрыта, пока область не разделена), левая не пересоздаётся: деление меняет только ширину, иначе
  * длинная страница (чат на тысячи сообщений) пересчитывала бы стили целиком. У каждой половины своя
- * прокрутка (запоминается по вкладкам); щелчок в половине даёт фокус её группе.
+ * прокрутка (запоминается по вкладкам); щелчок в половине даёт фокус её группе. Открыт раздел
+ * (`PageSpec.section`): он один на всю область, вкладки не показываются.
  */
 export function ContentArea({ home }: { home: ReactNode }) {
   const { t } = useTranslation()
-  const { groups, focus, split, ratio } = useGroups()
+  const { groups, focus, split: tabsSplit, ratio, section } = useGroups()
+  const split = tabsSplit && !section
   const row = useRef<HTMLDivElement>(null)
   const right = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState(0)
@@ -28,7 +30,7 @@ export function ContentArea({ home }: { home: ReactNode }) {
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [section])
 
   // Граница групп для полосы вкладок: правая половина сдвигается при смене ширины и боковых панелей.
   useLayoutEffect(() => {
@@ -51,6 +53,7 @@ export function ContentArea({ home }: { home: ReactNode }) {
 
   const width = leftWidth(area, ratio)
   const leftStyle: CSSProperties = split && area > 0 ? { width, flex: "none" } : { flex: "1 1 0%" }
+  if (section) return <SectionPane page={section} />
   return (
     <div ref={row} className="flex min-h-0 min-w-0 flex-1" data-testid="content-area" data-split={split || undefined}>
       <div className="relative flex min-h-0 min-w-0" style={leftStyle}>
@@ -72,6 +75,19 @@ export function ContentArea({ home }: { home: ReactNode }) {
       </div>
       <div ref={right} className={split ? "flex min-h-0 min-w-0 flex-1 border-l" : "hidden"}>
         <Pane group={1} view={groups[1]} focused={focus === 1} split={split} leftPage={groups[0].active?.page ?? null} />
+      </div>
+    </div>
+  )
+}
+
+/** Открытый раздел: страница пространства на всю область (её выдаёт `currentPage`), своя прокрутка. */
+function SectionPane({ page }: { page: string }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  useTabScrollMemory(scroller, `section:${page}`)
+  return (
+    <div ref={scroller} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto" data-testid="content-area" data-section={page} data-content-group={0}>
+      <div className="flex flex-1 flex-col gap-4 p-4">
+        <GroupOutlet group={0} tab={null} focused leftPage={null} />
       </div>
     </div>
   )

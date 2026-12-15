@@ -22,7 +22,7 @@ npm run dev     # пересборка при изменениях прямо в
 
 ## Где лежат плагины
 
-`~/.local/share/ru.disaipe.nakama/plugins/<id>/` (точный путь показан в разделе «Плагины»). Другую папку для `npm run dev` можно задать: `NAKAMA_PLUGINS_DIR=/путь npm run dev`.
+`~/.local/share/ru.disaipe.nakama/plugins/<id>/` (точный путь показан в разделе «Плагины» окна «Настройки»). Другую папку для `npm run dev` можно задать: `NAKAMA_PLUGINS_DIR=/путь npm run dev`.
 
 В папке плагина:
 
@@ -44,7 +44,7 @@ ctx.sidebar.addSection({ id, title, component, action?, order?, side?, visible?,
 ctx.sidebar.reveal(id)                         // развернуть панель и показать секцию
                                                 // своя секция: слева (дерево) или справа (side: "right"), visible(): когда показывать,
                                                 // pages: страницы, где правая секция может быть (на других правая панель скрыта)
-ctx.pages.register({ id, title, component, space?, tabMenu? })    // страница в основной области; space по умолчанию «Главная»
+ctx.pages.register({ id, title, component, space?, tabMenu?, section? })    // страница в основной области; space по умолчанию «Главная»; section: раздел без вкладки
 ctx.pages.open(id)                               // открыть вкладкой (одна на страницу)
 ctx.tabs.open({ page, resource, title?, tooltip? }, "browse" | "keep" | "new")  // вкладка документа
 ctx.tabs.active(page) / list(page) / keep / update / retarget / close / subscribe
@@ -138,4 +138,4 @@ React-хук `useSetting(ctx, key, fallback)` из `@nakama/plugin-api` возв
 
 ## Описание плагина
 
-`README.md` в папке плагина (перевод: `README.<язык>.md`, например `README.ru.md`) приложение показывает по кнопке «Подробнее» в разделе «Плагины»: GFM, картинки по относительным путям (png, jpg, gif, webp, svg, avif, только из папки плагина) и по https. Сборка копирует `README*.md` и папку `docs/` рядом с `main.js`.
+`README.md` в папке плагина (перевод: `README.<язык>.md`, например `README.ru.md`) приложение показывает по кнопке «Подробнее» в разделе «Плагины» окна «Настройки»: GFM, картинки по относительным путям (png, jpg, gif, webp, svg, avif, только из папки плагина) и по https. Сборка копирует `README*.md` и папку `docs/` рядом с `main.js`.

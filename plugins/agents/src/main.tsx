@@ -75,10 +75,11 @@ export default definePlugin({
       folder: (key) => (key ? s.localCwdOf(key) : null),
     })
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
-    ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE })
+    ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE, section: true })
     // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes), «Агенты» (настройка агентов) и «Навыки».
+    // Эти страницы: самостоятельные разделы (`section`), не вкладки.
     const cron = cronHost(ctx, s)
-    ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE })
+    ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE, section: true })
     /** Отметка «Расписания»: число активных задач, точка при ошибке последнего запуска. */
     const cronBadge = () => cronBadgeOf(cron.targets().flatMap((x) => x.jobs.jobs), ctx.i18n.t)
     ctx.sidebar.addItem({
@@ -94,7 +95,7 @@ export default definePlugin({
     })
     ctx.sidebar.addItem({ id: "agents", title: t("agents.title"), icon: BotIcon, page: AGENTS_PAGE, space: SPACE, slot: "footer", order: 20 })
     // «Навыки»: опись навыков всех агентов компьютера (только просмотр).
-    ctx.pages.register({ id: SKILLS_PAGE, title: t("skills.title"), component: createSkillsPage(ctx), space: SPACE })
+    ctx.pages.register({ id: SKILLS_PAGE, title: t("skills.title"), component: createSkillsPage(ctx), space: SPACE, section: true })
     ctx.sidebar.addItem({ id: "skills", title: t("skills.title"), icon: WandSparklesIcon, page: SKILLS_PAGE, space: SPACE, slot: "footer", order: 30 })
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()

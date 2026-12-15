@@ -8,11 +8,9 @@ import remarkGfm from "remark-gfm"
 import { Button } from "@/components/ui/button"
 import { useStore } from "@/lib/use-store"
 import {
-  navigate,
   openSettings,
   pluginFilesRevision,
   plugins,
-  PLUGINS_PAGE,
   readPluginAsset,
   readPluginReadme,
   settingsFields,
@@ -92,8 +90,8 @@ function ReadmeLink({ href, children, title }: AnchorHTMLAttributes<HTMLAnchorEl
   )
 }
 
-/** Подробное описание плагина из его README.md. */
-export function PluginInfoPage({ pluginId }: { pluginId: string }) {
+/** Подробное описание плагина из его README.md (раздел «Плагины» окна «Настройки»); `onBack`: к списку. */
+export function PluginInfo({ pluginId, onBack }: { pluginId: string; onBack: () => void }) {
   const { t, i18n } = useTranslation()
   const entry = useStore(plugins).find((p) => p.id === pluginId)
   const revision = useStore(pluginFilesRevision)
@@ -122,9 +120,9 @@ export function PluginInfoPage({ pluginId }: { pluginId: string }) {
 
   const m = entry?.manifest
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4" data-testid="plugin-info" data-plugin-info={pluginId}>
+    <div className="flex flex-col gap-4" data-testid="plugin-info" data-plugin-info={pluginId}>
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="sm" data-testid="plugin-info-back" onClick={() => navigate(PLUGINS_PAGE)}>
+        <Button variant="ghost" size="sm" data-testid="plugin-info-back" onClick={onBack}>
           <ArrowLeftIcon />
           {t("plugins.backToList")}
         </Button>
