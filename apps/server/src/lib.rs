@@ -5,6 +5,7 @@ pub mod api;
 pub mod auth;
 pub mod blobs;
 pub mod db;
+pub mod live;
 
 use std::io;
 use std::net::SocketAddr;
@@ -36,6 +37,8 @@ pub struct AppState {
     pub db: Db,
     pub blobs: Blobs,
     pub events: broadcast::Sender<ChangeEvent>,
+    /// Живой канал хранилищ (только в памяти).
+    pub live: live::Live,
     pub redeem_limit: FailureLimit,
     /// Неверные пароли администратора.
     pub admin_limit: FailureLimit,
@@ -62,6 +65,7 @@ impl AppState {
             db,
             blobs,
             events,
+            live: live::Live::new(),
             redeem_limit: FailureLimit::new(10, Duration::from_secs(10 * 60)),
             admin_limit: FailureLimit::new(10, Duration::from_secs(10 * 60)),
         }))

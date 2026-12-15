@@ -16,8 +16,10 @@
 pub mod client;
 #[cfg(feature = "tauri")]
 pub mod commands;
+pub mod companion;
 pub mod engine;
 pub mod fs;
+pub mod live;
 pub mod scan;
 pub mod secrets;
 pub mod store;
@@ -108,6 +110,8 @@ pub enum ErrorCode {
     Refused,
     Server,
     Io,
+    /// Сервер не умеет этого (старая версия): например, живой канал.
+    Unsupported,
 }
 
 impl Error {
@@ -570,6 +574,13 @@ impl Manager {
         let root = PathBuf::from(&b.root);
         let lock = self.busy(binding);
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        // Служебные файлы канала компаньона удаляются сразу, не в корзину пользователя.
+        let direct: &Remover = &|p: &Path| std::fs::remove_file(p);
+        let remove = if b.plugin.starts_with(companion::OWNER_PREFIX) {
+            direct
+        } else {
+            self.remove.as_ref()
+        };
         let engine = Engine {
             binding: &b,
             root: &root,
@@ -577,7 +588,7 @@ impl Manager {
             client: &client,
             key: key.as_ref(),
             conflicts_dir: &conflicts,
-            remove: self.remove.as_ref(),
+            remove,
         };
         Ok(f(&engine)?)
     }

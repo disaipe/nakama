@@ -11,7 +11,14 @@ use serde::{Deserialize, Serialize};
 pub struct Health {
     pub protocol: String,
     pub version: String,
+    /// Возможности сервера сверх базового протокола (`live`: живой канал).
+    /// Старый сервер поля не присылает: пустой список.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
+
+/// Возможность сервера: живой канал хранилища (`/v1/vaults/{id}/live`).
+pub const FEATURE_LIVE: &str = "live";
 
 /// Тело ошибки любого запроса.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -253,9 +260,78 @@ pub struct ChangeEvent {
     pub seq: u64,
 }
 
+// ---- Живой канал хранилища ----
+//
+// Короткие сообщения между устройствами одного шифрованного хранилища без записи на
+// сервер: сервер пересылает их подписчикам и ничего не хранит. Содержимое шифрует
+// клиент ключом хранилища (`VaultKey::seal_live`), сервер видит только шифротекст.
+
+/// Предел `data` одного сообщения (base64 шифротекста).
+pub const LIVE_MAX_DATA: usize = 512 * 1024;
+
+/// `POST /v1/vaults/{id}/live`: отправить сообщение подписчикам хранилища.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSend {
+    /// Шифротекст, base64.
+    pub data: String,
+}
+
+/// Ответ на `LiveSend`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSent {
+    /// Номер сообщения на сервере (растёт; после перезапуска сервера с 1).
+    pub seq: u64,
+    /// Сколько потоков других устройств получат сообщение (0: никто не слушает).
+    pub listeners: u32,
+}
+
+/// Событие `message` потока `GET /v1/vaults/{id}/live` (свои сообщения устройство не получает).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveMessage {
+    pub seq: u64,
+    /// Устройство-отправитель (по токену запроса).
+    pub device: String,
+    /// Время приёма сервером.
+    pub time: i64,
+    pub data: String,
+}
+
+/// Событие `ready` (сразу после подключения) и `presence` (изменился состав
+/// слушателей): устройства с открытым потоком этого хранилища, включая своё.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePresence {
+    pub devices: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_without_features_is_old_server() {
+        let h: Health = serde_json::from_str(r#"{"protocol":"v1","version":"0.2.0"}"#).unwrap();
+        assert!(h.features.is_empty());
+    }
+
+    /// Старый клиент (`Health` без `features`) читает ответ нового сервера.
+    #[test]
+    fn old_client_reads_new_health() {
+        #[derive(Deserialize)]
+        struct OldHealth {
+            protocol: String,
+        }
+        let new = Health {
+            protocol: "v1".into(),
+            version: "0.3.0".into(),
+            features: vec![FEATURE_LIVE.into()],
+        };
+        let old: OldHealth = serde_json::from_value(serde_json::to_value(new).unwrap()).unwrap();
+        assert_eq!(old.protocol, "v1");
+    }
 
     #[test]
     fn commit_result_json() {

@@ -463,3 +463,465 @@ fn offline_shows_state_without_client_error_text() {
     assert_eq!(status.state, State::Offline);
     assert_eq!(status.error, None);
 }
+
+// ---- Канал компаньона ----
+
+/// Устройство без привязок; удаление «в корзину» считается (у канала его быть не должно).
+struct Bare {
+    m: Arc<Manager>,
+    account: String,
+    trashed: Arc<std::sync::atomic::AtomicUsize>,
+    _dir: tempfile::TempDir,
+}
+
+fn bare(srv: &Server, name: &str) -> Bare {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let trashed = Arc::new(AtomicUsize::new(0));
+    let count = trashed.clone();
+    let m = Manager::with_threads(
+        &dir.path().join("sync"),
+        Box::new(Memory::default()),
+        Box::new(move |p: &Path| {
+            count.fetch_add(1, Ordering::SeqCst);
+            fs::remove_file(p)
+        }),
+        Box::new(|_| {}),
+        false,
+    )
+    .unwrap();
+    let account = m.connect(&srv.url, &srv.code(), name).unwrap().id;
+    Bare {
+        m,
+        account,
+        trashed,
+        _dir: dir,
+    }
+}
+
+impl Bare {
+    fn enable(&self, vault: Option<String>, pass: &str) -> super::Result<super::Status> {
+        self.m.companion_enable(
+            "agents",
+            super::companion::Enable {
+                account: self.account.clone(),
+                name: vault.is_none().then(|| "Телефон".into()),
+                vault,
+                passphrase: pass.into(),
+                host: false,
+            },
+        )
+    }
+
+    fn enable_host(&self, vault: Option<String>, pass: &str) -> super::Result<super::Status> {
+        self.m.companion_enable(
+            "agents",
+            super::companion::Enable {
+                account: self.account.clone(),
+                name: vault.is_none().then(|| "Агенты".into()),
+                vault,
+                passphrase: pass.into(),
+                host: true,
+            },
+        )
+    }
+
+    fn sync(&self) -> super::engine::Report {
+        let id = self.m.companion_status("agents").unwrap().unwrap().binding;
+        self.m.sync_now(&id).unwrap()
+    }
+}
+
+/// ПК пишет снимок, телефон его получает и пишет команду, ПК её видит; удаление команды
+/// доходит до ПК без корзины. Хранилище шифрованное, история версий выключена.
+#[test]
+fn companion_channel_round_trip() {
+    let srv = server(10_000_000);
+    let pc = bare(&srv, "ПК");
+    let phone = bare(&srv, "Телефон");
+    assert_eq!(pc.m.companion_status("agents").unwrap(), None);
+    let st = pc.enable(None, "пароль").unwrap();
+    assert!(st.encrypted);
+    assert!(st.plugin.starts_with("companion:"));
+    let vault = pc.m.remote_vaults(&pc.account).unwrap();
+    assert_eq!(vault.len(), 1);
+    assert_eq!(vault[0].settings.history_days, 0);
+    assert!(vault[0].encryption.is_some());
+
+    // Плагин не видит канал через свои привязки `ctx.sync`.
+    assert!(pc.m.statuses("agents").unwrap().is_empty());
+
+    let host = br#"{"name":"pc","seen":1}"#;
+    assert!(pc.m.companion_write("agents", "host.json", host).unwrap());
+    assert!(
+        !pc.m.companion_write("agents", "host.json", host).unwrap(),
+        "то же содержимое не пишется"
+    );
+    pc.m.companion_write("agents", "sessions/acp-claude@s1/head.json", b"{}")
+        .unwrap();
+    assert_eq!(pc.sync().uploaded, 2);
+
+    // Неверный пароль и хранилище без шифрования отклоняются.
+    let err = phone
+        .enable(Some(vault[0].id.clone()), "не тот")
+        .unwrap_err();
+    assert_eq!(err.code, ErrorCode::WrongPassword);
+    assert_eq!(phone.m.companion_status("agents").unwrap(), None);
+    phone.enable(Some(vault[0].id.clone()), "пароль").unwrap();
+    phone.sync();
+    assert_eq!(
+        phone
+            .m
+            .companion_read("agents", "host.json")
+            .unwrap()
+            .unwrap(),
+        host
+    );
+    assert_eq!(
+        phone.m.companion_list("agents", "").unwrap(),
+        ["host.json", "sessions/acp-claude@s1/head.json"]
+    );
+
+    let cmd = br#"{"id":"c1","kind":"prompt"}"#;
+    phone
+        .m
+        .companion_write("agents", "inbox/dev/c1.json", cmd)
+        .unwrap();
+    phone.sync();
+    pc.sync();
+    assert_eq!(
+        pc.m.companion_list("agents", "inbox").unwrap(),
+        ["inbox/dev/c1.json"]
+    );
+    assert_eq!(
+        pc.m.companion_read("agents", "inbox/dev/c1.json")
+            .unwrap()
+            .unwrap(),
+        cmd
+    );
+
+    assert!(
+        phone
+            .m
+            .companion_remove("agents", "inbox/dev/c1.json")
+            .unwrap()
+    );
+    assert!(
+        !phone
+            .m
+            .companion_remove("agents", "inbox/dev/c1.json")
+            .unwrap()
+    );
+    phone.sync();
+    pc.sync();
+    assert!(pc.m.companion_list("agents", "inbox").unwrap().is_empty());
+    assert_eq!(
+        pc.m.companion_read("agents", "inbox/dev/c1.json").unwrap(),
+        None
+    );
+    use std::sync::atomic::Ordering;
+    assert_eq!(
+        pc.trashed.load(Ordering::SeqCst),
+        0,
+        "служебные файлы не в корзину"
+    );
+
+    // Выключение: привязка и папка уходят, хранилище на сервере остаётся.
+    let root = pc.m.companion_root("agents").unwrap();
+    pc.m.companion_disable("agents").unwrap();
+    assert!(!root.exists());
+    assert_eq!(pc.m.companion_status("agents").unwrap(), None);
+    assert_eq!(
+        pc.m.companion_read("agents", "host.json").unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(pc.m.remote_vaults(&pc.account).unwrap().len(), 1);
+}
+
+#[test]
+fn companion_needs_encryption_and_valid_paths() {
+    let srv = server(10_000_000);
+    let pc = bare(&srv, "ПК");
+    let plain = Device::new(&srv, "A", new_vault(false), None, false);
+    let err = pc.enable(Some(plain.vault()), "пароль").unwrap_err();
+    assert_eq!(err.code, ErrorCode::Denied);
+    assert_eq!(pc.enable(None, "").unwrap_err().code, ErrorCode::Invalid);
+    assert!(!pc.m.companion_root("agents").unwrap().exists());
+
+    pc.enable(None, "пароль").unwrap();
+    assert_eq!(
+        pc.enable(None, "пароль").unwrap_err().code,
+        ErrorCode::Invalid
+    );
+    for bad in ["../x.json", ".tmp", "a//b", "/abs"] {
+        let e = pc.m.companion_write("agents", bad, b"x").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Invalid, "{bad}");
+    }
+    let big = vec![b'x'; super::companion::MAX_FILE + 1];
+    assert_eq!(
+        pc.m.companion_write("agents", "big.json", &big)
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+    // У другого плагина свой канал, и он не включён.
+    assert_eq!(
+        pc.m.companion_read("markdown-library", "host.json")
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        pc.m.companion_read("../agents", "host.json")
+            .unwrap_err()
+            .code,
+        ErrorCode::Invalid
+    );
+}
+
+/// Следующее событие живого канала, для которого `want` истинно (остальные пропускаются).
+/// Протокол 2: два хоста и телефон в одном хранилище. Хост синхронизирует только свою папку
+/// `hosts/<id>/` (правило ядра: при включении с `host` или при первой записи в свою папку),
+/// телефон видит обе; команды телефона доходят каждому хосту в его папку.
+#[test]
+fn companion_hosts_sync_only_own_folder() {
+    let srv = server(10_000_000);
+    let h1 = bare(&srv, "ПК");
+    let h2 = bare(&srv, "Шлюз");
+    let phone = bare(&srv, "Телефон");
+    h1.enable_host(None, "пароль").unwrap();
+    let vault = h1.m.remote_vaults(&h1.account).unwrap()[0].id.clone();
+    // Второй хост включён как прежде (без `host`): правило появится с первой записью в свою папку.
+    h2.enable(Some(vault.clone()), "пароль").unwrap();
+    phone.enable(Some(vault), "пароль").unwrap();
+    let d1 = h1.m.companion_device("agents").unwrap();
+    let d2 = h2.m.companion_device("agents").unwrap();
+    let dp = phone.m.companion_device("agents").unwrap();
+    assert_ne!(d1, d2);
+    let root2 = h2.m.companion_root("agents").unwrap();
+    assert!(!root2.join(super::scan::IGNORE_FILE).exists());
+
+    let w = |b: &Bare, path: String, text: &str| {
+        b.m.companion_write("agents", &path, text.as_bytes())
+            .unwrap();
+    };
+    w(&h1, format!("hosts/{d1}/host.json"), r#"{"name":"pc"}"#);
+    w(&h1, format!("hosts/{d1}/sessions/a=2Fs1/head.json"), "{}");
+    w(&h2, format!("hosts/{d2}/host.json"), r#"{"name":"pi"}"#);
+    assert_eq!(
+        fs::read_to_string(root2.join(super::scan::IGNORE_FILE)).unwrap(),
+        super::companion::host_rules(&d2)
+    );
+    for _ in 0..2 {
+        h1.sync();
+        h2.sync();
+        phone.sync();
+    }
+    w(&phone, format!("hosts/{d1}/inbox/{dp}/c1.json"), "{}");
+    w(&phone, format!("hosts/{d2}/inbox/{dp}/c2.json"), "{}");
+    for _ in 0..2 {
+        phone.sync();
+        h1.sync();
+        h2.sync();
+    }
+
+    assert_eq!(
+        h1.m.companion_list("agents", "").unwrap(),
+        [
+            format!("hosts/{d1}/host.json"),
+            format!("hosts/{d1}/inbox/{dp}/c1.json"),
+            format!("hosts/{d1}/sessions/a=2Fs1/head.json"),
+        ]
+    );
+    assert_eq!(
+        h2.m.companion_list("agents", "").unwrap(),
+        [
+            format!("hosts/{d2}/host.json"),
+            format!("hosts/{d2}/inbox/{dp}/c2.json")
+        ]
+    );
+    let mut all = vec![
+        format!("hosts/{d1}/host.json"),
+        format!("hosts/{d1}/inbox/{dp}/c1.json"),
+        format!("hosts/{d1}/sessions/a=2Fs1/head.json"),
+        format!("hosts/{d2}/host.json"),
+        format!("hosts/{d2}/inbox/{dp}/c2.json"),
+    ];
+    all.sort();
+    assert_eq!(phone.m.companion_list("agents", "").unwrap(), all);
+    // Правило скрытое: на сервер и телефону не уходит.
+    let rootp = phone.m.companion_root("agents").unwrap();
+    assert!(!rootp.join(super::scan::IGNORE_FILE).exists());
+
+    // Удаление в чужой папке хоста не трогает: телефон убрал команду, хост 1 её больше не видит,
+    // хост 2 о ней и не знал.
+    phone
+        .m
+        .companion_remove("agents", &format!("hosts/{d1}/inbox/{dp}/c1.json"))
+        .unwrap();
+    phone.sync();
+    h1.sync();
+    h2.sync();
+    assert!(
+        h1.m.companion_list("agents", &format!("hosts/{d1}/inbox"))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(h2.m.companion_list("agents", "").unwrap().len(), 2);
+}
+
+fn live_wait(
+    rx: &std::sync::mpsc::Receiver<super::live::LiveIn>,
+    want: impl Fn(&super::live::LiveIn) -> bool,
+) -> super::live::LiveIn {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        let ev = rx
+            .recv_timeout(left)
+            .expect("событие живого канала за 10 с");
+        if want(&ev) {
+            return ev;
+        }
+    }
+}
+
+fn live_text(ev: &super::live::LiveIn) -> Option<&str> {
+    match ev {
+        super::live::LiveIn::Message { text, .. } => Some(text),
+        _ => None,
+    }
+}
+
+/// Живой канал: ПК и телефон обмениваются сообщениями через настоящий сервер мимо
+/// файлов; состав слушателей; подменённые, чужие, старые и повторные сообщения
+/// отбрасываются; на сервер в хранилище ничего не пишется.
+#[test]
+fn companion_live_channel() {
+    use super::live::LiveIn;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
+
+    let srv = server(10_000_000);
+    let pc = bare(&srv, "ПК");
+    let phone = bare(&srv, "Телефон");
+    assert_eq!(
+        pc.m.companion_live_send("agents", "x").unwrap_err().code,
+        ErrorCode::NotFound,
+        "канал не включён"
+    );
+    pc.enable(None, "пароль").unwrap();
+    let vault = pc.m.remote_vaults(&pc.account).unwrap()[0].id.clone();
+    phone.enable(Some(vault.clone()), "пароль").unwrap();
+    let pc_dev = pc.m.accounts().unwrap()[0].device_id.clone();
+    let phone_dev = phone.m.accounts().unwrap()[0].device_id.clone();
+
+    assert!(pc.m.companion_live_supported("agents").unwrap());
+    assert_eq!(pc.m.companion_live_send("agents", "{}").unwrap(), 0);
+    let big = "x".repeat(super::live::MAX_TEXT + 1);
+    assert_eq!(
+        pc.m.companion_live_send("agents", &big).unwrap_err().code,
+        ErrorCode::Invalid
+    );
+
+    // Телефон слушает в своём потоке.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = phone.m.companion_live_listen("agents", move |ev| {
+        let _ = tx.send(ev);
+    });
+    assert_eq!(
+        live_wait(&rx, |e| matches!(e, LiveIn::Ready { .. })),
+        LiveIn::Ready { others: vec![] }
+    );
+
+    // ПК шлёт: телефон получает расшифрованный текст с отправителем.
+    let text = r#"{"delta":"привет с ПК"}"#;
+    assert_eq!(pc.m.companion_live_send("agents", text).unwrap(), 1);
+    let ev = live_wait(&rx, |e| matches!(e, LiveIn::Message { .. }));
+    let LiveIn::Message { device, time, .. } = &ev else {
+        unreachable!()
+    };
+    assert_eq!(live_text(&ev), Some(text));
+    assert_eq!(device, &pc_dev);
+    assert!((super::now_ms() - time).abs() < 10_000);
+
+    // ПК открыл свой поток: у ПК в составе телефон, у телефона ПК.
+    let mut pc_stream = pc.m.companion_live_open("agents").unwrap();
+    assert_eq!(
+        pc_stream.next().unwrap().unwrap(),
+        LiveIn::Ready {
+            others: vec![phone_dev.clone()]
+        }
+    );
+    assert_eq!(
+        live_wait(
+            &rx,
+            |e| matches!(e, LiveIn::Presence { others } if !others.is_empty())
+        ),
+        LiveIn::Presence {
+            others: vec![pc_dev.clone()]
+        }
+    );
+    assert_eq!(phone.m.companion_live_send("agents", "ответ").unwrap(), 1);
+    let ev = pc_stream
+        .find(|e| matches!(e, Ok(LiveIn::Message { .. })))
+        .unwrap()
+        .unwrap();
+    assert_eq!(live_text(&ev), Some("ответ"));
+
+    // Подделки от имени ПК (сервер, укравший токен, или чужой ключ): телефон их не видит.
+    let t = pc.m.live_target("agents").unwrap();
+    let now = super::now_ms();
+    let send = |sealed: Vec<u8>| t.client.live_send(&t.vault, B64.encode(sealed)).unwrap();
+    send(vec![0u8; 64]); // мусор
+    send(t.key.seal_live("other-vault", &pc_dev, now, b"other vault"));
+    send(t.key.seal_live(&t.vault, &phone_dev, now, b"wrong device"));
+    send(
+        t.key
+            .seal_live(&t.vault, &pc_dev, now - 10 * 60_000, b"old"),
+    );
+    send(
+        t.key
+            .seal_live(&t.vault, &pc_dev, now + 10 * 60_000, b"future"),
+    );
+    let (_, other_key) = sync_proto::crypto::new_encryption_with("p", 64, 1).unwrap();
+    send(other_key.seal_live(&t.vault, &pc_dev, now, b"other key"));
+    let once = t.key.seal_live(&t.vault, &pc_dev, now, b"once");
+    send(once.clone());
+    send(once);
+    pc.m.companion_live_send("agents", "last").unwrap();
+    let mut got = Vec::new();
+    while got.last().map(String::as_str) != Some("last") {
+        let ev = live_wait(&rx, |e| matches!(e, LiveIn::Message { .. }));
+        got.push(live_text(&ev).unwrap().to_string());
+    }
+    assert_eq!(got, ["once", "last"]);
+
+    // Поток ПК закрыт: телефон видит, что остался один.
+    drop(pc_stream);
+    assert_eq!(
+        live_wait(&rx, |e| matches!(e, LiveIn::Presence { .. })),
+        LiveIn::Presence { others: vec![] }
+    );
+
+    // Живой канал не пишет в хранилище: у него только файлы канала (их нет).
+    assert_eq!(pc.m.remote_vaults(&pc.account).unwrap()[0].head, 0);
+
+    // Остановка: поток телефона закрывается на ближайшем событии (сообщение или пульс),
+    // сервер замечает закрытое соединение при следующей записи в него.
+    handle.stop();
+    let until = Instant::now() + Duration::from_secs(40);
+    while srv.state.live.presence(&vault).devices.contains(&phone_dev) {
+        assert!(Instant::now() < until, "поток телефона не закрылся");
+        pc.m.companion_live_send("agents", "wake").unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(pc.m.companion_live_send("agents", "x").unwrap(), 0);
+
+    // Канал выключен: живого канала тоже нет.
+    phone.m.companion_disable("agents").unwrap();
+    assert_eq!(
+        phone.m.companion_live_send("agents", "x").unwrap_err().code,
+        ErrorCode::NotFound
+    );
+}

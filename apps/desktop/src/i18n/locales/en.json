@@ -73,7 +73,9 @@
       "command": "Command",
       "env": "Environment",
       "sha256": "sha256",
-      "sha512": "sha512"
+      "sha512": "sha512",
+      "server": "Server",
+      "vault": "Vault"
     }
   },
   "settings": {
@@ -274,5 +276,12 @@
     "empty": "Nothing found",
     "open": "open",
     "close": "close"
+  },
+  "companion": {
+    "enableTitle": "Allow phone access?",
+    "enableIntro": "The plugin “{{plugin}}” will exchange data with your other devices through an end-to-end encrypted vault on the sync server. Devices that know the vault password will be able to send commands to the plugin.",
+    "newVault": "new vault “{{name}}”",
+    "enableNote": "You can turn it off at any time where you turned it on.",
+    "enable": "Allow"
   }
 }

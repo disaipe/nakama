@@ -2,13 +2,15 @@
 //! Сеть и диск в `spawn_blocking`: клиент блокирующий. Корень принимается, только
 //! если приложение подтвердило, что он выбран для этого плагина (`SyncState::new`).
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sync_proto::api::{Device, HistoryEntry, Invite, UpdateVault, Vault};
-use tauri::{AppHandle, Manager as _, State};
+use tauri::{AppHandle, Emitter as _, Manager as _, State};
 
 use crate::engine::Choice;
+use crate::live::{LiveHandle, LiveIn};
 use crate::store::{Account, Conflict};
 use crate::{BindRequest, BindTarget, Error, ErrorCode, Manager, Result, Status};
 
@@ -18,6 +20,8 @@ type RootCheck = dyn Fn(&str, &str) -> bool + Send + Sync;
 pub struct SyncState {
     pub manager: Arc<Manager>,
     has_root: Box<RootCheck>,
+    /// Слушатели живого канала по плагину-владельцу канала.
+    live: Mutex<HashMap<String, LiveHandle>>,
 }
 
 impl SyncState {
@@ -28,7 +32,12 @@ impl SyncState {
         Self {
             manager,
             has_root: Box::new(has_root),
+            live: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn live_slots(&self) -> std::sync::MutexGuard<'_, HashMap<String, LiveHandle>> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -282,4 +291,145 @@ pub async fn sync_version_content(
     })
     .await?;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+// ---- Канал компаньона (`companion`): папка плагина, которую выбирает ядро ----
+
+#[tauri::command]
+pub fn companion_status(state: State<SyncState>, plugin: String) -> Result<Option<Status>> {
+    state.manager.companion_status(&plugin)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionEnableArgs {
+    account: String,
+    #[serde(default)]
+    vault: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    passphrase: String,
+    /// Хост протокола 2: синхронизировать только свою папку `hosts/<id>/`.
+    #[serde(default)]
+    host: bool,
+}
+
+#[tauri::command]
+pub async fn companion_enable(
+    app: AppHandle,
+    plugin: String,
+    args: CompanionEnableArgs,
+) -> Result<Status> {
+    let m = manager(&app);
+    let req = crate::companion::Enable {
+        account: args.account,
+        vault: args.vault,
+        name: args.name,
+        passphrase: args.passphrase,
+        host: args.host,
+    };
+    blocking(move || m.companion_enable(&plugin, req)).await
+}
+
+#[tauri::command]
+pub async fn companion_disable(app: AppHandle, plugin: String) -> Result<()> {
+    app.state::<SyncState>().live_slots().remove(&plugin);
+    let m = manager(&app);
+    blocking(move || m.companion_disable(&plugin)).await
+}
+
+// ---- Живой канал компаньона (`live.rs`): поток текущего хода мимо файлов ----
+
+/// Событие `companion://live`: событие живого канала плагина `plugin` (без пульса).
+#[derive(Serialize, Clone)]
+pub struct LivePayload {
+    plugin: String,
+    event: LiveIn,
+}
+
+#[tauri::command]
+pub async fn companion_live_supported(app: AppHandle, plugin: String) -> Result<bool> {
+    let m = manager(&app);
+    blocking(move || m.companion_live_supported(&plugin)).await
+}
+
+/// Отправить текст другим устройствам канала; ответ: сколько потоков его получат.
+#[tauri::command]
+pub async fn companion_live_send(app: AppHandle, plugin: String, text: String) -> Result<u32> {
+    let m = manager(&app);
+    blocking(move || m.companion_live_send(&plugin, &text)).await
+}
+
+/// Слушать живой канал (`on`) или перестать. Повторное включение начинает поток заново
+/// (прежний, например остановленный ошибкой, заменяется).
+#[tauri::command]
+pub fn companion_live_listen(app: AppHandle, plugin: String, on: bool) -> Result<()> {
+    let state = app.state::<SyncState>();
+    let mut slots = state.live_slots();
+    slots.remove(&plugin);
+    if on {
+        let emitter = app.clone();
+        let owner = plugin.clone();
+        let handle = state.manager.companion_live_listen(&plugin, move |event| {
+            if matches!(event, LiveIn::Ping) {
+                return;
+            }
+            let _ = emitter.emit(
+                "companion://live",
+                LivePayload {
+                    plugin: owner.clone(),
+                    event,
+                },
+            );
+        });
+        slots.insert(plugin, handle);
+    }
+    Ok(())
+}
+
+/// Текст файла канала (UTF-8); нет файла: `None`.
+#[tauri::command]
+pub async fn companion_read(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+) -> Result<Option<String>> {
+    let m = manager(&app);
+    blocking(move || {
+        m.companion_read(&plugin, &path)?
+            .map(|b| {
+                String::from_utf8(b)
+                    .map_err(|_| Error::new(ErrorCode::Invalid, format!("не UTF-8: {path}")))
+            })
+            .transpose()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn companion_write(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+    text: String,
+) -> Result<bool> {
+    let m = manager(&app);
+    blocking(move || m.companion_write(&plugin, &path, text.as_bytes())).await
+}
+
+#[tauri::command]
+pub async fn companion_remove(app: AppHandle, plugin: String, path: String) -> Result<bool> {
+    let m = manager(&app);
+    blocking(move || m.companion_remove(&plugin, &path)).await
+}
+
+#[tauri::command]
+pub async fn companion_list(app: AppHandle, plugin: String, dir: String) -> Result<Vec<String>> {
+    let m = manager(&app);
+    blocking(move || m.companion_list(&plugin, &dir)).await
+}
+
+#[tauri::command]
+pub fn companion_sync(state: State<SyncState>, plugin: String) -> Result<()> {
+    state.manager.companion_sync(&plugin)
 }

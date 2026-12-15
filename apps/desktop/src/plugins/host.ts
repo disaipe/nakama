@@ -51,6 +51,7 @@ import { formatDateTime } from "@nakama/plugin-api/date-format"
 import { writeLog, type LogLevel } from "@/lib/log"
 
 import { busyAgents, createAgents } from "./agents-host"
+import { createCompanion } from "./companion-host"
 import { createHermes } from "./hermes-host"
 import { scopePluginCss } from "./scope-css"
 import { sharedModules } from "./shared"
@@ -574,6 +575,7 @@ const SYNC_ERROR_CODES: readonly SyncErrorCode[] = [
   "refused",
   "server",
   "io",
+  "unsupported",
 ]
 
 /** Ошибка Rust-команды `sync_*` (`{ code, message }`) → SyncError. */
@@ -602,6 +604,8 @@ function toVault(v: SyncVault & { encryption?: unknown }): SyncVault {
 type RawSyncStatus = SyncStatus & { plugin: string; binding?: string }
 const toStatus = ({ plugin: _plugin, binding: _binding, ...s }: RawSyncStatus): SyncStatus => s
 const syncListeners = new Map<string, Set<(status: SyncStatus) => void>>()
+/** Подписчики с полным состоянием из Rust (канал компаньона: владелец `companion:<плагин>`). */
+const rawSyncListeners = new Map<string, Set<(status: RawSyncStatus) => void>>()
 /** Прогресс идущих операций git: `<плагин>\0<id операции>` → обработчик. */
 const gitProgress = new Map<string, (line: string) => void>()
 let gitOpSeq = 0
@@ -1116,6 +1120,26 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
         })
       },
     },
+    companion: createCompanion({
+      id,
+      name: manifest.name,
+      track,
+      guard: (fn) => guard(id, fn),
+      confirm: (pluginId, options) =>
+        new Promise<boolean>((resolve) => {
+          confirmDialog.get()?.resolve(false)
+          confirmDialog.set({ pluginId, options, resolve })
+        }),
+      call: syncCall,
+      subscribe: (key, listener) => {
+        let set = rawSyncListeners.get(key)
+        if (!set) rawSyncListeners.set(key, (set = new Set()))
+        set.add(listener)
+        return () => {
+          set.delete(listener)
+        }
+      },
+    }),
     ui: {
       desktopNotify: ({ title, body, actionLabel }) =>
         invoke<boolean>("app_notify", { title, body: body ?? "", action: actionLabel ?? i18n.t("notify.open") }).catch((e) => {
@@ -1564,6 +1588,7 @@ export async function startPluginHost() {
   // Состояние синхронизации папок плагинов.
   await listen<RawSyncStatus>("sync://status", ({ payload }) => {
     syncListeners.get(payload.plugin)?.forEach((fn) => fn(toStatus(payload)))
+    rawSyncListeners.get(payload.plugin)?.forEach((fn) => fn(payload))
   })
   // Прогресс долгих операций git (fetch, pull, push).
   await listen<{ pluginId: string; op: string; line: string }>("git://progress", ({ payload }) => {

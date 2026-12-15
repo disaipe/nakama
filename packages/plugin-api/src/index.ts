@@ -1132,11 +1132,13 @@ export type SyncErrorCode =
   | "refused"
   | "server"
   | "io"
+  | "unsupported"
 
 /**
  * Ошибка синхронизации: `offline`: сервер недоступен, `unauthorized`: код приглашения
  * неверен или устройство отозвано, `wrong_password`: пароль шифрования не подходит,
- * `refused`: синхронизация остановлена ради сохранности файлов (папка пропала или опустела).
+ * `refused`: синхронизация остановлена ради сохранности файлов (папка пропала или опустела),
+ * `unsupported`: сервер этого не умеет (старая версия, например без живого канала).
  */
 export class SyncError extends Error {
   readonly code: SyncErrorCode
@@ -1188,6 +1190,74 @@ export interface PluginSync {
   versionContent(root: string, blob: string): Promise<Uint8Array>
   /** Смена состояния синхронизации папки плагина. */
   onStatus(listener: (status: SyncStatus) => void): Dispose
+}
+
+// ---------- связь с телефоном (канал компаньона) ----------
+
+/**
+ * Канал компаньона плагина (docs/plans/agent-companion.md): папка, которую выбирает ядро, в
+ * шифрованном хранилище `nakama-server`. Через неё устройства обмениваются небольшими JSON-файлами
+ * (снимки состояния, команды, итоги). У каждого плагина свой канал; `ctx.sync` до него не достаёт.
+ * История версий в хранилище выключена, удалённые файлы не попадают в корзину.
+ *
+ * Пути: относительные, части из латиницы, цифр и `._-@=+`, не с точки, до 8 уровней;
+ * файл до 4 МБ. Ошибки: `SyncError` (`not_found`: канал не включён, `denied`: хранилище без
+ * шифрования, `wrong_password`, `invalid`: путь или размер).
+ */
+export type CompanionStatus = SyncStatus
+
+export interface PluginCompanion {
+  /** Состояние канала; `null`: не включён. */
+  status(): Promise<CompanionStatus | null>
+  /**
+   * Включить канал: существующее шифрованное хранилище (`vault`) или новое (`name`). Ядро
+   * спрашивает согласие пользователя; отказ: `false`. `host`: это устройство хост канала
+   * (протокол 2, `hosts/<id устройства>/`): синхронизировать только свою папку хоста (правило
+   * ядра пишется до первой синхронизации; у канала, включённого раньше, с первой записью в
+   * `hosts/<свой id>/`). id устройства: `ctx.sync.accounts()` по `status().account`.
+   */
+  enable(options: { account: string; vault?: string; name?: string; passphrase: string; host?: boolean }): Promise<boolean>
+  /** Выключить: папка канала на этом устройстве удаляется, хранилище на сервере остаётся. */
+  disable(): Promise<void>
+  /** JSON файла; нет файла: `null`. */
+  read<T = unknown>(path: string): Promise<T | null>
+  /** Записать JSON (атомарно) и синхронизировать; то же содержимое: `false`, ничего не пишется. */
+  write(path: string, value: unknown): Promise<boolean>
+  /** Удалить файл; не было: `false`. */
+  remove(path: string): Promise<boolean>
+  /** Файлы под папкой `dir` (рекурсивно; пусто: весь канал), пути от корня канала, по алфавиту. */
+  list(dir?: string): Promise<string[]>
+  syncNow(): Promise<void>
+  /** Смена состояния; после каждого прохода синхронизации (`idle`) файлы могли измениться. */
+  onStatus(listener: (status: CompanionStatus) => void): Dispose
+  /**
+   * Живой канал: короткие сообщения другим устройствам канала мимо файлов, сразу (сервер с
+   * `nakama-server` 0.3.0; старый: `unsupported`). Шифруются ключом хранилища, сервер их не
+   * хранит: доходят только до слушающих сейчас, поэтому состояние остаётся в файлах. Старый
+   * `bin/nakama`: поля нет.
+   */
+  live?: CompanionLive
+}
+
+/**
+ * Событие живого канала: `ready` (поток открыт) и `presence` (состав изменился): `others`, другие
+ * устройства, которые слушают сейчас; `message`: JSON от другого устройства (`time`: время отправки
+ * по его часам, мс); `resync`: сообщения пропущены, состояние взять из файлов; `closed`: поток
+ * прервался (переподключается сам: после `unsupported` через 5 минут, после `not_found`/`denied` нет).
+ */
+export type CompanionLiveEvent =
+  | { kind: "ready" | "presence"; others: string[] }
+  | { kind: "message"; device: string; time: number; value: unknown }
+  | { kind: "resync" }
+  | { kind: "closed"; error: SyncError | null }
+
+export interface CompanionLive {
+  /** Сервер канала умеет живой канал. */
+  supported(): Promise<boolean>
+  /** Отправить JSON (до ~380 КБ); ответ: сколько потоков других устройств его получат (0: никто). */
+  send(value: unknown): Promise<number>
+  /** Слушать: поток открывается с первым слушателем и закрывается с последним. */
+  listen(listener: (event: CompanionLiveEvent) => void): Dispose
 }
 
 // ---------- интерфейс ----------
@@ -2207,6 +2277,8 @@ export interface PluginContext {
   files: PluginFiles
   git: PluginGit
   sync: PluginSync
+  /** Связь с телефоном: канал компаньона в шифрованном хранилище. */
+  companion: PluginCompanion
   terminal: PluginTerminal
   hermes: PluginHermes
   /** Агенты ACP: записи, процесс в ядре, методы `session/*`. */

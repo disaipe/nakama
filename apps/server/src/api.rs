@@ -16,8 +16,9 @@ use axum::{Json, Router};
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use sync_proto::api::{
-    ChangesPage, CommitRequest, CommitResponse, CreateVault, Device, ErrorBody, ErrorCode, Health,
-    HistoryEntry, Invite, RedeemRequest, RedeemResponse, RenameDevice, UpdateVault, Vault,
+    ChangesPage, CommitRequest, CommitResponse, CreateVault, Device, ErrorBody, ErrorCode,
+    FEATURE_LIVE, Health, HistoryEntry, Invite, LIVE_MAX_DATA, LiveSend, LiveSent, RedeemRequest,
+    RedeemResponse, RenameDevice, UpdateVault, Vault,
 };
 use sync_proto::{is_content_hash, path};
 use tokio_stream::wrappers::BroadcastStream;
@@ -56,6 +57,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v1/vaults/{id}/commit", post(commit))
         .route("/v1/vaults/{id}/changes", get(changes))
         .route("/v1/vaults/{id}/history", get(history))
+        .route("/v1/vaults/{id}/live", get(live_stream).post(live_send))
         .route("/v1/events", get(events))
         .merge(crate::admin::routes())
         .layer(axum::extract::DefaultBodyLimit::max(JSON_LIMIT))
@@ -168,6 +170,7 @@ async fn health() -> Json<Health> {
     Json(Health {
         protocol: sync_proto::PROTOCOL.into(),
         version: env!("CARGO_PKG_VERSION").into(),
+        features: vec![FEATURE_LIVE.into()],
     })
 }
 
@@ -485,4 +488,96 @@ async fn events(
         })
     });
     Sse::new(ready.chain(changes)).keep_alive(KeepAlive::new().interval(Duration::from_secs(25)))
+}
+
+// ---- Живой канал (`live.rs`) ----
+
+/// Пульс потока живого канала: чаще, чем у `/v1/events`, чтобы клиент быстрее
+/// замечал обрыв и мог закрыть поток по своей остановке.
+const LIVE_KEEPALIVE: Duration = Duration::from_secs(15);
+
+/// Хранилище для живого канала: есть и шифрованное (сервер не должен видеть
+/// содержимое сообщений, а без ключа хранилища у клиентов его нечем закрыть).
+fn live_vault(state: &AppState, id: &str) -> ApiResult<Vault> {
+    let vault = vault_or_404(state, id)?;
+    if vault.encryption.is_none() {
+        return Err(ApiError::invalid(
+            "живой канал есть только у шифрованного хранилища",
+        ));
+    }
+    Ok(vault)
+}
+
+async fn live_send(
+    State(state): State<Arc<AppState>>,
+    AuthDevice(device): AuthDevice,
+    Path(id): Path<String>,
+    Json(req): Json<LiveSend>,
+) -> ApiResult<Json<LiveSent>> {
+    live_vault(&state, &id)?;
+    if req.data.len() > LIVE_MAX_DATA {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            ErrorCode::TooLarge,
+            "сообщение больше предела живого канала",
+        ));
+    }
+    use base64::Engine;
+    let ok = base64::engine::general_purpose::STANDARD
+        .decode(&req.data)
+        .is_ok_and(|b| b.len() as u64 >= sync_proto::crypto::OVERHEAD);
+    if !ok {
+        return Err(ApiError::invalid("сообщение: не шифротекст в base64"));
+    }
+    Ok(Json(state.live.send(&id, &device, req.data, now_ms())))
+}
+
+/// Поток живого канала хранилища: `ready` с составом слушателей, затем `message`
+/// (сообщения других устройств), `presence` (изменился состав), `resync` (поток
+/// отстал и пропустил сообщения: состояние взять из файлов хранилища).
+async fn live_stream(
+    State(state): State<Arc<AppState>>,
+    AuthDevice(device): AuthDevice,
+    Path(id): Path<String>,
+) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
+    live_vault(&state, &id)?;
+    let (rx, presence, guard) = state.live.subscribe(&id, &device).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ErrorCode::RateLimited,
+            "слишком много потоков живого канала",
+        )
+    })?;
+    let ready = futures_util::stream::once(async move {
+        Ok(Event::default()
+            .event("ready")
+            .json_data(presence)
+            .expect("состав сериализуется"))
+    });
+    let vault = id;
+    let events = BroadcastStream::new(rx).filter_map(move |item| {
+        // Страж живёт, пока живёт поток: закрытие потока снимает устройство из слушателей.
+        let _keep = &guard;
+        let event = match item {
+            Ok(bus) => match &*bus {
+                crate::live::Bus::Message { vault: v, msg }
+                    if *v == vault && msg.device != device =>
+                {
+                    Some(Event::default().event("message").json_data(msg))
+                }
+                crate::live::Bus::Presence { vault: v, presence } if *v == vault => {
+                    Some(Event::default().event("presence").json_data(presence))
+                }
+                _ => None,
+            },
+            Err(BroadcastStreamRecvError::Lagged(_)) => {
+                Some(Ok(Event::default().event("resync").data("")))
+            }
+        };
+        let event = event.map(|e| Ok::<_, Infallible>(e.expect("событие сериализуется")));
+        async move { event }
+    });
+    // Первое `presence` после `ready` повторяет его же состав: подписка на рассылку
+    // взята до рассылки, клиент просто перезапишет состав тем же значением.
+    Ok(Sse::new(ready.chain(events)).keep_alive(KeepAlive::new().interval(LIVE_KEEPALIVE)))
 }

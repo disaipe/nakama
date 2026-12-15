@@ -38,6 +38,7 @@ const CHECK_TEXT: &[u8] = b"nakama-vault-check";
 const AAD_CHECK: &[u8] = b"nakama/check/v1";
 const AAD_CONTENT: &[u8] = b"nakama/content/v1";
 const AAD_META: &[u8] = b"nakama/meta/v1";
+const AAD_LIVE: &[u8] = b"nakama/live/v1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CryptoError {
@@ -77,6 +78,7 @@ pub struct VaultKey {
     content: [u8; 32],
     path: [u8; 32],
     meta: [u8; 32],
+    live: [u8; 32],
 }
 
 impl fmt::Debug for VaultKey {
@@ -175,6 +177,7 @@ impl VaultKey {
             content: sub(b"nakama content"),
             path: sub(b"nakama path"),
             meta: sub(b"nakama meta"),
+            live: sub(b"nakama live"),
         }
     }
 
@@ -217,6 +220,33 @@ impl VaultKey {
         Ok(meta)
     }
 
+    /// Сообщение живого канала хранилища `vault` от устройства `device`, отправленное в
+    /// `time` (мс Unix). Хранилище, устройство и время входят в проверку подлинности:
+    /// сервер не может переслать сообщение в другое хранилище, приписать его другому
+    /// устройству или выдать за более новое.
+    pub fn seal_live(&self, vault: &str, device: &str, time: i64, plain: &[u8]) -> Vec<u8> {
+        let mut msg = Vec::with_capacity(8 + plain.len());
+        msg.extend_from_slice(&time.to_be_bytes());
+        msg.extend_from_slice(plain);
+        self.seal(&self.live, &msg, &live_aad(vault, device))
+    }
+
+    /// Расшифровать сообщение живого канала: `(время отправки, содержимое)`.
+    pub fn open_live(
+        &self,
+        vault: &str,
+        device: &str,
+        sealed: &[u8],
+    ) -> Result<(i64, Vec<u8>), CryptoError> {
+        let msg = self.open(&self.live, sealed, &live_aad(vault, device))?;
+        if msg.len() < 8 {
+            return Err(CryptoError::Corrupted);
+        }
+        let (time, plain) = msg.split_at(8);
+        let time = i64::from_be_bytes(time.try_into().expect("8 байт"));
+        Ok((time, plain.to_vec()))
+    }
+
     fn seal(&self, key: &[u8; 32], msg: &[u8], aad: &[u8]) -> Vec<u8> {
         let nonce = random_bytes::<NONCE_LEN>();
         let cipher = XChaCha20Poly1305::new(key.into());
@@ -238,6 +268,15 @@ impl VaultKey {
             .decrypt(XNonce::from_slice(nonce), Payload { msg: ct, aad })
             .map_err(|_| CryptoError::Corrupted)
     }
+}
+
+fn live_aad(vault: &str, device: &str) -> Vec<u8> {
+    let mut aad = AAD_LIVE.to_vec();
+    for part in [vault, device] {
+        aad.push(0);
+        aad.extend_from_slice(part.as_bytes());
+    }
+    aad
 }
 
 fn meta_aad(key: &str) -> Vec<u8> {
@@ -341,6 +380,29 @@ mod tests {
             key.open_meta(&k, None, &sealed).unwrap_err(),
             CryptoError::Corrupted
         );
+    }
+
+    #[test]
+    fn live_bound_to_vault_and_device() {
+        let (_, key) = vault("p");
+        let sealed = key.seal_live("v1", "d1", 1234, "дельта".as_bytes());
+        assert_eq!(
+            key.open_live("v1", "d1", &sealed).unwrap(),
+            (1234, "дельта".as_bytes().to_vec())
+        );
+        // Другое хранилище, другое устройство, другой ключ, порча: отказ.
+        assert!(key.open_live("v2", "d1", &sealed).is_err());
+        assert!(key.open_live("v1", "d2", &sealed).is_err());
+        let (_, other) = vault("p");
+        assert!(other.open_live("v1", "d1", &sealed).is_err());
+        let mut bad = sealed.clone();
+        bad[30] ^= 1;
+        assert!(key.open_live("v1", "d1", &bad).is_err());
+        // Ключ живого канала не совпадает с ключом содержимого.
+        assert!(key.open_content(&sealed).is_err());
+        // Пустое сообщение допустимо.
+        let empty = key.seal_live("v1", "d1", -1, b"");
+        assert_eq!(key.open_live("v1", "d1", &empty).unwrap(), (-1, vec![]));
     }
 
     #[test]

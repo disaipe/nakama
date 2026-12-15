@@ -13,8 +13,8 @@ use reqwest::blocking::{Client as Http, RequestBuilder, Response};
 use serde::de::DeserializeOwned;
 use sync_proto::api::{
     ChangeEvent, ChangeInput, ChangesPage, CommitRequest, CommitResult, CreateVault, Device,
-    ErrorBody, ErrorCode, Health, HistoryEntry, Invite, RedeemRequest, RedeemResponse,
-    RenameDevice, UpdateVault, Vault,
+    ErrorBody, ErrorCode, Health, HistoryEntry, Invite, LiveMessage, LivePresence, LiveSend,
+    LiveSent, RedeemRequest, RedeemResponse, RenameDevice, UpdateVault, Vault,
 };
 use sync_proto::{Hasher, PROTOCOL};
 
@@ -265,7 +265,31 @@ impl Client {
             .map_err(|e| ClientError::Invalid(e.to_string()))?;
         let res = self.send(http.get(self.url("events")))?;
         Ok(Events {
-            reader: BufReader::new(Box::new(res)),
+            sse: SseReader {
+                reader: BufReader::new(Box::new(res)),
+            },
+        })
+    }
+
+    /// Отправить сообщение живого канала хранилища (`data`: шифротекст в base64).
+    pub fn live_send(&self, vault: &str, data: String) -> Result<LiveSent> {
+        let url = self.url(&format!("vaults/{vault}/live"));
+        self.json(self.http.post(url).json(&LiveSend { data }))
+    }
+
+    /// Поток живого канала хранилища. Как и `events`, без тайм-аута чтения: сервер
+    /// шлёт пульс каждые 15 с (`LiveEvent::Ping`). Старый сервер: `NotFound`.
+    pub fn live(&self, vault: &str) -> Result<LiveEvents> {
+        let http = Http::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(None)
+            .build()
+            .map_err(|e| ClientError::Invalid(e.to_string()))?;
+        let res = self.send(http.get(self.url(&format!("vaults/{vault}/live"))))?;
+        Ok(LiveEvents {
+            sse: SseReader {
+                reader: BufReader::new(Box::new(res)),
+            },
         })
     }
 }
@@ -298,14 +322,18 @@ pub enum Event {
     Resync,
 }
 
-pub struct Events {
+/// Чтение потока SSE: события (имя, данные) и комментарии-«пульс».
+enum Raw {
+    Event { name: String, data: String },
+    Comment,
+}
+
+struct SseReader {
     reader: BufReader<Box<dyn Read + Send>>,
 }
 
-impl Iterator for Events {
-    type Item = Result<Event>;
-
-    fn next(&mut self) -> Option<Self::Item> {
+impl SseReader {
+    fn next_raw(&mut self) -> Option<Result<Raw>> {
         let mut name = String::new();
         let mut data = String::new();
         loop {
@@ -318,17 +346,10 @@ impl Iterator for Events {
             let line = line.trim_end_matches(['\r', '\n']);
             if line.is_empty() {
                 // Конец события.
-                let event = match name.as_str() {
-                    "ready" => Some(Event::Ready),
-                    "resync" => Some(Event::Resync),
-                    "change" => serde_json::from_str(&data).ok().map(Event::Change),
-                    _ => None,
-                };
-                name.clear();
-                data.clear();
-                if let Some(e) = event {
-                    return Some(Ok(e));
+                if !name.is_empty() {
+                    return Some(Ok(Raw::Event { name, data }));
                 }
+                data.clear();
             } else if let Some(v) = line.strip_prefix("event:") {
                 name = v.trim().to_string();
             } else if let Some(v) = line.strip_prefix("data:") {
@@ -336,8 +357,78 @@ impl Iterator for Events {
                     data.push('\n');
                 }
                 data.push_str(v.trim_start());
+            } else if line.starts_with(':') && name.is_empty() && data.is_empty() {
+                return Some(Ok(Raw::Comment));
             }
-            // Строки-комментарии (`:`): пульс, пропускаем.
+        }
+    }
+}
+
+pub struct Events {
+    sse: SseReader,
+}
+
+impl Iterator for Events {
+    type Item = Result<Event>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.sse.next_raw()? {
+                Err(e) => return Some(Err(e)),
+                Ok(Raw::Comment) => {}
+                Ok(Raw::Event { name, data }) => {
+                    let event = match name.as_str() {
+                        "ready" => Some(Event::Ready),
+                        "resync" => Some(Event::Resync),
+                        "change" => serde_json::from_str(&data).ok().map(Event::Change),
+                        _ => None,
+                    };
+                    if let Some(e) = event {
+                        return Some(Ok(e));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Событие потока живого канала `/v1/vaults/{id}/live` (данные ещё зашифрованы).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveEvent {
+    /// Подключились; устройства с открытым потоком (своё тоже).
+    Ready(LivePresence),
+    Presence(LivePresence),
+    Message(LiveMessage),
+    /// Поток отстал и пропустил сообщения.
+    Resync,
+    /// Пульс сервера (раз в 15 с): повод проверить остановку.
+    Ping,
+}
+
+pub struct LiveEvents {
+    sse: SseReader,
+}
+
+impl Iterator for LiveEvents {
+    type Item = Result<LiveEvent>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let (name, data) = match self.sse.next_raw()? {
+                Err(e) => return Some(Err(e)),
+                Ok(Raw::Comment) => return Some(Ok(LiveEvent::Ping)),
+                Ok(Raw::Event { name, data }) => (name, data),
+            };
+            let event = match name.as_str() {
+                "ready" => serde_json::from_str(&data).ok().map(LiveEvent::Ready),
+                "presence" => serde_json::from_str(&data).ok().map(LiveEvent::Presence),
+                "message" => serde_json::from_str(&data).ok().map(LiveEvent::Message),
+                "resync" => Some(LiveEvent::Resync),
+                _ => None,
+            };
+            if let Some(e) = event {
+                return Some(Ok(e));
+            }
         }
     }
 }
@@ -365,11 +456,7 @@ mod tests {
     #[test]
     fn parses_event_stream() {
         let text = "event: ready\ndata: \n\n: пульс\n\nevent: change\ndata: {\"vault\":\"v\",\"seq\":3}\n\nevent: resync\ndata: \n\n";
-        let events: Vec<_> = Events {
-            reader: BufReader::new(Box::new(std::io::Cursor::new(text.as_bytes().to_vec()))),
-        }
-        .map(|e| e.unwrap())
-        .collect();
+        let events: Vec<_> = Events { sse: reader(text) }.map(|e| e.unwrap()).collect();
         assert_eq!(
             events,
             vec![
@@ -379,6 +466,46 @@ mod tests {
                     seq: 3
                 }),
                 Event::Resync
+            ]
+        );
+    }
+
+    fn reader(text: &str) -> SseReader {
+        SseReader {
+            reader: BufReader::new(Box::new(std::io::Cursor::new(text.as_bytes().to_vec()))),
+        }
+    }
+
+    #[test]
+    fn parses_live_stream() {
+        let text = concat!(
+            "event: ready\ndata: {\"devices\":[\"p\"]}\n\n",
+            ":\n\n",
+            "event: message\ndata: {\"seq\":4,\"device\":\"d\",\"time\":9,\"data\":\"AAAA\"}\n\n",
+            "event: unknown\ndata: x\n\n",
+            "event: presence\ndata: {\"devices\":[\"d\",\"p\"]}\n\n",
+            "event: resync\ndata: \n\n",
+        );
+        let events: Vec<_> = LiveEvents { sse: reader(text) }
+            .map(|e| e.unwrap())
+            .collect();
+        assert_eq!(
+            events,
+            vec![
+                LiveEvent::Ready(LivePresence {
+                    devices: vec!["p".into()]
+                }),
+                LiveEvent::Ping,
+                LiveEvent::Message(LiveMessage {
+                    seq: 4,
+                    device: "d".into(),
+                    time: 9,
+                    data: "AAAA".into()
+                }),
+                LiveEvent::Presence(LivePresence {
+                    devices: vec!["d".into(), "p".into()]
+                }),
+                LiveEvent::Resync
             ]
         );
     }
