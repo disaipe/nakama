@@ -200,6 +200,7 @@ export class Terminals {
   /** Размер последнего видимого терминала: с ним запускается следующий. */
   private size = { cols: 100, rows: 30 }
   private themeObserver: MutationObserver | null = null
+  private settingsTimer: ReturnType<typeof setTimeout> | undefined = undefined
   /** Растёт при любом изменении, для useSyncExternalStore. */
   revision = 0
   /** Занятые терминалы: id вкладки или `bg:<сеанс tmux>` (опрос ядра или метки оболочки). */
@@ -213,7 +214,7 @@ export class Terminals {
     ctx.terminal.onSshChange(() => void this.refreshSsh())
     ctx.terminal.onActivity((a) => this.onActivity(a))
     ctx.tabs.subscribe(() => this.syncTabs())
-    ctx.settings.subscribe(() => this.applySettings())
+    ctx.settings.subscribe(() => this.scheduleSettings())
     // Конфиг SSH могли поправить в редакторе, перечитать, когда окно снова в фокусе.
     const onFocus = () => void this.refreshSsh()
     window.addEventListener("focus", onFocus)
@@ -777,6 +778,15 @@ export class Terminals {
     if (changed) this.notify()
   }
 
+  /**
+   * Применить настройки с задержкой. Сразу нельзя: перерисовка всех терминалов (fit) задерживает
+   * отпускание кнопки мыши, и стрелка числового поля WebKit успевает сделать второй шаг (10 → 12).
+   */
+  private scheduleSettings() {
+    clearTimeout(this.settingsTimer)
+    this.settingsTimer = setTimeout(() => this.applySettings(), 300)
+  }
+
   private applySettings() {
     for (const e of this.entries.values()) {
       const o = e.term.options
@@ -962,6 +972,7 @@ export class Terminals {
   }
 
   dispose() {
+    clearTimeout(this.settingsTimer)
     this.themeObserver?.disconnect()
     for (const e of this.entries.values()) e.term.dispose()
     this.entries.clear()
