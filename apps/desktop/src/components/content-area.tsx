@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
+import { cn } from "cn"
 
 import { ResizeHandle } from "@/components/resize-handle"
-import { GROUP_MIN, leftWidth, splitEdge } from "@/lib/split"
-import { focusGroup, setSplitRatio, type Group } from "@/plugins/tabs"
+import { COLLAPSE_EDGE, GROUP_MIN, leftWidth, splitEdge } from "@/lib/split"
+import { focusGroup, setHiddenGroup, setSplitRatio, type Group } from "@/plugins/tabs"
 import { GroupOutlet } from "@/plugins/ui/main-outlet"
 import { useGroups, useTabScrollMemory, type GroupView } from "./use-tabs"
 
@@ -12,15 +13,22 @@ import { useGroups, useTabScrollMemory, type GroupView } from "./use-tabs"
  * (скрыта, пока область не разделена), левая не пересоздаётся: деление меняет только ширину, иначе
  * длинная страница (чат на тысячи сообщений) пересчитывала бы стили целиком. У каждой половины своя
  * прокрутка (запоминается по вкладкам); щелчок в половине даёт фокус её группе. Открыт раздел
- * (`PageSpec.section`): он один на всю область, вкладки не показываются.
+ * (`PageSpec.section`): он один на всю область, вкладки не показываются. Спрятанная группа (`hidden`)
+ * остаётся в DOM скрытой, вторая занимает всю область; ручку, дотянутую почти до края, группа у этого
+ * края прячется, оттянутую обратно: возвращается.
  */
 export function ContentArea({ home }: { home: ReactNode }) {
   const { t } = useTranslation()
-  const { groups, focus, split: tabsSplit, ratio, section } = useGroups()
-  const split = tabsSplit && !section
+  const { groups, focus, split: tabsSplit, hidden, ratio, section } = useGroups()
+  // Обе группы на экране; разделена, но одна спрятана: вторая на всю область.
+  const split = tabsSplit && !section && hidden === null
+  const rightShown = tabsSplit && !section && hidden !== 1
   const row = useRef<HTMLDivElement>(null)
   const right = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState(0)
+  // Доля на начало перетаскивания ручки: по пути к краю ширина меняется, а после сворачивания группа
+  // должна вернуться к той, что была до него.
+  const dragFrom = useRef<number | null>(null)
 
   useLayoutEffect(() => {
     const el = row.current
@@ -53,27 +61,52 @@ export function ContentArea({ home }: { home: ReactNode }) {
 
   const width = leftWidth(area, ratio)
   const leftStyle: CSSProperties = split && area > 0 ? { width, flex: "none" } : { flex: "1 1 0%" }
+  // Ручка до края: группа у этого края прячется; обратно: обе на экране с долей, не меньше `GROUP_MIN`.
+  const onHandle = (px: number) => {
+    if (area <= 0) return
+    if (px < COLLAPSE_EDGE || px > area - COLLAPSE_EDGE) {
+      if (dragFrom.current !== null) setSplitRatio(dragFrom.current)
+      return setHiddenGroup(px < COLLAPSE_EDGE ? 0 : 1)
+    }
+    setHiddenGroup(null)
+    const clamped = Math.min(Math.max(px, GROUP_MIN), area - GROUP_MIN)
+    setSplitRatio(Math.round((clamped / area) * 1000) / 1000)
+  }
   if (section) return <SectionPane page={section} />
   return (
-    <div ref={row} className="flex min-h-0 min-w-0 flex-1" data-testid="content-area" data-split={split || undefined}>
-      <div className="relative flex min-h-0 min-w-0" style={leftStyle}>
+    <div
+      ref={row}
+      className="flex min-h-0 min-w-0 flex-1"
+      data-testid="content-area"
+      data-split={split || undefined}
+      data-hidden-group={tabsSplit && hidden !== null ? hidden : undefined}
+    >
+      <div
+        className={hidden === 0 && tabsSplit ? "hidden" : "relative flex min-h-0 min-w-0"}
+        style={leftStyle}
+        onPointerDownCapture={(e) => {
+          if (!(e.target as HTMLElement).closest("[data-testid=split-resize]")) return
+          dragFrom.current = ratio
+          window.addEventListener("pointerup", () => (dragFrom.current = null), { once: true })
+        }}
+      >
         <Pane group={0} view={groups[0]} focused={focus === 0} split={split} leftPage={null} home={home} />
         {/* Ручка в DOM всегда (скрыта без деления): набор соседей левой половины не меняется. */}
         {
           <ResizeHandle
             edge="right"
             value={width}
-            min={Math.min(GROUP_MIN, area / 2)}
-            max={Math.max(area - GROUP_MIN, area / 2)}
+            min={0}
+            max={area}
             defaultValue={Math.round(area / 2)}
-            onChange={(px) => area > 0 && setSplitRatio(Math.round((px / area) * 1000) / 1000)}
+            onChange={onHandle}
             label={t("tabs.splitResize")}
             className={split ? undefined : "hidden"}
             data-testid="split-resize"
           />
         }
       </div>
-      <div ref={right} className={split ? "flex min-h-0 min-w-0 flex-1 border-l" : "hidden"}>
+      <div ref={right} className={rightShown ? cn("flex min-h-0 min-w-0 flex-1", split && "border-l") : "hidden"}>
         <Pane group={1} view={groups[1]} focused={focus === 1} split={split} leftPage={groups[0].active?.page ?? null} />
       </div>
     </div>

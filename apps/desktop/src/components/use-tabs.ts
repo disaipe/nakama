@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 import { pinnedTabsScope } from "@/lib/app-settings"
 import { useStore } from "@/lib/use-store"
 import { activeSpace, pages, selectedSpace, spaces } from "@/plugins/host"
-import { activeTab, focusedGroup, isSplit, openSection, pinOrder, splitRatio, tabState, visibleTabs, type Group, type Tab } from "@/plugins/tabs"
+import { activeTab, focusedGroup, hiddenGroup, isSplit, openSection, pinOrder, splitRatio, tabState, visibleTabs, type Group, type Tab } from "@/plugins/tabs"
 
 function useTabsRevision() {
   useStore(tabState)
@@ -28,13 +28,28 @@ export interface GroupView {
 
 /**
  * Обе группы открытого пространства: вкладки, активные, фокус, разделена ли область и доля левой;
- * `section`: открытый раздел (тогда активных нет: вкладки не на экране).
+ * `hidden`: спрятанная группа (вторая на всю область); `section`: открытый раздел (тогда активных нет:
+ * вкладки не на экране).
  */
-export function useGroups(): { groups: [GroupView, GroupView]; focus: Group; split: boolean; ratio: number; section: string | null } {
+export function useGroups(): {
+  groups: [GroupView, GroupView]
+  focus: Group
+  split: boolean
+  hidden: Group | null
+  ratio: number
+  section: string | null
+} {
   useTabsRevision()
   const space = activeSpace()
   const view = (g: Group): GroupView => ({ tabs: visibleTabs(space, g), active: activeTab(space, g) })
-  return { groups: [view(0), view(1)], focus: focusedGroup(space), split: isSplit(space), ratio: splitRatio(space), section: openSection(space) }
+  return {
+    groups: [view(0), view(1)],
+    focus: focusedGroup(space),
+    split: isSplit(space),
+    hidden: hiddenGroup(space),
+    ratio: splitRatio(space),
+    section: openSection(space),
+  }
 }
 
 /** Прокрутка области контента `scroller` запоминается для каждой вкладки и возвращается при переключении. */

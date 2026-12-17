@@ -6,7 +6,9 @@
  * Область контента делится на две группы вкладок (левая `0`, правая `1`), как группы редакторов
  * VS Code. Правая есть, пока в ней есть вкладки; закреплённая живёт в любой (`shownGroup`). Одна вкладка ресурса
  * на пространство: открытие ресурса из другой группы переходит на его вкладку. Группа в фокусе
- * получает новые вкладки и клавиши вкладок.
+ * получает новые вкладки и клавиши вкладок. Одну из двух групп можно спрятать (`hidden`): вторая
+ * занимает всю область, вкладки спрятанной остаются (её страница не пересоздаётся), а переход на
+ * её вкладку или открытие в ней возвращают её на прежнюю ширину.
  *
  * Открытая страница (`currentPage`): открытый раздел пространства (`PageSpec.section`), иначе
  * страница активной вкладки группы в фокусе; вкладок нет: страница пространства по умолчанию (или главная).
@@ -71,6 +73,8 @@ interface SpaceTabs {
   pinnedRight?: string[]
   /** Открытый раздел (полный ключ страницы с `section`): показан вместо вкладок. */
   section?: string
+  /** Спрятанная группа (только пока область разделена): `1`: правая свёрнута, `0`: правая развёрнута на всю область. */
+  hidden?: Group
 }
 
 type Closed = Omit<Tab, "id" | "pinned" | "preview"> & { index: number }
@@ -258,8 +262,16 @@ export function visibleTabs(space = activeSpace(), group: Group = 0): Tab[] {
 /** Область разделена: у пространства есть своя правая группа. */
 export const isSplit = (space = activeSpace()) => hasRight(space)
 
-/** Группа в фокусе (правая только пока она есть). */
+/** Спрятанная группа пространства или `null` (обе на экране или область не разделена). */
+export function hiddenGroup(space = activeSpace()): Group | null {
+  const h = setOf(space).hidden
+  return h !== undefined && isSplit(space) ? h : null
+}
+
+/** Группа в фокусе (правая только пока она есть; спрятанная фокуса не получает). */
 export function focusedGroup(space = activeSpace()): Group {
+  const hidden = hiddenGroup(space)
+  if (hidden !== null) return hidden === 0 ? 1 : 0
   return setOf(space).focus === 1 && isSplit(space) ? 1 : 0
 }
 
@@ -282,7 +294,8 @@ const recentKey = (space: string, g: Group) => `${space}\0${g}`
 
 /**
  * Согласовать группы: левая опустела, а правая нет, тогда правая становится левой; активная вкладка группы
- * выбирается из её вкладок (недавняя или первая); правой нет: фокус на левой.
+ * выбирается из её вкладок (недавняя или первая); правой нет: фокус на левой. Фокус на спрятанной группе
+ * (переход на её вкладку, открытие в ней) возвращает её на экран; без правой группы прятать нечего.
  */
 function normalize(space: string, set: SpaceTabs): SpaceTabs {
   let next: SpaceTabs = set
@@ -295,7 +308,7 @@ function normalize(space: string, set: SpaceTabs): SpaceTabs {
   const inGroup = (g: Group) => groupTabs(space, next, g)
   if (inGroup(0).length === 0 && inGroup(1).length > 0) {
     const tabs = next.tabs.map(({ group: _, ...t }) => t)
-    next = { ...next, tabs, pinnedRight: [], active: next.side ?? null, side: null, focus: 0 }
+    next = { ...next, tabs, pinnedRight: [], active: next.side ?? null, side: null, focus: 0, hidden: undefined }
     recent.set(recentKey(space, 0), recent.get(recentKey(space, 1)) ?? [])
     recent.delete(recentKey(space, 1))
   }
@@ -306,9 +319,14 @@ function normalize(space: string, set: SpaceTabs): SpaceTabs {
     const back = [...(recent.get(recentKey(space, g)) ?? [])].reverse().find((r) => own.some((t) => t.id === r))
     next = withActive(next, g, back ?? own[0]?.id ?? null)
   }
-  if (inGroup(1).length === 0) next = { ...next, side: null, focus: 0 }
+  if (inGroup(1).length === 0) next = { ...next, side: null, focus: 0, hidden: undefined }
+  if (next.hidden !== undefined && (next.focus ?? 0) === next.hidden) next = { ...next, hidden: undefined }
   if (next.pinnedRight?.length === 0) {
     const { pinnedRight: _, ...rest } = next
+    next = rest
+  }
+  if ("hidden" in next && next.hidden === undefined) {
+    const { hidden: _, ...rest } = next
     next = rest
   }
   return next
@@ -511,8 +529,26 @@ export function activate(id: string) {
 /** Фокус на группе (щелчок в её половине). */
 export function focusGroup(g: Group) {
   const space = activeSpace()
-  if (focusedGroup(space) === g || (g === 1 && !isSplit(space))) return
+  if (focusedGroup(space) === g || (g === 1 && !isSplit(space)) || hiddenGroup(space) === g) return
   update(space, (set) => ({ ...set, focus: g }))
+}
+
+/**
+ * Спрятать группу `g` (вторая на всю область, фокус на ней) или `null`: вернуть обе с прежней долей.
+ * Область не разделена: ничего.
+ */
+export function setHiddenGroup(g: Group | null) {
+  const space = activeSpace()
+  if (hiddenGroup(space) === g || !isSplit(space)) return
+  if (g === null) update(space, (set) => ({ ...set, hidden: undefined }))
+  else update(space, (set) => ({ ...withoutSection(set), hidden: g, focus: g === 0 ? 1 : 0 }))
+}
+
+/** Развернуть группу в фокусе на всю область; одна уже спрятана: вернуть обе. */
+export function toggleMaximized() {
+  const space = activeSpace()
+  if (!isSplit(space)) return
+  setHiddenGroup(hiddenGroup(space) !== null ? null : focusedGroup(space) === 0 ? 1 : 0)
 }
 
 /**
@@ -711,27 +747,31 @@ export function tabResources(page: string): string[] {
   return Object.values(tabState.get()).flatMap((s) => s.tabs.filter((t) => t.page === page && t.resource !== null).map((t) => t.resource!))
 }
 
-/** Ресурсы страницы на экране: активные вкладки обеих групп открытого пространства. */
-/** Страница на экране: активная вкладка одной из групп открытого пространства. */
+/** Группы открытого пространства на экране (спрятанная не считается). */
+const shownGroups = (space: string): Group[] => ([0, 1] as const).filter((g) => hiddenGroup(space) !== g)
+
+/** Страница на экране: активная вкладка одной из видимых групп открытого пространства. */
 export function pageShown(page: string): boolean {
   const space = activeSpace()
-  return ([0, 1] as const).some((g) => activeTab(space, g)?.page === page)
+  return shownGroups(space).some((g) => activeTab(space, g)?.page === page)
 }
 
+/** Ресурсы страницы на экране: активные вкладки видимых групп открытого пространства. */
 export function shownResources(page: string): string[] {
   const space = activeSpace()
   const out: string[] = []
-  for (const g of [0, 1] as const) {
+  for (const g of shownGroups(space)) {
     const tab = activeTab(space, g)
     if (tab?.page === page && tab.resource !== null) out.push(tab.resource)
   }
   return out
 }
 
-/** Ресурс активной вкладки страницы: в группе в фокусе, иначе в другой. */
+/** Ресурс активной вкладки страницы: в группе в фокусе, иначе в другой (если она на экране). */
 export function activeResource(page: string): string | null {
   const g = focusedGroup()
-  for (const group of [g, g === 0 ? 1 : 0] as const) {
+  const groups: Group[] = hiddenGroup() === null ? [g, g === 0 ? 1 : 0] : [g]
+  for (const group of groups) {
     const tab = activeTab(activeSpace(), group)
     if (tab?.page === page) return tab.resource
   }

@@ -1,6 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { useTranslation } from "react-i18next"
-import { ArrowLeftToLineIcon, ArrowRightToLineIcon, ChevronDownIcon, PinIcon, PinOffIcon, XIcon } from "lucide-react"
+import {
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
+  ChevronDownIcon,
+  Columns2Icon,
+  Maximize2Icon,
+  PanelLeftOpenIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  PinIcon,
+  PinOffIcon,
+  XIcon,
+} from "lucide-react"
 import { cn } from "cn"
 import type { MenuItem } from "@nakama/plugin-api"
 
@@ -27,6 +39,8 @@ import {
   closeTabs,
   cycle,
   focusedGroup,
+  hiddenGroup,
+  isSplit,
   keepTab,
   moveTab,
   moveToGroup,
@@ -35,11 +49,13 @@ import {
   reopenClosed,
   isTabBusy,
   launcherTabs,
+  setHiddenGroup,
   setPinned,
   setSpacePinned,
   stripLaunchers,
   tabBusy,
   tabSpace,
+  toggleMaximized,
   visibleTabs,
   type Group,
   type StripLauncher,
@@ -66,7 +82,8 @@ function useTitle(): (tab: Tab) => string {
 
 /**
  * Клавиши вкладок (группы в фокусе): Ctrl+W (в `[data-capture-keys]`: Ctrl+Shift+W), Ctrl+Tab /
- * Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T, Ctrl+\: перенести вкладку в другую группу.
+ * Ctrl+Shift+Tab, Ctrl+PageDown / PageUp, Ctrl+Shift+T, Ctrl+\: перенести вкладку в другую группу,
+ * Ctrl+Shift+\: развернуть группу в фокусе на всю область (вторая прячется) и вернуть обе.
  */
 function useTabKeys() {
   useEffect(() => {
@@ -86,7 +103,9 @@ function useTabKeys() {
       else if (e.code === "PageDown" && !e.shiftKey) act(() => cycle(1))
       else if (e.code === "PageUp" && !e.shiftKey) act(() => cycle(-1))
       else if (e.code === "KeyT" && e.shiftKey) act(reopenClosed)
-      else if (e.code === "Backslash" && !e.shiftKey && !captured) {
+      else if (e.code === "Backslash" && e.shiftKey) {
+        if (isSplit()) act(toggleMaximized)
+      } else if (e.code === "Backslash" && !e.shiftKey && !captured) {
         const tab = activeTab()
         if (tab && canMoveToGroup(tab)) act(() => moveToGroup(tab.id, focusedGroup() === 0 ? 1 : 0))
       }
@@ -102,7 +121,11 @@ function useTabKeys() {
  * `title`: вкладок нет: вместо них заголовок открытой страницы.
  */
 export function TabStrip({ title: pageTitle }: { title?: string }) {
-  const { groups, focus, split } = useGroups()
+  const { t } = useTranslation()
+  const { groups, focus, split: divided, hidden } = useGroups()
+  // Обе группы на экране; одна спрятана: одна полоса на всю ширину и ярлык спрятанной у её края.
+  const split = divided && hidden === null
+  const shown: Group = hidden === 0 ? 1 : 0
   const spaceList = useSpaces()
   useStore(pinnedSpaces)
   useStore(pinnedTabsScope)
@@ -132,8 +155,8 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
       </BreadcrumbList>
     </Breadcrumb>
   )
-  const tabs = groups[0].tabs
-  if (tabs.length === 0 && !split && launchers.length === 0) return pageTitle === undefined ? null : heading
+  const tabs = groups[shown].tabs
+  if (tabs.length === 0 && !divided && launchers.length === 0) return pageTitle === undefined ? null : heading
 
   return (
     <div className="flex h-full min-w-0 flex-1 items-center gap-1">
@@ -146,21 +169,70 @@ export function TabStrip({ title: pageTitle }: { title?: string }) {
             <div className="mx-1 h-4 w-px bg-border" aria-hidden />
           </div>
         )}
+        {hidden === 0 && <HiddenGroupChip group={0} view={groups[0]} />}
         {tabs.length === 0 && pageTitle !== undefined && heading}
-        <GroupStrip group={0} view={groups[0]} focused={focus === 0} split={split} />
+        <GroupStrip key={shown} group={shown} view={groups[shown]} focused={focus === shown} split={split} divided={divided} />
       </div>
+      {hidden === 1 && <HiddenGroupChip group={1} view={groups[1]} />}
       {split && (
         <>
           <div className="mx-1 h-full w-px shrink-0 bg-border" aria-hidden />
-          <GroupStrip group={1} view={groups[1]} focused={focus === 1} split={split} />
+          <GroupStrip group={1} view={groups[1]} focused={focus === 1} split={split} divided={divided} />
+          <button
+            type="button"
+            className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            title={`${t("tabs.collapseRight")} (Ctrl+Shift+\\)`}
+            aria-label={t("tabs.collapseRight")}
+            data-testid="collapse-right"
+            onClick={() => setHiddenGroup(1)}
+          >
+            <PanelRightCloseIcon className="size-4" />
+          </button>
         </>
       )}
     </div>
   )
 }
 
-/** Полоса вкладок одной группы. */
-function GroupStrip({ group, view, focused, split }: { group: Group; view: GroupView; focused: boolean; split: boolean }) {
+/**
+ * Ярлык спрятанной группы у края полосы: активная вкладка, число вкладок и признак работы; щелчок
+ * возвращает обе группы.
+ */
+function HiddenGroupChip({ group, view }: { group: Group; view: GroupView }) {
+  const { t } = useTranslation()
+  const busy = useStore(tabBusy)
+  const title = useTitle()
+  const label = t(group === 1 ? "tabs.showRight" : "tabs.showLeft")
+  const working = view.tabs.some((tab) => isTabBusy(busy, tab))
+  const Icon = group === 1 ? PanelRightOpenIcon : PanelLeftOpenIcon
+  const name = view.active ? title(view.active) : null
+  return (
+    <button
+      type="button"
+      className={cn(
+        "flex h-8 max-w-56 min-w-0 shrink-0 items-center gap-1.5 rounded-md border border-dashed px-2 text-sm text-muted-foreground outline-none select-none",
+        "hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        group === 0 && "mr-1",
+      )}
+      title={`${label} (Ctrl+Shift+\\)${view.tabs.length ? `\n${view.tabs.map(title).join("\n")}` : ""}`}
+      aria-label={label}
+      data-testid="hidden-group"
+      data-group={group}
+      onClick={() => setHiddenGroup(null)}
+    >
+      {working ? <Spinner className="size-3.5 shrink-0" data-tab-busy aria-label={t("tabs.busy")} /> : <Icon className="size-3.5 shrink-0" aria-hidden />}
+      {name && <span className="truncate">{name}</span>}
+      {view.tabs.length > 1 && <span className="shrink-0 text-xs tabular-nums">· {view.tabs.length}</span>}
+    </button>
+  )
+}
+
+/**
+ * Полоса вкладок одной группы. `split`: обе группы на экране, `divided`: у пространства есть правая
+ * группа (может быть спрятана). Двойной щелчок по пустому месту полосы разворачивает её группу на всю
+ * область, повторный возвращает обе.
+ */
+function GroupStrip({ group, view, focused, split, divided }: { group: Group; view: GroupView; focused: boolean; split: boolean; divided: boolean }) {
   const { t } = useTranslation()
   const busy = useStore(tabBusy)
   const { tabs, active } = view
@@ -204,6 +276,13 @@ function GroupStrip({ group, view, focused, split }: { group: Group; view: Group
         disabled: !canMoveToGroup(tab),
         onSelect: () => moveToGroup(tab.id, other),
       },
+      ...(divided
+        ? [
+            split
+              ? { label: t("tabs.maximizeGroup"), icon: Maximize2Icon, shortcut: "Ctrl+Shift+\\", onSelect: () => setHiddenGroup(other) }
+              : { label: t("tabs.showBoth"), icon: Columns2Icon, shortcut: "Ctrl+Shift+\\", onSelect: () => setHiddenGroup(null) },
+          ]
+        : []),
       { type: "separator" },
       { label: t("tabs.close"), icon: XIcon, shortcut: "Ctrl+W", disabled: tab.pinned, onSelect: () => closeTabs("one", tab.id) },
       { label: t("tabs.closeOthers"), disabled: !tabs.some((x) => x !== tab && !x.pinned), onSelect: () => closeTabs("others", tab.id) },
@@ -282,6 +361,10 @@ function GroupStrip({ group, view, focused, split }: { group: Group; view: Group
       data-focused={focused || undefined}
       onWheel={(e) => {
         if (strip.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current.scrollLeft += e.deltaY
+      }}
+      onDoubleClick={(e) => {
+        if (!divided || e.target !== e.currentTarget) return
+        setHiddenGroup(hiddenGroup() === null ? (group === 0 ? 1 : 0) : null)
       }}
     >
       {tabs.map((tab, i) => {
