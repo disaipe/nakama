@@ -56,6 +56,10 @@ Hermes этого компьютера:
                                   одобрить подключение к Hermes (gateway attach); затем
                                   agents phone hermes-local on
 
+Очередь задач:
+  mcp-tasks --project <папка> --task <id> --attempt <N> --tools worker|planner
+                                  MCP-сервер задачи (stdio); запускает агент, не человек
+
 Общие флаги:
   --data <папка>                  папка данных (по умолчанию $XDG_DATA_HOME/nakama-host или
                                   ~/.local/share/nakama-host)

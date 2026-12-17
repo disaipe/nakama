@@ -1,4 +1,4 @@
-import { definePlugin } from "@nakama/plugin-api"
+import { definePlugin, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { AlarmClockIcon, BotIcon, BotMessageSquareIcon, PlusIcon, RefreshCwIcon, SmartphoneIcon, WandSparklesIcon } from "lucide-react"
 import { CRON_PAGE } from "@nakama/agent-chat/hermes/cron.ts"
 import { CronPage } from "@nakama/agent-chat/hermes/cron-page.tsx"
@@ -18,17 +18,48 @@ import { createSessionsSection } from "./sessions-section.tsx"
 import { COMPANION_STATE_KEYS, PhoneLink } from "./companion.ts"
 import { PhonePage } from "./phone-page.tsx"
 import { cronHost, hermesAgents } from "./cron.ts"
-import { AGENTS_PAGE, AGENTS_STATE_KEYS, AgentsStore, CHAT_PAGE, PHONE_PAGE, SKILLS_PAGE, SPACE } from "./store.ts"
+import { AGENTS_PAGE, AGENTS_STATE_KEYS, AgentsStore, CHAT_PAGE, PHONE_PAGE, SKILLS_PAGE, SPACE, splitKey } from "./store.ts"
 import { UNLOAD_AFTER_DEFAULT, UNLOAD_AFTER_KEY } from "./unload.ts"
+import { SquareKanbanIcon, TargetIcon } from "lucide-react"
+import { QueueHost, queueSettings } from "./queue/host.ts"
+import { queueTranslations } from "./queue/i18n.ts"
+import { TasksPage } from "./tasks-page.tsx"
+import { GoalBar } from "./goal-bar.tsx"
+import { QueueRolesPanel } from "./tasks-dialogs.tsx"
+
+/** Страница «Задачи»: очередь задач агентов (docs/plans/agent-queue.md). */
+const TASKS_PAGE = "tasks"
 
 let store: AgentsStore | null = null
 let phone: PhoneLink | null = null
+let queue: QueueHost | null = null
+
+/** Подключить цели к сессиям «Агентов»: полоса цели, «Сделать целью…», сессии задач под сессией цели. */
+function hookGoalsToSessions(ctx: PluginContext, store: AgentsStore, host: QueueHost) {
+  const t = (k: string) => ctx.i18n.t(k)
+  store.sessionHooks = {
+    bar: (key) => <GoalBar ctx={ctx} host={host} sid={key} />,
+    menu: (key): MenuItem[] => {
+      const hit = host.goalOfSession(key)
+      if (hit) return [{ label: t("tasks.goal.board"), icon: SquareKanbanIcon, onSelect: () => host.showGoal(hit.project, hit.goal.id) }]
+      const agent = splitKey(key)?.agent
+      if (!agent || !host.available) return []
+      const title = store.treeSessions(key).find((r) => r.id === key)?.title ?? ""
+      return [{ label: t("tasks.goal.makeGoal"), icon: TargetIcon, onSelect: () => host.goalFrom({ key, agent, title, cwd: store.cwdOf(key) }) }]
+    },
+    parent: (key) => host.sessionParent(key),
+  }
+  return () => {
+    store.sessionHooks = {}
+  }
+}
 
 export default definePlugin({
   activate(ctx) {
     // Сначала строки общего чата, затем свои.
     ctx.i18n.addTranslations(agentChatTranslations)
     ctx.i18n.addTranslations(translations)
+    ctx.i18n.addTranslations(queueTranslations)
     const t = (key: string) => () => ctx.i18n.t(key)
     // Состояние вида (свёрнутые группы, черновики, отметки прочтения, последняя папка, журнал
     // связи с телефоном) прежние версии хранили в настройках: переезжает в `ctx.state`.
@@ -66,6 +97,8 @@ export default definePlugin({
         max: 1440,
         unit: ctx.i18n.t("settings.unloadAfterUnit"),
       },
+      // Очередь задач (страница «Задачи»): лимиты и пауза; роли: свой компонент ниже (`registerPanel`).
+      ...queueSettings(ctx),
     ])
 
     ctx.spaces.register({ id: SPACE, title: t("space"), icon: BotMessageSquareIcon, page: CHAT_PAGE })
@@ -80,7 +113,7 @@ export default definePlugin({
     ctx.pages.register({ id: REMOTE_FILE_PAGE, title: t("viewer.title"), component: () => <RemoteFilePage ctx={ctx} store={s} />, space: SPACE })
     ctx.pages.register({ id: AGENTS_PAGE, title: t("agents.title"), component: createAgentsPage(ctx, s), space: SPACE, section: true })
     // Нижнее меню левой панели: «Расписание» (пока есть подключение Hermes), «Агенты» (настройка агентов) и «Навыки».
-    // Эти страницы и «Телефон»: самостоятельные разделы (`section`), не вкладки.
+    // Эти страницы и «Телефон», «Задачи»: самостоятельные разделы (`section`), не вкладки.
     const cron = cronHost(ctx, s)
     ctx.pages.register({ id: CRON_PAGE, title: t("cron.title"), component: () => <CronPage ctx={ctx} host={cron} />, space: SPACE, section: true })
     /** Отметка «Расписания»: число активных задач, точка при ошибке последнего запуска. */
@@ -106,6 +139,23 @@ export default definePlugin({
     void link.init()
     ctx.pages.register({ id: PHONE_PAGE, title: t("phone.title"), component: () => <PhonePage ctx={ctx} store={s} link={link} />, space: SPACE, section: true })
     ctx.sidebar.addItem({ id: "phone", title: t("phone.title"), icon: SmartphoneIcon, page: PHONE_PAGE, space: SPACE, slot: "footer", order: 40 })
+    // «Задачи»: доска очереди задач агентов; число: задачи, которые ждут вас (ответ и проверка).
+    const q = new QueueHost(ctx, s)
+    queue = q
+    void q.init()
+    ctx.pages.register({ id: TASKS_PAGE, title: t("tasks.title"), component: () => <TasksPage ctx={ctx} host={q} store={s} />, space: SPACE, section: true })
+    ctx.settings.registerPanel(() => <QueueRolesPanel ctx={ctx} host={q} />, { group: t("tasks.settings.group") })
+    // Цели в «Агентах»: полоса цели над чатом, «Сделать целью…» в меню сессии, сессии задач под сессией цели.
+    ctx.onDispose(hookGoalsToSessions(ctx, s, q))
+    ctx.sidebar.addItem({ id: "tasks", title: t("tasks.title"), icon: SquareKanbanIcon, page: TASKS_PAGE, space: SPACE, slot: "footer", order: 5, badge: () => (q.badge() ? { text: String(q.badge()) } : null) })
+    let lastQueueBadge = 0
+    ctx.onDispose(
+      q.subscribe(() => {
+        if (q.badge() === lastQueueBadge) return
+        lastQueueBadge = q.badge()
+        ctx.sidebar.refresh()
+      }),
+    )
     // Задачи перечитываются при каждом открытии страницы (событий об изменениях Hermes не шлёт).
     let lastPage = ctx.pages.current()
     ctx.onDispose(
@@ -118,7 +168,7 @@ export default definePlugin({
     ctx.sidebar.addSection({
       id: "sessions",
       title: t("sessions"),
-      component: createSessionsSection(ctx, s),
+      component: createSessionsSection(ctx, s, q),
       action: { title: t("new.title"), icon: PlusIcon, onSelect: () => s.openNewForm() },
       space: SPACE,
       order: 10,
@@ -180,6 +230,8 @@ export default definePlugin({
     start()
   },
   deactivate() {
+    queue?.dispose()
+    queue = null
     phone?.dispose()
     phone = null
     store?.dispose()

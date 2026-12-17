@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { emptyAcpChat, startTurn } from "../src/acp-chat.ts"
-import { fileUri, imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, turnEnds, turnStatus } from "../src/acp-input.ts"
+import { canSetTitle, fileUri, imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, turnEnds, turnStatus } from "../src/acp-input.ts"
 import { completionToken, type ToolItem } from "../src/chat-model.ts"
 
 const commands = [
@@ -78,6 +78,12 @@ test("promptBlocks: текст, картинки по возможности а�
 test("promptCaps: по умолчанию без картинок", () => {
   assert.deepEqual(promptCaps(null), { image: false, embeddedContext: false })
   assert.deepEqual(promptCaps({ promptCapabilities: { image: true, embeddedContext: true } }), { image: true, embeddedContext: true })
+})
+
+test("canSetTitle: имя сессии только у агента с sessionCapabilities.title", () => {
+  assert.equal(canSetTitle(null), false)
+  assert.equal(canSetTitle({ sessionCapabilities: { list: {} } }), false)
+  assert.equal(canSetTitle({ sessionCapabilities: { title: {} } }), true)
 })
 
 test("turnStatus: работающий инструмент в конце хода", () => {

@@ -2,7 +2,7 @@
 # Платформа сборки задаётся при запуске (`--target`): сервер собирается под aarch64/x86_64
 # musl отдельно от десктопа (apps/server/deploy/build.sh → bin/).
 [workspace]
-members = ["apps/desktop/src-tauri", "apps/server", "crates/sync-proto", "crates/sync-client", "crates/files", "crates/ssh", "crates/acp", "crates/hermes", "apps/host", "apps/mobile/src-tauri"]
+members = ["apps/desktop/src-tauri", "apps/server", "crates/sync-proto", "crates/sync-client", "crates/files", "crates/ssh", "crates/acp", "crates/hermes", "crates/tasks", "apps/host", "apps/mobile/src-tauri"]
 resolver = "3"
 
 [workspace.package]
@@ -17,6 +17,7 @@ nakama-files = { path = "crates/files" }
 nakama-ssh = { path = "crates/ssh" }
 nakama-acp = { path = "crates/acp" }
 nakama-hermes = { path = "crates/hermes" }
+nakama-tasks = { path = "crates/tasks" }
 nakama-server = { path = "apps/server" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

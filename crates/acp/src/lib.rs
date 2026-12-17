@@ -7,7 +7,8 @@
 //!
 //! **Соединение** (`conn.rs`): процесс агента в ядре, одно на пару (плагин, агент), переживает
 //! перезагрузку окна; выключение плагина и выход из nakama его закрывают. `initialize`
-//! выполняет ядро; плагину доступны только методы из `ALLOWED`, `mcpServers` всегда пустой,
+//! выполняет ядро; плагину доступны только методы из `ALLOWED`, `mcpServers` всегда пустой
+//! (кроме сервера очереди задач по полю `nakamaTasks`: его запись собирает ядро, `tasks_server`),
 //! `cwd` проверяется. Файл окружения (`env_file.rs`) перечитывается при каждом запуске.
 //!
 //! **Каталог** (`catalog.rs`): свои агенты с релизами на GitHub (pi: форк `disaipe/pi-acp`);
@@ -67,6 +68,8 @@ const ALLOWED: &[&str] = &[
     "session/cancel",
     "session/set_config_option",
     "session/set_mode",
+    // Имя сессии (у агентов с `sessionCapabilities.title`): сессии задач очереди зовутся «T14: …».
+    "session/set_title",
 ];
 /// Уведомления (ответа нет).
 const NOTIFICATIONS: &[&str] = &["session/cancel"];
@@ -229,9 +232,59 @@ pub fn prepare(method: &str, params: Value) -> Result<Value> {
                 check_dir(d, "additionalDirectories")?;
             }
         }
-        params["mcpServers"] = json!([]);
+        let tasks = params
+            .as_object_mut()
+            .and_then(|o| o.remove(TASKS_PARAM))
+            .filter(|v| !v.is_null());
+        params["mcpServers"] = match tasks {
+            Some(t) => json!([tasks_server(&t)?]),
+            None => json!([]),
+        };
     }
     Ok(params)
+}
+
+/// Поле параметров `session/new|load|resume|fork`: MCP-сервер очереди задач для сессии задачи.
+/// Чужих MCP-серверов плагин не передаёт: запись собирает ядро из проверенных полей, команда:
+/// свой бинарник (`nakama mcp-tasks` в окне, `nakama-host mcp-tasks` в хосте).
+pub const TASKS_PARAM: &str = "nakamaTasks";
+
+/// Запись `mcpServers` сервера `nakama-tasks` из `{project, task, attempt, tools}`.
+fn tasks_server(t: &Value) -> Result<Value> {
+    let project = t.get("project").and_then(Value::as_str).unwrap_or("");
+    let p = Path::new(project);
+    if !p.is_absolute() || !p.join(".nakama").join("tasks").is_dir() {
+        return Err(invalid(format!(
+            "{TASKS_PARAM}.project must be an absolute folder with .nakama/tasks"
+        )));
+    }
+    let task = t.get("task").and_then(Value::as_str).unwrap_or("");
+    let digits = task.strip_prefix('T').unwrap_or("");
+    if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(invalid(format!("{TASKS_PARAM}.task must look like T17")));
+    }
+    let attempt = t
+        .get("attempt")
+        .and_then(Value::as_u64)
+        .filter(|n| (1..=1000).contains(n))
+        .ok_or_else(|| invalid(format!("{TASKS_PARAM}.attempt must be 1..1000")))?;
+    let tools = match t.get("tools").and_then(Value::as_str).unwrap_or("worker") {
+        tools @ ("worker" | "planner") => tools,
+        _ => {
+            return Err(invalid(format!(
+                "{TASKS_PARAM}.tools must be worker or planner"
+            )));
+        }
+    };
+    let exe = std::env::current_exe()
+        .map_err(|e| AgentError::new(ErrorCode::Io, format!("own executable: {e}")))?;
+    Ok(json!({
+        "name": "nakama-tasks",
+        "command": exe.to_string_lossy(),
+        "args": ["mcp-tasks", "--project", project, "--task", task,
+                 "--attempt", attempt.to_string(), "--tools", tools],
+        "env": [],
+    }))
 }
 
 /// Прочитать файл окружения записи: переменные или ошибка (без значений и имён).

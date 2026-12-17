@@ -89,6 +89,12 @@ export function promptCaps(capabilities: Record<string, unknown> | null | undefi
   return { image: o.image === true, embeddedContext: o.embeddedContext === true }
 }
 
+/** Агент меняет имя сессии (`session/set_title`): `sessionCapabilities.title`. */
+export function canSetTitle(capabilities: Record<string, unknown> | null | undefined): boolean {
+  const s = capabilities?.sessionCapabilities
+  return !!s && typeof s === "object" && !!(s as Record<string, unknown>).title
+}
+
 /** Строка идущего хода: работающий инструмент (`→ bash`), иначе пусто (просто «Работает…»). */
 export function turnStatus(s: AcpChat): string | null {
   if (!s.running) return null

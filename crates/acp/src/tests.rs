@@ -221,6 +221,78 @@ fn policy_limits_methods_and_folders() {
     .unwrap();
     assert_eq!(p["mcpServers"], json!([]));
     assert_eq!(prepare("session/list", Value::Null).unwrap(), json!({}));
+    // Имя сессии: метод доступен, параметры как есть.
+    assert_eq!(
+        prepare(
+            "session/set_title",
+            json!({"sessionId": "s1", "title": "T1: x"})
+        )
+        .unwrap(),
+        json!({"sessionId": "s1", "title": "T1: x"})
+    );
+}
+
+#[test]
+fn tasks_server_is_built_by_core() {
+    let dir = std::env::temp_dir().join(format!("nakama-acp-tasks-{}", std::process::id()));
+    fs::create_dir_all(dir.join(".nakama/tasks")).unwrap();
+    let project = dir.to_str().unwrap();
+    let p = prepare(
+        "session/new",
+        json!({"cwd": "/tmp", "mcpServers": [{"name": "x", "command": "evil"}],
+               "nakamaTasks": {"project": project, "task": "T17", "attempt": 2, "tools": "planner"}}),
+    )
+    .unwrap();
+    assert!(p.get("nakamaTasks").is_none());
+    let servers = p["mcpServers"].as_array().unwrap();
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0]["name"], "nakama-tasks");
+    let exe = std::env::current_exe().unwrap();
+    assert_eq!(servers[0]["command"], exe.to_string_lossy().as_ref());
+    assert_eq!(
+        servers[0]["args"],
+        json!([
+            "mcp-tasks",
+            "--project",
+            project,
+            "--task",
+            "T17",
+            "--attempt",
+            "2",
+            "--tools",
+            "planner"
+        ])
+    );
+    assert_eq!(servers[0]["env"], json!([]));
+    // По умолчанию набор worker; `null`: сервера нет.
+    let p = prepare(
+        "session/load",
+        json!({"cwd": "/tmp", "nakamaTasks": {"project": project, "task": "T1", "attempt": 1}}),
+    )
+    .unwrap();
+    assert_eq!(p["mcpServers"][0]["args"][8], "worker");
+    let p = prepare("session/new", json!({"cwd": "/tmp", "nakamaTasks": null})).unwrap();
+    assert_eq!(p["mcpServers"], json!([]));
+    for bad in [
+        json!({"project": "/tmp", "task": "T1", "attempt": 1}),
+        json!({"project": "relative", "task": "T1", "attempt": 1}),
+        json!({"project": project, "task": "T1; rm", "attempt": 1}),
+        json!({"project": project, "task": "17", "attempt": 1}),
+        json!({"project": project, "task": "T1", "attempt": 0}),
+        json!({"project": project, "task": "T1", "attempt": "1"}),
+        json!({"project": project, "task": "T1", "attempt": 1, "tools": "admin"}),
+    ] {
+        let err = prepare("session/new", json!({"cwd": "/tmp", "nakamaTasks": bad})).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid, "{bad}");
+    }
+    // Не метод с папкой сессии: поле не трогается и сервера нет.
+    let p = prepare(
+        "session/prompt",
+        json!({"sessionId": "s", "nakamaTasks": {}}),
+    )
+    .unwrap();
+    assert!(p.get("mcpServers").is_none());
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -15,6 +15,10 @@ use std::path::PathBuf;
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+    // MCP-сервер очереди задач (stdio): до разбора общих флагов, stdout занят протоколом.
+    if raw.first().is_some_and(|c| c == "mcp-tasks") {
+        std::process::exit(nakama_tasks::cli_main(&raw[1..]));
+    }
     let args = match cli::Args::parse(raw) {
         Ok(a) => a,
         Err(e) => {

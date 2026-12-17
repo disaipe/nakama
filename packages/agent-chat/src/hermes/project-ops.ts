@@ -38,9 +38,9 @@ export class HermesProjects {
     this.host = host
   }
 
-  /** Новый проект: папка в системном диалоге, имя по папке. Созданный (или `null`). */
-  async create(): Promise<Project | null> {
-    const path = await this.host.pickFolder(this.host.t("project.pickFolder"))
+  /** Новый проект: папка `folder` или из системного диалога, имя по папке. Созданный (или `null`). */
+  async create(folder?: string): Promise<Project | null> {
+    const path = folder ?? (await this.host.pickFolder(this.host.t("project.pickFolder")))
     if (!path) return null
     let created: Project | null = null
     await this.call(this.host.t("errors.project"), async () => {

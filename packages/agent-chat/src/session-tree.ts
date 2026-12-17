@@ -53,6 +53,8 @@ export interface TreeSession {
   source?: string
   /** Сессия-родитель ветки: ветка стоит под ним с отметкой `├─`/`└─`. */
   parent?: string
+  /** В архиве (своём, у плагина): своя группа «Архив» в конце, если архив показан. */
+  archived?: boolean
 }
 
 /**
@@ -111,8 +113,13 @@ export interface TreeGroup<S extends TreeSession> {
   cwd: string
   project?: TreeProject
   source?: string
+  /** Группа «Архив»: сессии в архиве, всегда последняя. */
+  archive?: boolean
   sessions: S[]
 }
+
+/** Ключ группы «Архив». */
+export const ARCHIVE_GROUP = "archive"
 
 /** Короткое имя папки для группы: последний компонент пути. */
 export const folderName = (cwd: string) => cwd.replace(/\/+$/, "").split("/").pop() || cwd
@@ -137,6 +144,12 @@ export function folderGroups<S extends TreeSession>(sessions: readonly S[], quer
   if (!searching) for (const p of grouping?.projects ?? []) if (!hidden.has(p.key)) groups.set(`project:${p.key}`, { key: `project:${p.key}`, cwd: p.path, project: p, sessions: [] })
   for (const s of sessions) {
     if (!matchesQuery(s, query)) continue
+    if (s.archived) {
+      const at = groups.get(ARCHIVE_GROUP) ?? { key: ARCHIVE_GROUP, cwd: "", archive: true, sessions: [] }
+      at.sessions.push(s)
+      groups.set(ARCHIVE_GROUP, at)
+      continue
+    }
     const project = grouping ? projectOf(grouping.projects, s.cwd) : null
     const split = grouping?.splitSources && s.source
     if (!split && project && hidden.has(project.key)) continue
@@ -164,11 +177,11 @@ export function folderGroups<S extends TreeSession>(sessions: readonly S[], quer
   const parents = new Map(sessions.flatMap((s) => (s.parent ? [[s.id, s.parent] as [string, string]] : [])))
   return [...groups.values()]
     .map((g) => ({ ...g, sessions: nestBranches(g.sessions.sort(order), parents) }))
-    .sort((a, b) => Number(!!a.source) - Number(!!b.source) || (a.source && b.source ? a.source.localeCompare(b.source) : compare(a, b)))
+    .sort((a, b) => Number(!!a.archive) - Number(!!b.archive) || Number(!!a.source) - Number(!!b.source) || (a.source && b.source ? a.source.localeCompare(b.source) : compare(a, b)))
 }
 
-/** Ключи переставляемых групп (все, кроме источников) в показанном порядке. */
-export const movableGroups = (groups: readonly TreeGroup<TreeSession>[]) => groups.flatMap((g) => (g.source ? [] : [g.key]))
+/** Ключи переставляемых групп (все, кроме источников и архива) в показанном порядке. */
+export const movableGroups = (groups: readonly TreeGroup<TreeSession>[]) => groups.flatMap((g) => (g.source || g.archive ? [] : [g.key]))
 
 /** Ручной порядок после перетаскивания или «Выше»/«Ниже» (`moveProject` Hermes на ключах групп). */
 export { moveProject as moveGroup, shiftProject as shiftGroup, PROJECT_SORTS as GROUP_SORTS, type ProjectSort as GroupSort } from "./hermes/projects-model.ts"
@@ -216,6 +229,8 @@ export function loudest(statuses: readonly SessionStatus[], withWorking = false)
 export interface SessionMeta {
   pinned?: boolean
   title?: string
+  /** В архиве плагина (у агентов без своего архива): в дереве только в группе «Архив». */
+  archived?: boolean
 }
 
 export type SessionMetaMap = Record<string, SessionMeta>
@@ -225,6 +240,7 @@ export function patchMeta(map: SessionMetaMap, id: string, patch: SessionMeta): 
   const next: SessionMeta = { ...map[id], ...patch }
   if (!next.pinned) delete next.pinned
   if (!next.title?.trim()) delete next.title
+  if (!next.archived) delete next.archived
   const out = { ...map }
   if (Object.keys(next).length) out[id] = next
   else delete out[id]
@@ -297,6 +313,16 @@ export class TreeSettings {
 
   setByLane(on: boolean) {
     this.settings.set("groupByWorktree", on)
+    this.changed()
+  }
+
+  /** Группа «Архив» в дереве («Вид» → «Показать архив»); по умолчанию скрыта. */
+  showArchive(): boolean {
+    return this.settings.get<boolean>("showArchive", false)
+  }
+
+  setShowArchive(on: boolean) {
+    this.settings.set("showArchive", on)
     this.changed()
   }
 

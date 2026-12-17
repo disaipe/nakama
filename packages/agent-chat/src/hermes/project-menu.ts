@@ -19,6 +19,7 @@ import {
   PaletteIcon,
   PencilIcon,
   PlusIcon,
+  SettingsIcon,
   StarIcon,
   Trash2Icon,
 } from "lucide-react"
@@ -45,12 +46,17 @@ export interface ProjectMenuOps {
   setPrimary: (path: string) => void
   removeFolder: (path: string) => void
   addFolder: () => void
+  /** Диалог настроек проекта: вместо подменю «Цвет», «Значок», «Папки». */
+  openSettings?: () => void
   hide: () => void
   archive: () => void
   remove: () => void
 }
 
-/** Пункты меню проекта (как у Hermes desktop): сессия, имя, порядок, цвет, значок, папки, скрыть, архив, удалить. */
+/**
+ * Пункты меню проекта (как у Hermes desktop): сессия, имя, порядок, цвет, значок, папки, скрыть, архив,
+ * удалить. С `openSettings` цвет, значок и папки правятся в диалоге: в меню один пункт «Настройки проекта…».
+ */
 export function projectMenu(t: (key: string) => string, p: Project, place: GroupPlace | null, ops: ProjectMenuOps): MenuItem[] {
   const folders: MenuItem[] = p.folders.map((f) => ({
     label: f.path,
@@ -63,30 +69,35 @@ export function projectMenu(t: (key: string) => string, p: Project, place: Group
       { label: t("project.removeFolder"), icon: FolderMinusIcon, danger: true, disabled: p.folders.length < 2, onSelect: () => ops.removeFolder(f.path) },
     ],
   }))
+  const look: MenuItem[] = ops.openSettings
+    ? [{ label: t("project.settings"), icon: SettingsIcon, onSelect: ops.openSettings }]
+    : [
+        {
+          label: t("project.color"),
+          icon: PaletteIcon,
+          items: [
+            { label: t("project.noColor"), icon: CircleSlashIcon, checked: !p.color, onSelect: () => ops.setLook({ color: null }) },
+            { type: "separator" },
+            ...PROJECT_COLORS.map((c, i) => ({ label: t(`color.${i}`), icon: colorSwatch(c), checked: p.color === c, onSelect: () => ops.setLook({ color: c }) })),
+          ],
+        },
+        {
+          label: t("project.icon"),
+          icon: projectIcon(p.icon) ?? FolderIcon,
+          items: [
+            { label: t("project.noIcon"), icon: FolderIcon, checked: !p.icon, onSelect: () => ops.setLook({ icon: null }) },
+            { type: "separator" },
+            ...PROJECT_ICONS.map(([name, Icon]) => ({ label: t(`icon.${name}`), icon: Icon, checked: p.icon === name, onSelect: () => ops.setLook({ icon: name }) })),
+          ],
+        },
+        { label: t("project.folders"), icon: FolderIcon, items: [...folders, { type: "separator" }, { label: t("project.addFolder"), icon: FolderPlusIcon, onSelect: ops.addFolder }] },
+      ]
   return [
     { label: t("project.newSession"), icon: PlusIcon, onSelect: ops.newSession },
     { label: t("project.rename"), icon: PencilIcon, shortcut: "F2", onSelect: ops.startRename },
     { label: t("project.moveUp"), icon: ArrowUpIcon, disabled: !place || place.index === 0, onSelect: () => ops.shift(-1) },
     { label: t("project.moveDown"), icon: ArrowDownIcon, disabled: !place || place.index === place.shown.length - 1, onSelect: () => ops.shift(1) },
-    {
-      label: t("project.color"),
-      icon: PaletteIcon,
-      items: [
-        { label: t("project.noColor"), icon: CircleSlashIcon, checked: !p.color, onSelect: () => ops.setLook({ color: null }) },
-        { type: "separator" },
-        ...PROJECT_COLORS.map((c, i) => ({ label: t(`color.${i}`), icon: colorSwatch(c), checked: p.color === c, onSelect: () => ops.setLook({ color: c }) })),
-      ],
-    },
-    {
-      label: t("project.icon"),
-      icon: projectIcon(p.icon) ?? FolderIcon,
-      items: [
-        { label: t("project.noIcon"), icon: FolderIcon, checked: !p.icon, onSelect: () => ops.setLook({ icon: null }) },
-        { type: "separator" },
-        ...PROJECT_ICONS.map(([name, Icon]) => ({ label: t(`icon.${name}`), icon: Icon, checked: p.icon === name, onSelect: () => ops.setLook({ icon: name }) })),
-      ],
-    },
-    { label: t("project.folders"), icon: FolderIcon, items: [...folders, { type: "separator" }, { label: t("project.addFolder"), icon: FolderPlusIcon, onSelect: ops.addFolder }] },
+    ...look,
     { label: t("project.hide"), icon: EyeOffIcon, onSelect: ops.hide },
     { label: t("project.archive"), icon: ArchiveIcon, onSelect: ops.archive },
     { type: "separator" },

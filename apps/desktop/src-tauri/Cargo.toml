@@ -43,6 +43,8 @@ nakama-files.workspace = true
 nakama-acp = { workspace = true, features = ["tauri"] }
 nakama-hermes = { workspace = true, features = ["tauri"] }
 nakama-ssh.workspace = true
+# MCP-сервер очереди задач: подкоманда `nakama mcp-tasks` (main.rs, до запуска Tauri).
+nakama-tasks.workspace = true
 # Встроенный терминал: псевдотерминал (PTY) для оболочки и tmux.
 portable-pty = "0.9"
 notify-rust = "~4.12"

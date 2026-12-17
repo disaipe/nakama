@@ -29,6 +29,8 @@ export interface Permission {
   requestId: string
   title: string
   options: { optionId: string; name: string; kind: string }[]
+  /** Имя инструмента (`mcp__nakama-tasks__task_complete`), если агент его прислал. */
+  tool?: string
 }
 
 /** Форма агента (`elicitation/create`): поля по схеме, ответ: `answerForm`. */
@@ -142,6 +144,15 @@ export interface DriverHost {
   toastError(e: unknown): void
 }
 
+/**
+ * Сессия задачи очереди: MCP-сервер `nakama-tasks` (запись собирает ядро, поле `nakamaTasks`
+ * параметров ACP). Агент без своих MCP-серверов (pi) получает сессию без него: исход тогда только
+ * через `result.json`.
+ */
+export interface SessionExtra {
+  tasks?: { project: string; task: string; attempt: number; tools: "worker" | "planner" }
+}
+
 /** Сообщение, собранное драйвером: блоки для агента и что показать в пузыре. */
 export interface PreparedPrompt {
   prompt: object[]
@@ -175,7 +186,7 @@ export interface AgentDriver {
    * Сессия у агента. `config`: выбранное в форме новой сессии (`id` настройки → значение из
    * `formConfig`); агент, у которого формы нет, его не получает.
    */
-  create(c: AgentConn, cwd: string, title?: string, config?: Record<string, string>): Promise<{ sessionId: string; state: AcpChat }>
+  create(c: AgentConn, cwd: string, title?: string, config?: Record<string, string>, extra?: SessionExtra): Promise<{ sessionId: string; state: AcpChat }>
   /**
    * Настройки, которые можно выбрать до создания сессии (модель, рассуждения: Hermes); `currentValue`:
    * что будет без выбора (модель профиля). Нет (ACP: настройки приходят только с сессией): строки нет.

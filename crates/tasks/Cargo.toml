@@ -1,0 +1,15 @@
+[package]
+name = "nakama-tasks"
+description = "Очередь задач агентов nakama: формат событий T*.events.jsonl, чтение T*.md, MCP-сервер nakama-tasks (stdio)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# Frontmatter задач `T*.md` (подмножество YAML, как в plugins/agents/src/queue/frontmatter.ts).
+serde_yaml_ng = "0.10"
+
+[dev-dependencies]
+tempfile = "3"

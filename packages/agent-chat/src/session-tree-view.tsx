@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  ArchiveIcon,
   ClockIcon,
   CopyIcon,
   EyeOffIcon,
@@ -312,7 +313,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                     onRename={menu && project ? () => projects?.startRename(project.key) : undefined}
                     onToggle={() => view.toggle(g.key)}
                     onNew={() => actions.newIn(g.cwd)}
-                    onHide={() => g.source && view.setHiddenSources(toggleSource(hiddenSources, g.source))}
+                    onHide={() => (g.archive ? view.setShowArchive(false) : g.source && view.setHiddenSources(toggleSource(hiddenSources, g.source)))}
                   />
                 )}
                 {open && (
@@ -502,6 +503,7 @@ function SessionItem<S extends TreeSession>({
 
 /** Значок группы: проект (значок и цвет из Hermes), источник (часы у Cron), папка. */
 function GroupIcon<S extends TreeSession>({ group }: { group: TreeGroup<S> }) {
+  if (group.archive) return <ArchiveIcon className="size-3.5 shrink-0" />
   if (group.source) {
     const Icon = group.source === "cron" ? ClockIcon : RadioTowerIcon
     return <Icon className="size-3.5 shrink-0" />
@@ -555,8 +557,8 @@ function GroupHeader<S extends TreeSession>({
 }) {
   const t = useT(ctx)
   const cwd = group.cwd
-  const label = group.project?.name ?? (group.source ? sourceLabel(group.source) : folderName(cwd) || t("tree.noFolder"))
-  const id = group.source ? null : group.key
+  const label = group.archive ? t("tree.archive") : (group.project?.name ?? (group.source ? sourceLabel(group.source) : folderName(cwd) || t("tree.noFolder")))
+  const id = group.source || group.archive ? null : group.key
   const look = dropLook(dnd, id)
   const drag = dndHandlers(dnd, id, !!place, label)
   return (
@@ -583,6 +585,7 @@ function GroupHeader<S extends TreeSession>({
         }}
         onContextMenu={(e) => {
           e.preventDefault()
+          if (group.archive) return ctx.ui.contextMenu(e, [{ label: t("tree.hideArchive"), icon: EyeOffIcon, onSelect: onHide }])
           if (group.source) return ctx.ui.contextMenu(e, [{ label: t("tree.hideSource", { source: label }), icon: EyeOffIcon, onSelect: onHide }])
           if (menu) return ctx.ui.contextMenu(e, menu)
           if (!cwd) return

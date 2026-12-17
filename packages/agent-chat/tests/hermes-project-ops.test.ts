@@ -42,6 +42,12 @@ test("новый проект из папки: запрос как у Hermes des
   assert.deepEqual(none.calls, [])
 })
 
+test("новый проект для известной папки (настройки проекта с доски задач): без системного диалога", async () => {
+  const { h, calls } = host({ pickFolder: async () => assert.fail("диалог не нужен") })
+  assert.equal((await new HermesProjects(h).create("/w/repo"))?.id, "p_new")
+  assert.deepEqual(calls, [["projects.create", { name: "repo", folders: ["/w/repo"], primary_path: "/w/repo" }]])
+})
+
 test("правки проекта: имя (пустое и прежнее не шлёт), папки, архив, удаление после подтверждения", async () => {
   const { h, calls } = host()
   const ops = new HermesProjects(h)

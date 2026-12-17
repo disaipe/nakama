@@ -212,3 +212,12 @@ test("настройки дерева: порядок групп, ручной �
   assert.deepEqual(view.hiddenProjects(), ["b"])
   assert.ok(changes >= 5)
 })
+
+test("архив: сессии в архиве своей группой в конце, не переставляется; patchMeta убирает пустую метку", () => {
+  const groups = folderGroups([s("a", "/p", 5), s("b", "/p", 9, { archived: true }), s("c", "/q", 1)])
+  assert.deepEqual(groups.map((g) => [g.key, g.sessions.map((x) => x.id).join()]), [["dir:/p", "a"], ["dir:/q", "c"], ["archive", "b"]])
+  assert.equal(groups[2].archive, true)
+  assert.deepEqual(movableGroups(groups), ["dir:/p", "dir:/q"])
+  assert.deepEqual(patchMeta({}, "k", { archived: true }), { k: { archived: true } })
+  assert.deepEqual(patchMeta({ k: { archived: true } }, "k", { archived: false }), {})
+})

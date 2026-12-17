@@ -3061,6 +3061,7 @@ dependencies = [
  "nakama-files",
  "nakama-hermes",
  "nakama-ssh",
+ "nakama-tasks",
  "notify-debouncer-full",
  "notify-rust",
  "png",
@@ -3144,6 +3145,7 @@ dependencies = [
  "nakama-acp",
  "nakama-hermes",
  "nakama-server",
+ "nakama-tasks",
  "serde",
  "serde_json",
  "sync-client",
@@ -3199,6 +3201,16 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "serde",
+ "tempfile",
+]
+
+[[package]]
+name = "nakama-tasks"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
  "tempfile",
 ]
 

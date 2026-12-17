@@ -3,7 +3,8 @@
  * Все агенты работают одновременно; сессия в плагине: ключ `<агент>/<id сессии>` (вкладка, дерево,
  * настройки). Протокол агента скрыт за драйвером (`driver.ts`): сейчас ACP (`acp-driver.ts`).
  */
-import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
+import type { ReactNode } from "react"
+import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type MenuItem, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
 import { emptyAcpChat, setConfigValue, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { oneLine } from "@nakama/agent-chat/hermes/commands.ts"
@@ -21,7 +22,7 @@ import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type Ses
 import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGrouping, type TreeProject, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
 
 import { AcpDriver } from "./acp-driver.ts"
-import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt } from "./driver.ts"
+import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt, type SessionExtra } from "./driver.ts"
 import { connectionOf, hermesAgent, HermesDriver, isHermes } from "./hermes-driver.ts"
 import { libraryCompletions } from "@nakama/agent-chat/library-complete.ts"
 import { mediaName } from "@nakama/agent-chat/media.ts"
@@ -114,6 +115,7 @@ export function treeRows(agent: string, sessions: readonly AgentSession[], meta:
     const id = sessionKey(agent, s.sessionId)
     const m = meta[id]
     const row: AgentTreeSession = { id, agent, title: m?.title || s.title || "", cwd: s.cwd, pinned: !!m?.pinned || !!s.pinned, lastActive: s.updatedAt ?? 0 }
+    if (m?.archived) row.archived = true
     if (s.source) row.source = s.source
     if (s.parent) row.parent = sessionKey(agent, s.parent)
     return row
@@ -135,8 +137,33 @@ export function pickActive(agents: readonly AgentInfo[], chosen: string | null):
 /** Последний элемент ленты: по нему видно, прибавилось ли в ней что-то (подгрузка старого не в счёт). */
 const lastItemId = (chat: Chat) => chat.state.items.at(-1)?.id ?? ""
 
+/** Ключ `ctx.state`: модели и уровни агентов ACP, узнанные пробой или из сессий (`configCatalog`). */
+const CONFIG_CATALOG = "agentConfig"
+
+/**
+ * Модели и уровни рассуждения из настроек сессии. Значение по умолчанию у сессии могло быть
+ * изменено пользователем, поэтому `currentValue` берётся из запомненного пробой (`kept`), если оно
+ * там есть.
+ */
+export function catalogOptions(options: AcpConfigOption[], kept: AcpConfigOption[] | null): AcpConfigOption[] {
+  return options
+    .filter((o) => (o.category === "model" || o.category === "thought_level") && o.options.length)
+    .map((o) => ({ ...o, currentValue: kept ? (kept.find((k) => k.category === o.category)?.currentValue ?? "") : o.currentValue }))
+}
+
+/**
+ * Что добавляет очередь задач к сессиям (ставит `QueueHost`): полоса цели над чатом сессии цели,
+ * пункты меню сессии («Сделать целью…»), родитель строки в дереве (сессии задач под сессией цели).
+ */
+export interface SessionHooks {
+  bar?: (key: string) => ReactNode
+  menu?: (key: string) => MenuItem[]
+  parent?: (key: string) => string | null
+}
+
 export class AgentsStore implements DriverHost {
   revision = 0
+  sessionHooks: SessionHooks = {}
   /** Записи агентов плагина в ядре и агенты каталога. */
   agents: AgentInfo[] = []
   agentsLoaded = false
@@ -590,10 +617,21 @@ export class AgentsStore implements DriverHost {
   treeSessions(active: string | null = null): AgentTreeSession[] {
     const hidden = this.hiddenAgents()
     const sources = this.view.hiddenSources()
+    // Архив виден своей группой, только если он показан («Вид»); сессия вкладки видна всегда.
+    const archive = this.view.showArchive()
     return this.agents.flatMap((a) => {
       const rows = treeRows(a.id, this.conns.get(a.id)?.sessions ?? [], this.meta)
-      return rows.filter((r) => r.id === active || (!hidden.includes(a.id) && !(r.source && sources.includes(r.source))))
+      const parent = this.sessionHooks.parent
+      if (parent) for (const r of rows) if (!r.parent) r.parent = parent(r.id) ?? undefined
+      // В архиве ветка не держится за родителя: группа «Архив» плоская.
+      for (const r of rows) if (r.archived) delete r.parent
+      return rows.filter((r) => r.id === active || (!hidden.includes(a.id) && !(r.source && sources.includes(r.source)) && (!r.archived || archive)))
     })
+  }
+
+  /** Сессий в архиве плагина (для «Вида»). */
+  archivedCount(): number {
+    return Object.values(this.meta).filter((m) => m.archived).length
   }
 
   /** Внешние источники сессий всех агентов (и скрытые): «Вид» → «Источники». */
@@ -698,6 +736,12 @@ export class AgentsStore implements DriverHost {
     this.startRenameProject(created.id)
   }
 
+  /** Проект Hermes для известной папки (настройки проекта доски «Задачи»): без диалога выбора. */
+  async createProjectAt(path: string) {
+    const agent = this.projectHost
+    if (agent) await this.hermes.projects(agent).create(path)
+  }
+
   startRenameProject(key: string | null) {
     this.renamingProject = key
     this.changed()
@@ -775,6 +819,100 @@ export class AgentsStore implements DriverHost {
   /** Настройки формы новой сессии агента (модель, рассуждения); нет: строки в форме нет. */
   formConfig(agent: string | null): AcpConfigOption[] | null {
     return agent ? (this.driverOf(agent).formConfig?.(agent) ?? null) : null
+  }
+
+  /** Пробы списка моделей по агенту: идущая (промис) и ошибка последней. */
+  private readonly probes = new Map<string, Promise<void>>()
+  private readonly probeErrors = new Map<string, string>()
+
+  /**
+   * Модели и уровни рассуждения агента без своей сессии (роли очереди, выбор модели до создания
+   * сессии): форма новой сессии (Hermes), любая открытая сессия агента, иначе запомненные пробой
+   * (`probeConfig`, хранятся в `ctx.state` до следующей пробы). `currentValue`: значение агента по
+   * умолчанию, если оно известно из пробы. Неизвестно: `null`.
+   */
+  configCatalog(agent: string | null): AcpConfigOption[] | null {
+    if (!agent) return null
+    const form = this.formConfig(agent)
+    if (form?.length) return form
+    const kept = this.ctx.state.get<Record<string, AcpConfigOption[]>>(CONFIG_CATALOG, {})[agent] ?? null
+    for (const [key, chat] of this.chats) {
+      if (this.agentOf(key) !== agent) continue
+      const opts = catalogOptions(chat.state.configOptions, kept)
+      if (opts.length) {
+        if (JSON.stringify(opts) !== JSON.stringify(kept)) this.keepCatalog(agent, opts)
+        return opts
+      }
+    }
+    return kept
+  }
+
+  /** Проба идёт: список моделей агента ещё не известен, но скоро будет. */
+  probingConfig(agent: string): boolean {
+    return this.probes.has(agent)
+  }
+
+  /** Ошибка последней пробы (агент не запустился, нет папки); удачная проба её снимает. */
+  probeError(agent: string): string | null {
+    return this.probeErrors.get(agent) ?? null
+  }
+
+  private keepCatalog(agent: string, opts: AcpConfigOption[]) {
+    this.ctx.state.set(CONFIG_CATALOG, { ...this.ctx.state.get<Record<string, AcpConfigOption[]>>(CONFIG_CATALOG, {}), [agent]: opts })
+  }
+
+  /**
+   * Узнать модели агента ACP без хода: сессия во временно взятой папке (папка последней сессии
+   * агента, иначе первая из `folders`), настройки из ответа `session/new`, затем сессия
+   * закрывается и удаляется у агента (pi иначе показал бы её в списке пустой). Токены не тратятся.
+   * Hermes: модели в форме, проба не нужна.
+   */
+  probeConfig(agent: string, folders: string[] = []): Promise<void> {
+    if (isHermes(agent)) return Promise.resolve()
+    let p = this.probes.get(agent)
+    if (!p) {
+      p = this.runProbe(agent, folders).finally(() => {
+        this.probes.delete(agent)
+        this.changed()
+      })
+      this.probes.set(agent, p)
+      this.changed()
+    }
+    return p
+  }
+
+  private async runProbe(agent: string, folders: string[]) {
+    const t = this.ctx.i18n.t
+    const c = this.conn(agent)
+    if (!c.connected) await this.connect(agent)
+    // Запуск уже шёл (страница «Агенты», другой вызов): дождаться его конца, а не считать агента не запущенным.
+    for (let i = 0; i < 600 && c.connecting; i++) await new Promise((r) => setTimeout(r, 200))
+    if (!c.connected) {
+      this.probeErrors.set(agent, c.connectError ?? t("errors.notConnected"))
+      return
+    }
+    const cwd = [...c.sessions].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).find((s) => s.cwd)?.cwd ?? folders[0]
+    if (!cwd) {
+      this.probeErrors.set(agent, t("models.noFolder"))
+      return
+    }
+    let sid: string | null = null
+    try {
+      const r = await this.driver.create(c, cwd)
+      sid = r.sessionId
+      const opts = catalogOptions(r.state.configOptions, null)
+      if (!opts.length) throw new Error(t("models.none"))
+      this.keepCatalog(agent, opts)
+      this.probeErrors.delete(agent)
+    } catch (e) {
+      this.probeErrors.set(agent, e instanceof Error ? e.message : String(e))
+    } finally {
+      if (sid) {
+        if (this.driver.canClose(c)) await this.driver.closeSession(c, sid).catch(() => {})
+        await this.driver.deleteSession(c, sid).catch(() => {})
+        void this.refreshSessions(agent, true)
+      }
+    }
   }
 
   /** Выбрать папку для агента: у удалённого подключения Hermes папки хоста, иначе системный диалог. */
@@ -955,25 +1093,44 @@ export class AgentsStore implements DriverHost {
     }
   }
 
-  /** Убрать в архив у агента (Hermes): строка уходит из дерева, вкладка закрывается. */
-  async archive(key: string): Promise<void> {
+  /**
+   * В архив: у агента со своим архивом (Hermes) там, строка уходит из списка; у остальных метка в
+   * настройках плагина, строка уходит в группу «Архив» (видна, если архив показан). Вкладка
+   * закрывается. `quiet`: ошибка не показывается, ответ `false` (массовое действие очереди).
+   */
+  async archive(key: string, quiet = false): Promise<boolean> {
     const k = splitKey(key)
-    if (!k) return
-    const c = this.conn(k.agent)
+    if (!k) return false
     try {
-      await this.driverOf(k.agent).archiveSession(c, k.sid)
-      c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
+      if (this.driverOf(k.agent).sessionOps(k.agent).archive) {
+        const c = this.conn(k.agent)
+        await this.driverOf(k.agent).archiveSession(c, k.sid)
+        c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
+      } else {
+        this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { archived: true }))
+      }
       this.chats.delete(key)
       this.ctx.tabs.close(CHAT_PAGE, key)
       this.changed()
+      return true
     } catch (e) {
-      this.ctx.ui.toast(this.ctx.i18n.t("errors.archive"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+      if (!quiet) this.ctx.ui.toast(this.ctx.i18n.t("errors.archive"), { kind: "error", description: e instanceof Error ? e.message : String(e) })
+      return false
     }
   }
 
+  /** Вернуть из архива плагина. */
+  unarchive(key: string) {
+    this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { archived: false }))
+    this.changed()
+  }
+
+  isArchived(key: string): boolean {
+    return !!this.meta[key]?.archived
+  }
+
   canArchive(key: string): boolean {
-    const k = splitKey(key)
-    return !!k && this.driverOf(k.agent).sessionOps(k.agent).archive
+    return !!splitKey(key) && !this.isArchived(key)
   }
 
   startRename(key: string) {
@@ -1518,11 +1675,11 @@ export class AgentsStore implements DriverHost {
   }
 
   /** Новая сессия агента в папке; ответ: ключ сессии. */
-  async newSession(agent: string, cwd: string, title?: string, config?: Record<string, string>): Promise<string | null> {
+  async newSession(agent: string, cwd: string, title?: string, config?: Record<string, string>, extra?: SessionExtra): Promise<string | null> {
     const c = this.conn(agent)
     const driver = this.driverOf(agent)
     try {
-      const r = await driver.create(c, cwd, title, config)
+      const r = await driver.create(c, cwd, title, config, extra)
       const key = sessionKey(agent, r.sessionId)
       const chat = this.chat(key)
       chat.state = r.state
@@ -1635,17 +1792,20 @@ export class AgentsStore implements DriverHost {
     const title = this.titleOf(key)
     const ok = await this.ctx.ui.confirm({ title: t("delete.title"), description: t("delete.description", { title }), confirmLabel: t("delete.confirm"), danger: true })
     if (!ok) return
-    try {
-      const c = this.conn(k.agent)
-      await this.driverOf(k.agent).deleteSession(c, k.sid)
-      c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
-      if (this.meta[key]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned: false, title: "" }))
-      this.chats.delete(key)
-      this.ctx.tabs.close(CHAT_PAGE, key)
-      this.changed()
-    } catch (e) {
-      this.toastError(e)
-    }
+    await this.removeNow(key).catch((e) => this.toastError(e))
+  }
+
+  /** Удалить сессию у агента без вопроса (подтверждение уже было: массовое действие очереди). */
+  async removeNow(key: string): Promise<void> {
+    const k = splitKey(key)
+    if (!k) return
+    const c = this.conn(k.agent)
+    await this.driverOf(k.agent).deleteSession(c, k.sid)
+    c.sessions = c.sessions.filter((s) => s.sessionId !== k.sid)
+    if (this.meta[key]) this.ctx.settings.set("sessionMeta", patchMeta(this.meta, key, { pinned: false, title: "", archived: false }))
+    this.chats.delete(key)
+    this.ctx.tabs.close(CHAT_PAGE, key)
+    this.changed()
   }
 
   /** Сессия занята: ход, очередь, вопрос агента или идёт загрузка; такую не выгружать. */

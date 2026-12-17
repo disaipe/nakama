@@ -959,7 +959,8 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="agents-chat" data-session={sid} data-agent={conn?.id} data-running={s.running || undefined}>
-      <div className={cn("mx-auto w-full", !wide && "max-w-3xl")}>
+      <div className={cn("mx-auto flex w-full flex-col gap-1.5", !wide && "max-w-3xl")}>
+        {store.sessionHooks.bar?.(sid)}
         <ChatHeader ctx={ctx} store={store} sid={sid} state={s} />
       </div>
       <ChatFeed

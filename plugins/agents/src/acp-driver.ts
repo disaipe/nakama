@@ -20,14 +20,14 @@ import {
   type AcpChat,
   type AcpSession,
 } from "@nakama/agent-chat/acp-chat.ts"
-import { imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, type PromptPart } from "@nakama/agent-chat/acp-input.ts"
+import { canSetTitle, imageMime, joinDir, pathCompletions, pathQuery, promptBlocks, promptCaps, slashCompletions, type PromptPart } from "@nakama/agent-chat/acp-input.ts"
 import type { Attachment, CompletionItem, CompletionToken, UserItem } from "@nakama/agent-chat/chat-model.ts"
 import { cleanFileName, inboxDir } from "@nakama/agent-chat/companion-model.ts"
 import type { AgentFiles } from "@nakama/agent-chat/files.ts"
 import { resolveSessionPath } from "@nakama/agent-chat/path-links.ts"
 import { TERMINAL_INSERT } from "@nakama/agent-chat/shell-block.ts"
 
-import type { AgentConn, AgentDriver, Chat, DriverHost, Form, PreparedPrompt } from "./driver.ts"
+import type { AgentConn, AgentDriver, Chat, DriverHost, Form, PreparedPrompt, SessionExtra } from "./driver.ts"
 
 /** Срок хода агента (ACP держит ответ `session/prompt` до конца хода). */
 const PROMPT_TIMEOUT = 6 * 3600_000
@@ -113,8 +113,23 @@ export class AcpDriver implements AgentDriver {
     chat.state = finishReplay(applySessionSetup(chat.state, r))
   }
 
-  async create(c: AgentConn, cwd: string): Promise<{ sessionId: string; state: AcpChat }> {
-    const r = await this.request<{ sessionId: string }>(c, "session/new", { cwd, mcpServers: [] }, LOAD_TIMEOUT)
+  async create(c: AgentConn, cwd: string, title?: string, _config?: Record<string, string>, extra?: SessionExtra): Promise<{ sessionId: string; state: AcpChat }> {
+    const params = { cwd, mcpServers: [] }
+    let r: { sessionId: string }
+    try {
+      r = await this.request<{ sessionId: string }>(c, "session/new", extra?.tasks ? { ...params, nakamaTasks: extra.tasks } : params, LOAD_TIMEOUT)
+    } catch (e) {
+      // pi-acp не принимает своих MCP-серверов (-32602): сессия без них, исход через `result.json`.
+      if (!(extra?.tasks && e instanceof AgentError && obj(e.agent).code === -32602)) throw e
+      r = await this.request<{ sessionId: string }>(c, "session/new", params, LOAD_TIMEOUT)
+    }
+    // Имя, данное при создании (сессия задачи очереди: «T14: …»), получает и агент: иначе он
+    // придумает своё по первым сообщениям. Агент без `sessionCapabilities.title` или старое ядро
+    // (метода нет в списке разрешённых): имя остаётся только в списке nakama.
+    const name = title?.trim()
+    if (name && canSetTitle(c.status?.capabilities)) {
+      await this.request(c, "session/set_title", { sessionId: r.sessionId, title: name }).catch((e: unknown) => console.warn("session/set_title", e))
+    }
     return { sessionId: r.sessionId, state: applySessionSetup(emptyAcpChat(), r) }
   }
 
@@ -365,7 +380,8 @@ export class AcpDriver implements AgentDriver {
         return
       }
       const call = obj(r.params.toolCall)
-      chat.permissions = [...chat.permissions, { requestId: r.id, title: String(call.title ?? ""), options }]
+      const tool = String(obj(obj(call._meta).claudeCode).toolName ?? call.name ?? "")
+      chat.permissions = [...chat.permissions, { requestId: r.id, title: String(call.title ?? ""), options, ...(tool ? { tool } : {}) }]
       this.host.changed()
       return
     }

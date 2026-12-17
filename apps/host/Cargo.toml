@@ -10,6 +10,8 @@ sync-client.workspace = true
 sync-proto.workspace = true
 nakama-acp.workspace = true
 nakama-hermes.workspace = true
+# MCP-сервер очереди задач: подкоманда `mcp-tasks` (агент запускает её по записи mcpServers).
+nakama-tasks.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 base64.workspace = true

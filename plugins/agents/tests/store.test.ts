@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import type { AgentInfo } from "@nakama/plugin-api"
 
-import { agentGlyph, migrateKeys, pickActive, sessionKey, splitArgs, splitKey, treeRows } from "../src/store.ts"
+import { agentGlyph, catalogOptions, migrateKeys, pickActive, sessionKey, splitArgs, splitKey, treeRows } from "../src/store.ts"
 
 test("аргументы из строки настроек: пробелы и кавычки", () => {
   assert.deepEqual(splitArgs("  ~/pi-acp/dist/index.js  --flag "), ["~/pi-acp/dist/index.js", "--flag"])
@@ -60,3 +60,15 @@ test("агент по умолчанию: выбранный, иначе из к
   assert.equal(pickActive([own, pi], "gone")?.id, "pi")
 })
 
+
+test("модели агента для ролей: только модель и уровень, значение по умолчанию из пробы", () => {
+  const opt = (id: string, category: string, currentValue: string, values: string[]) => ({ id, name: id, category, currentValue, options: values.map((v) => ({ value: v, name: v.toUpperCase() })) })
+  // Ответ `session/new` у Claude Code: ещё режим и ultracode, их в списке ролей нет.
+  const session = [opt("model", "model", "default", ["default", "haiku"]), opt("effort", "thought_level", "default", ["low", "high"]), opt("mode", "mode", "auto", ["auto", "plan"]), opt("ultracode", "model_config", "off", ["on", "off"])]
+  const probed = catalogOptions(session, null)
+  assert.deepEqual(probed.map((o) => [o.id, o.currentValue]), [["model", "default"], ["effort", "default"]])
+  // Открытая сессия, где модель уже сменили: по умолчанию остаётся то, что узнала проба.
+  const changed = [opt("model", "model", "haiku", ["default", "haiku"]), opt("effort", "thought_level", "high", ["low", "high"])]
+  assert.deepEqual(catalogOptions(changed, probed).map((o) => o.currentValue), ["default", "default"])
+  assert.deepEqual(catalogOptions([opt("model", "model", "x", [])], null), [])
+})

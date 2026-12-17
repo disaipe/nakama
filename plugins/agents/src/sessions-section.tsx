@@ -1,8 +1,8 @@
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { cn } from "cn"
 import { useSetting, useT, type MenuItem, type PluginContext } from "@nakama/plugin-api"
 import { Spinner } from "@nakama/plugin-api/ui"
-import { ArchiveIcon, BotIcon, CopyIcon, EyeIcon, HashIcon, PowerOffIcon } from "lucide-react"
+import { ArchiveIcon, ArchiveRestoreIcon, BotIcon, CopyIcon, EyeIcon, HashIcon, PowerOffIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
 import { moveToProjectMenu } from "@nakama/agent-chat/hermes/project-menu.ts"
@@ -11,6 +11,8 @@ import { SessionTree, type SessionTreeProjects } from "@nakama/agent-chat/sessio
 import { AgentIcon } from "@nakama/agent-chat/agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
 import { hermesIconTag } from "./hermes-driver.ts"
+import { ProjectSettingsDialog } from "./project-settings.tsx"
+import type { QueueHost } from "./queue/host.ts"
 import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
 
 /**
@@ -18,9 +20,11 @@ import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./
  * поиск, «Вид» (фильтр по агентам), закрепление и своё имя (хранит плагин), крутилка хода,
  * точки «ждёт ответа» и «новый ответ», значок агента в строке (если агентов несколько).
  */
-export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
+export function createSessionsSection(ctx: PluginContext, store: AgentsStore, queue: QueueHost) {
   return function SessionsSection() {
     const t = useT(ctx)
+    // «Настройки проекта…» из меню группы: ключ проекта Hermes.
+    const [settingsFor, setSettingsFor] = useState<string | null>(null)
     useSyncExternalStore(store.subscribe, () => store.revision)
     const active = useSyncExternalStore(
       (fn) => ctx.tabs.subscribe(fn),
@@ -57,9 +61,12 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
           )}
         </>
       ) : null
-    // «Вид» → «Агенты»: флажок на агента и «Показать все» (как источники у hermes).
+    // «Вид» → «Показать архив» (сессии в архиве плагина) и «Агенты»: флажок на агента и «Показать все».
+    const archived = store.archivedCount()
+    const archiveItems: MenuItem[] = archived || store.view.showArchive() ? [{ label: t("view.archive", { count: archived }), icon: ArchiveIcon, checked: store.view.showArchive(), onSelect: () => store.view.setShowArchive(!store.view.showArchive()) }] : []
     const viewItems: MenuItem[] = many
       ? [
+          ...archiveItems,
           {
             label: t("view.agents"),
             icon: BotIcon,
@@ -75,7 +82,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
             ],
           },
         ]
-      : []
+      : archiveItems
     const badge = (s: AgentTreeSession) => {
       if (!many) return null
       const info = store.info(s.agent)
@@ -108,6 +115,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
               setPrimary: (path) => void ops?.setPrimary(p.key, path),
               removeFolder: (path) => void ops?.removeFolder(p.key, path),
               addFolder: () => void ops?.addFolder(p.key),
+              openSettings: () => setSettingsFor(p.key),
               archive: () => void ops?.archive(p.key),
               remove: () => p.hermes && void ops?.remove(p.hermes),
             }
@@ -115,45 +123,53 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore) {
         }
       : undefined
     return (
-      <SessionTree
-        ctx={ctx}
-        testPrefix="agents"
-        sessions={sessions}
-        active={active}
-        renaming={store.renaming}
-        statusOf={(s) => store.statusOf(s.id)}
-        isOpen={(id) => store.isOpen(id)}
-        query={store.query}
-        onQuery={(q) => store.setQuery(q)}
-        view={store.view}
-        viewItems={viewItems}
-        filtered={hidden.length > 0}
-        rowBadge={badge}
-        quiet={mono}
-        grouping={grouping}
-        projects={projects}
-        sources={store.knownSources()}
-        notice={notice}
-        emptyText={t("list.empty")}
-        actions={{
-          open: (id, how) => store.openTab(id, how),
-          startRename: (id) => store.startRename(id),
-          rename: (id, title) => store.rename(id, title),
-          setPinned: (id, pinned) => store.setPinned(id, pinned),
-          setUnread: (id, unread) => store.setUnread(id, unread),
-          remove: (id) => void store.remove(id),
-          newIn: (cwd) => store.newIn(cwd),
-          extraMenu: (id) => [
-            ...moveToProjectMenu(t, store.projectsFor(id), projectOf(grouping.projects, store.cwdOf(id) ?? "")?.key ?? null, (p) => void store.moveToProject(id, p)),
-            ...(store.canArchive(id) ? [{ label: t("menu.archive"), icon: ArchiveIcon, onSelect: () => void store.archive(id) }] : []),
-            { label: t("menu.copyFolder"), icon: CopyIcon, onSelect: () => void copyText(ctx, store.cwdOf(id) ?? "", "copied") },
-            { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, splitKey(id)?.sid ?? id, "copied") },
-            ...(store.canUnload(id)
-              ? [{ label: t("menu.unload"), icon: PowerOffIcon, disabled: store.unloadBlocked(id), onSelect: () => void store.unload(id) }]
-              : []),
-          ],
-        }}
-      />
+      <>
+        {settingsFor && <ProjectSettingsDialog ctx={ctx} store={store} queue={queue} target={{ project: settingsFor }} onClose={() => setSettingsFor(null)} />}
+        <SessionTree
+          ctx={ctx}
+          testPrefix="agents"
+          sessions={sessions}
+          active={active}
+          renaming={store.renaming}
+          statusOf={(s) => store.statusOf(s.id)}
+          isOpen={(id) => store.isOpen(id)}
+          query={store.query}
+          onQuery={(q) => store.setQuery(q)}
+          view={store.view}
+          viewItems={viewItems}
+          filtered={hidden.length > 0}
+          rowBadge={badge}
+          quiet={mono}
+          grouping={grouping}
+          projects={projects}
+          sources={store.knownSources()}
+          notice={notice}
+          emptyText={t("list.empty")}
+          actions={{
+            open: (id, how) => store.openTab(id, how),
+            startRename: (id) => store.startRename(id),
+            rename: (id, title) => store.rename(id, title),
+            setPinned: (id, pinned) => store.setPinned(id, pinned),
+            setUnread: (id, unread) => store.setUnread(id, unread),
+            remove: (id) => void store.remove(id),
+            newIn: (cwd) => store.newIn(cwd),
+            extraMenu: (id) => [
+              ...(store.sessionHooks.menu?.(id) ?? []),
+              ...moveToProjectMenu(t, store.projectsFor(id), projectOf(grouping.projects, store.cwdOf(id) ?? "")?.key ?? null, (p) => void store.moveToProject(id, p)),
+              ...(store.isArchived(id)
+                ? [{ label: t("menu.unarchive"), icon: ArchiveRestoreIcon, onSelect: () => store.unarchive(id) }]
+                : store.canArchive(id)
+                  ? [{ label: t("menu.archive"), icon: ArchiveIcon, onSelect: () => void store.archive(id) }]
+                  : []),
+              { label: t("menu.copyFolder"), icon: CopyIcon, onSelect: () => void copyText(ctx, store.cwdOf(id) ?? "", "copied") },
+              { label: t("menu.copyId"), icon: HashIcon, onSelect: () => void copyText(ctx, splitKey(id)?.sid ?? id, "copied") },
+              ...(store.canUnload(id)
+                ? [{ label: t("menu.unload"), icon: PowerOffIcon, disabled: store.unloadBlocked(id), onSelect: () => void store.unload(id) }]
+                : []),
+            ],
+          }}
+        />
+      </>
     )
   }
 }
