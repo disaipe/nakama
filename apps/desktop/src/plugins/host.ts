@@ -50,7 +50,7 @@ import { contentFontSize, dateTimePrefs } from "@/lib/app-settings"
 import { formatDateTime } from "@nakama/plugin-api/date-format"
 import { writeLog, type LogLevel } from "@/lib/log"
 
-import { busyAgents, createAgents } from "./agents-host"
+import { busyAgents, commandLine, createAgents, detail } from "./agents-host"
 import { createCompanion } from "./companion-host"
 import { createHermes } from "./hermes-host"
 import { scopePluginCss } from "./scope-css"
@@ -544,6 +544,7 @@ const GIT_ERROR_CODES: readonly GitErrorCode[] = [
   "too_large",
   "binary",
   "exists",
+  "not_approved",
 ]
 
 /** Ошибка Rust-команды `git_*` (`{ code, message, stderr }`) → GitError. */
@@ -1025,6 +1026,33 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       worktreeBase: (repo) => gitCall("git_worktree_base", { plugin: id, repo }),
       pickWorktreeBase: (repo, options) => gitCall("git_pick_worktree_base", { plugin: id, repo, title: options?.title ?? null }),
       addWorktree: (repo, options) => gitCall("git_worktree_add", { plugin: id, repo, options }),
+      addWorktreeByScript: async (repo, script) => {
+        const run = () => gitCall<string>("git_worktree_script_run", { plugin: id, repo, script })
+        try {
+          return await run()
+        } catch (e) {
+          if (!(e instanceof GitError) || e.code !== "not_approved") throw e
+        }
+        // Не одобрена: показать команду как есть (с {name} и {base}) и спросить; согласие помнит Rust.
+        const info = await gitCall<{ program: string; args: string[]; fingerprint: string }>("git_worktree_script_info", { plugin: id, repo, argv: script.argv })
+        const ok = await new Promise<boolean>((resolve) => {
+          confirmDialog.get()?.resolve(false)
+          confirmDialog.set({
+            pluginId: id,
+            options: {
+              title: i18n.t("gitScript.approveTitle"),
+              description: i18n.t("gitScript.approveIntro", { plugin: manifest.name }),
+              details: [detail("folder", repo, true), detail("command", commandLine(info.program, info.args), true)],
+              note: i18n.t("gitScript.approveNote"),
+              confirmLabel: i18n.t("gitScript.approveRun"),
+            },
+            resolve,
+          })
+        })
+        if (!ok) throw new GitError("not_approved", "the user did not approve the worktree command")
+        await gitCall("git_worktree_script_approve", { plugin: id, repo, argv: script.argv, fingerprint: info.fingerprint })
+        return run()
+      },
       removeWorktree: (path, options) => gitCall("git_worktree_remove", { plugin: id, path, force: !!options?.force }),
       lockWorktree: (path, reason) => gitCall("git_worktree_lock", { plugin: id, path, reason: reason ?? null }),
       unlockWorktree: (path) => gitCall("git_worktree_unlock", { plugin: id, path }),
@@ -1053,6 +1081,8 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       baseText: (path, file, from) => gitCall("git_base_text", { plugin: id, path, file, from }),
       writeFile: (path, file, content, options) =>
         gitCall("git_write_file", { plugin: id, path, file, content, expectedVersion: options?.expectedVersion ?? null }),
+      listDir: (path, dir) => gitCall("git_list_dir", { plugin: id, path, dir }),
+      createFile: (path, file, content) => gitCall("git_create_file", { plugin: id, path, file, content }),
       stage: (path, files) => gitCall("git_stage", { plugin: id, path, paths: files }),
       unstage: (path, files) => gitCall("git_unstage", { plugin: id, path, paths: files }),
       discard: (path, files) => gitCall("git_discard", { plugin: id, path, paths: files }),

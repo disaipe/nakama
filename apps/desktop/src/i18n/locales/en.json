@@ -176,6 +176,12 @@
     "openSpace": "Open “{{name}}”",
     "pinnedList": "Pinned tabs: {{name}}"
   },
+  "gitScript": {
+    "approveTitle": "Create a worktree with the project command?",
+    "approveIntro": "The plugin “{{plugin}}” creates repository worktrees with a project command instead of plain git. nakama will run it in the repository folder with your permissions.",
+    "approveNote": "{name} becomes the name of the new worktree, {base} a commit hash. If the command changes, nakama will ask again.",
+    "approveRun": "Allow"
+  },
   "terminal": {
     "approveTitle": "Run a terminal command?",
     "command": "Command",

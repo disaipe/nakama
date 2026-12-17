@@ -580,6 +580,8 @@ export type GitErrorCode =
   | "too_large"
   /** `readFile` / `baseText`: двоичный файл или не UTF-8. */
   | "binary"
+  /** `addWorktreeByScript`: пользователь не одобрил команду (отказался в диалоге ядра). */
+  | "not_approved"
 
 /**
  * Ошибка операции git. `denied`: репозиторий не добавлен пользователем, `not_repo`: каталог
@@ -864,6 +866,16 @@ export interface GitNetResult {
   output: string
 }
 
+/** Команда проекта для нового worktree (`addWorktreeByScript`). */
+export interface GitWorktreeScript {
+  /** Шаблон: программа и аргументы с `{name}` и `{base}`. */
+  argv: string[]
+  /** Имя нового worktree (`{name}`). */
+  name: string
+  /** Хеш коммита, от которого он начинается (`{base}`). */
+  base: string
+}
+
 /**
  * Git только для репозиториев, которые пользователь выбрал сам, и их worktree.
  * Работает через установленный `git` (2.36+) с настройками, хуками и ключами пользователя.
@@ -899,6 +911,17 @@ export interface PluginGit {
    * ветка выбрана в другом рабочем каталоге: `checked_out`.
    */
   addWorktree(repo: string, options: { location: GitWorktreeLocation } & GitWorktreeTarget): Promise<string>
+  /**
+   * Новый worktree командой проекта (у проекта свой способ: `bin/wt new {name} --base {base}`
+   * создаёт каталог, базу и зависимости); возвращает его путь. `argv`: программа и аргументы,
+   * в аргументах подставляются `{name}` (латиница, цифры, `.`, `_`, `-`) и `{base}` (хеш коммита).
+   * Программа с `/`: от корня репозитория, без `/`: из `PATH`. Команда запускается в корне
+   * репозитория и печатает путь worktree последней строкой stdout. Первый запуск этой команды
+   * в этом репозитории (и после её изменения): ядро показывает её и спрашивает пользователя;
+   * отказ: `not_approved`. Ошибка команды: `failed` (её stderr в `stderr`), дольше 20 минут:
+   * `timeout`, напечатан не worktree этого репозитория: `failed`.
+   */
+  addWorktreeByScript(repo: string, script: GitWorktreeScript): Promise<string>
   /** Удалить связанный worktree (каталог и запись). Есть изменения: `dirty`, пока не `force`; заблокирован: `locked`. */
   removeWorktree(path: string, options?: { force?: boolean }): Promise<void>
   lockWorktree(path: string, reason?: string): Promise<void>
@@ -986,6 +1009,16 @@ export interface PluginGit {
    * `expectedVersion`: только если файл с тех пор не менялся, иначе `changed`.
    */
   writeFile(path: string, file: string, content: string, options?: { expectedVersion?: string }): Promise<{ version: string }>
+  /**
+   * Записи папки рабочего каталога `path` (`dir`: путь от его корня, `""`: корень) по имени: имя и
+   * папка ли. Скрытые тоже (`.nakama`), `.git` нет, symlink: не папка. Нет папки: `not_found`.
+   */
+  listDir(path: string, dir: string): Promise<{ name: string; dir: boolean }[]>
+  /**
+   * Новый файл рабочего каталога (недостающие папки создаются внутри него, текст появляется
+   * целиком). Путь занят: `exists`, существующий файл не меняется. Ответ: версия для `writeFile`.
+   */
+  createFile(path: string, file: string, content: string): Promise<{ version: string }>
   /** Подготовить файлы к коммиту (новые, изменённые, удалённые). */
   stage(path: string, files: string[]): Promise<void>
   /** Убрать из подготовленного; файлы на диске не меняются. */

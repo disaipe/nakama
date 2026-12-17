@@ -97,6 +97,7 @@ ctx.git.fetch / pull / push(path, { signal, onProgress })  // сеть: отме
 ctx.git.createBranch / switch / renameBranch / deleteBranch / setUpstream  // ветки
 ctx.git.createTag / deleteTag / pushTags / deleteRemoteRef               // теги, удаление на сервере
 ctx.git.worktreeBase / pickWorktreeBase / addWorktree / removeWorktree     // worktree: где создать, создать, удалить
+ctx.git.addWorktreeByScript                                               // worktree командой проекта (с одобрением)
 ctx.git.lockWorktree / unlockWorktree / moveWorktree / pruneWorktrees      // блокировка, перенос, очистка
 ctx.git.merge / rebase / cherryPick / revert / reset / dropCommit           // история; конфликт → { stopped }
 ctx.git.rewordCommit(path, oid, message)                                    // новое сообщение неотправленного коммита → новый хеш

@@ -176,6 +176,12 @@
     "openSpace": "Открыть «{{name}}»",
     "pinnedList": "Закреплённые вкладки: {{name}}"
   },
+  "gitScript": {
+    "approveTitle": "Создать worktree командой проекта?",
+    "approveIntro": "Плагин «{{plugin}}» создаёт worktree репозитория своей командой проекта, а не обычным git. nakama запустит её в папке репозитория с вашими правами.",
+    "approveNote": "Вместо {name} подставится имя нового worktree, вместо {base} хеш коммита. Если команда изменится, nakama спросит снова.",
+    "approveRun": "Разрешить"
+  },
   "terminal": {
     "approveTitle": "Запустить команду в терминале?",
     "command": "Команда",

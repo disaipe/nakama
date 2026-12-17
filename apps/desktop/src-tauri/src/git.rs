@@ -8,6 +8,7 @@
 //!
 //! Бэкенд: системный `git`. Плагин не передаёт аргументы командной строки: каждая
 //! команда здесь собирает argv сама, от плагина приходят только данные (пути).
+//! Исключение: команда worktree проекта (`git/script.rs`), только после одобрения пользователя.
 //! Вывод машинный (`--porcelain`, `-z`), сообщения git на английском
 //! (`LC_MESSAGES=C`), чтобы по ним можно было распознать ошибку. Запросы пароля в
 //! терминале отключены (`GIT_TERMINAL_PROMPT=0`), чтение не берёт необязательные
@@ -41,12 +42,14 @@ mod branches;
 mod edit;
 mod ops;
 mod remotes;
+mod script;
 mod sequence;
 mod worktrees;
 pub use branches::*;
 pub use edit::*;
 pub use ops::*;
 pub use remotes::*;
+pub use script::*;
 pub use sequence::*;
 pub use worktrees::*;
 
@@ -110,6 +113,8 @@ pub enum ErrorCode {
     TooLarge,
     /// Двоичный файл или не UTF-8: правка невозможна.
     Binary,
+    /// Команда worktree проекта не одобрена пользователем (`script.rs`).
+    NotApproved,
 }
 
 #[derive(Debug, Serialize)]
@@ -665,6 +670,8 @@ pub struct GitState {
     resync: AtomicBool,
     /// Каталоги для новых worktree, выбранные пользователем в системном диалоге (до перезапуска).
     picked_bases: Mutex<Vec<PathBuf>>,
+    /// Одобренные пользователем команды worktree проектов (`script.rs`).
+    scripts: script::Approved,
 }
 
 struct Watcher {
@@ -695,6 +702,7 @@ impl GitState {
             watcher: Mutex::new(None),
             resync: AtomicBool::new(false),
             picked_bases: Mutex::new(Vec::new()),
+            scripts: script::Approved::load(dir.join("git-scripts.json")),
         })
     }
 

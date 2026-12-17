@@ -42,6 +42,18 @@ pub enum BaseRev {
 
 /// Файл `rel` внутри рабочего каталога `tree` (каталог и файл существуют).
 fn resolve(tree: &Path, rel: &str) -> Result<PathBuf> {
+    let real = resolve_path(tree, rel)?;
+    if !real.is_file() {
+        return Err(GitError::new(
+            ErrorCode::Invalid,
+            format!("not a file: {rel:?}"),
+        ));
+    }
+    Ok(real)
+}
+
+/// Путь `rel` из обычных компонентов, не в `.git`.
+fn check_rel(rel: &str) -> Result<&Path> {
     let invalid = |why: &str| GitError::new(ErrorCode::Invalid, format!("{why}: {rel:?}"));
     let rel_path = Path::new(rel);
     let normal = !rel.is_empty()
@@ -59,6 +71,13 @@ fn resolve(tree: &Path, rel: &str) -> Result<PathBuf> {
     {
         return Err(invalid("path inside .git"));
     }
+    Ok(rel_path)
+}
+
+/// Существующий путь `rel` внутри рабочего каталога `tree` после разрешения symlink.
+fn resolve_path(tree: &Path, rel: &str) -> Result<PathBuf> {
+    let invalid = |why: &str| GitError::new(ErrorCode::Invalid, format!("{why}: {rel:?}"));
+    let rel_path = check_rel(rel)?;
     let root = tree
         .canonicalize()
         .map_err(|e| GitError::new(ErrorCode::Io, format!("{}: {e}", tree.display())))?;
@@ -67,10 +86,136 @@ fn resolve(tree: &Path, rel: &str) -> Result<PathBuf> {
     if !real.starts_with(&root) || real.starts_with(root.join(".git")) {
         return Err(invalid("path leaves the working tree"));
     }
-    if !real.is_file() {
-        return Err(invalid("not a file"));
-    }
     Ok(real)
+}
+
+/// Запись папки рабочего каталога.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct DirEntry {
+    name: String,
+    dir: bool,
+}
+
+/// Больше записей папки не отдаём.
+const MAX_DIR_ENTRIES: usize = 10_000;
+
+/// Записи папки `rel` (`""`: корень) по имени; скрытые тоже, `.git` в корне нет, symlink: не папка.
+pub(crate) fn list_dir(tree: &Path, rel: &str) -> Result<Vec<DirEntry>> {
+    let dir = if rel.is_empty() {
+        tree.canonicalize().map_err(|e| not_found_or_io(tree, e))?
+    } else {
+        resolve_path(tree, rel)?
+    };
+    if !dir.is_dir() {
+        return Err(GitError::new(
+            ErrorCode::Invalid,
+            format!("not a folder: {rel:?}"),
+        ));
+    }
+    let entries = fs::read_dir(&dir).map_err(|e| not_found_or_io(&dir, e))?;
+    let mut out = Vec::new();
+    for entry in entries.flatten().take(MAX_DIR_ENTRIES) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if rel.is_empty() && name == ".git" {
+            continue;
+        }
+        let dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        out.push(DirEntry { name, dir });
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// Новый файл `rel` (недостающие папки создаются внутри рабочего каталога); путь занят: `Exists`.
+/// Текст пишется во временный файл рядом и ставится жёсткой ссылкой: читатель не увидит
+/// половину файла, существующий не перезаписывается.
+pub(crate) fn create_file(tree: &Path, rel: &str, content: &str) -> Result<EditWritten> {
+    let rel_path = check_rel(rel)?;
+    if content.len() as u64 > MAX_EDIT_BYTES {
+        return Err(GitError::new(
+            ErrorCode::TooLarge,
+            format!("{rel}: {} bytes", content.len()),
+        ));
+    }
+    let root = tree
+        .canonicalize()
+        .map_err(|e| GitError::new(ErrorCode::Io, format!("{}: {e}", tree.display())))?;
+    let io =
+        |p: &Path, e: std::io::Error| GitError::new(ErrorCode::Io, format!("{}: {e}", p.display()));
+    // Папки по одной: существующая проверяется после разрешения symlink, новая создаётся в проверенной.
+    let mut dir = root.clone();
+    let parts: Vec<_> = rel_path.components().collect();
+    for part in &parts[..parts.len() - 1] {
+        let next = dir.join(part.as_os_str());
+        match next.canonicalize() {
+            Ok(real) => {
+                if !real.starts_with(&root) || real.starts_with(root.join(".git")) || !real.is_dir()
+                {
+                    return Err(GitError::new(
+                        ErrorCode::Invalid,
+                        format!("path leaves the working tree: {rel:?}"),
+                    ));
+                }
+                dir = real;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&next).map_err(|e| io(&next, e))?;
+                dir = next;
+            }
+            Err(e) => return Err(io(&next, e)),
+        }
+    }
+    let name = parts[parts.len() - 1].as_os_str();
+    let file = dir.join(name);
+    let tmp = dir.join(format!(
+        ".{}.nakama-new-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    fs::write(&tmp, content.as_bytes()).map_err(|e| io(&tmp, e))?;
+    let linked = fs::hard_link(&tmp, &file);
+    let _ = fs::remove_file(&tmp);
+    match linked {
+        Ok(()) => Ok(EditWritten {
+            version: version(&file)?,
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(GitError::new(
+            ErrorCode::Exists,
+            format!("{rel} already exists"),
+        )),
+        Err(e) => Err(io(&file, e)),
+    }
+}
+
+/// Записи папки рабочего каталога (`dir`: путь от его корня, `""`: корень).
+#[tauri::command]
+pub async fn git_list_dir(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+    dir: String,
+) -> Result<Vec<DirEntry>> {
+    blocking(move || {
+        app.state::<GitState>().authorize(&plugin, &path)?;
+        list_dir(Path::new(&path), &dir)
+    })
+    .await
+}
+
+/// Новый файл рабочего каталога; занят: `exists`.
+#[tauri::command]
+pub async fn git_create_file(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+    file: String,
+    content: String,
+) -> Result<EditWritten> {
+    blocking(move || {
+        app.state::<GitState>().authorize(&plugin, &path)?;
+        create_file(Path::new(&path), &file, &content)
+    })
+    .await
 }
 
 fn not_found_or_io(path: &Path, e: std::io::Error) -> GitError {
@@ -246,6 +391,59 @@ pub async fn git_write_file(
 mod tests {
     use super::super::tests::{git, repo_with_commit, tmp};
     use super::*;
+
+    #[test]
+    fn list_dir_and_create_file_stay_inside_the_tree() {
+        let (_d, dir) = tmp();
+        repo_with_commit(&dir);
+        let written = create_file(&dir, ".nakama/tasks/T1.md", "---\nid: T1\n---\r\n").unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.join(".nakama/tasks/T1.md")).unwrap(),
+            "---\nid: T1\n---\r\n"
+        );
+        assert_eq!(
+            written.version,
+            read_file(&dir, ".nakama/tasks/T1.md").unwrap().version
+        );
+        // Занятый путь не перезаписывается; временного файла не остаётся.
+        let err = create_file(&dir, ".nakama/tasks/T1.md", "other").unwrap_err();
+        assert_eq!(err.code, ErrorCode::Exists);
+        assert_eq!(
+            fs::read_to_string(dir.join(".nakama/tasks/T1.md")).unwrap(),
+            "---\nid: T1\n---\r\n"
+        );
+        assert_eq!(
+            list_dir(&dir, ".nakama/tasks").unwrap(),
+            vec![DirEntry {
+                name: "T1.md".into(),
+                dir: false
+            }]
+        );
+        let root = list_dir(&dir, "").unwrap();
+        assert!(root.iter().any(|e| e.name == ".nakama" && e.dir));
+        assert!(!root.iter().any(|e| e.name == ".git"));
+        assert_eq!(
+            list_dir(&dir, "missing").unwrap_err().code,
+            ErrorCode::NotFound
+        );
+        for bad in ["../x.md", "/tmp/x.md", ".git/x", "a/../b", ""] {
+            assert_eq!(
+                create_file(&dir, bad, "x").unwrap_err().code,
+                ErrorCode::Invalid,
+                "{bad}"
+            );
+        }
+        assert_eq!(list_dir(&dir, ".git").unwrap_err().code, ErrorCode::Invalid);
+        // Папка-ссылка наружу: отказ, снаружи ничего не создано.
+        let (_o, outside) = tmp();
+        std::os::unix::fs::symlink(&outside, dir.join("out")).unwrap();
+        assert_eq!(
+            create_file(&dir, "out/x.md", "x").unwrap_err().code,
+            ErrorCode::Invalid
+        );
+        assert!(!outside.join("x.md").exists());
+        assert_eq!(list_dir(&dir, "out").unwrap_err().code, ErrorCode::Invalid);
+    }
 
     #[test]
     fn read_write_with_version_check() {
