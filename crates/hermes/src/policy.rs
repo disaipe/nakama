@@ -26,6 +26,11 @@ pub const ALLOWED: &[&str] = &[
     "prompt.submit",
     "prompt.cancel",
     "prompt.receipt",
+    // Ход, потерянный при перезапуске Hermes (`pending` со статусом `unknown`): отбросить его,
+    // чтобы очередь пошла дальше (ввод не повторяется), или ещё раз проверить задачу хода,
+    // которая, возможно, ещё идёт (`detached_hold`). Как кнопки Hermes desktop.
+    "prompt.resolve_unknown",
+    "prompt.recheck_detached_hold",
     "approval.respond",
     "clarify.respond",
     "commands.catalog",
@@ -382,6 +387,17 @@ mod tests {
         let e = prepare("shell.exec", json!({}), &contract()).unwrap_err();
         assert_eq!(e.code, ErrorCode::Denied);
         assert!(prepare("session.list", Value::Null, &contract()).is_ok());
+    }
+
+    #[test]
+    fn lost_turn_methods_are_allowed_without_profile() {
+        let p = json!({"session_id": "s", "admission_id": "a", "execution_generation": 3});
+        for m in ["prompt.resolve_unknown", "prompt.recheck_detached_hold"] {
+            assert_eq!(prepare(m, p.clone(), &contract()).unwrap(), p, "{m}");
+            // Канонические методы gateway не принимают лишних ключей: профиль не ставится.
+            let bound = bind_profile(m, p.clone(), Some("work"));
+            assert!(bound.get("profile").is_none(), "{m}");
+        }
     }
 
     #[test]
