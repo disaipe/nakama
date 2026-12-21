@@ -32,7 +32,7 @@ import { turnEnds, turnStatus } from "@nakama/agent-chat/acp-input.ts"
 import { ActionButton, MessageActions } from "@nakama/agent-chat/chat-actions.tsx"
 import { ChatFeed, type ChatFeedHandle } from "@nakama/agent-chat/chat-feed.tsx"
 import { interimSteps, previewCards, splitPreviews, visibleItems, type AssistantItem, type Item, type UserItem } from "@nakama/agent-chat/chat-model.ts"
-import { ContextMeter, MachineRunView, MessageTime, StepsRunView, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
+import { ContextMeter, LostTurnCard, MachineRunView, MessageTime, StepsRunView, Notice, OutcomeMark, QuestionCard, QueuedMark, ToolCard, ViewToggles } from "@nakama/agent-chat/chat-parts.tsx"
 import { groupRuns, isRun } from "@nakama/agent-chat/machine.ts"
 import { chatFontVars, CHAT_FONT_SIZE_DEFAULT } from "@nakama/agent-chat/chat-font.ts"
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
@@ -599,7 +599,11 @@ function UserBubble({ ctx, store, sid, item, busy, onUnqueue }: { ctx: PluginCon
       </div>
       {item.failed && <div className="text-xs text-destructive">{t("sendFailed", { reason: item.failed })}</div>}
       {item.queued ? (
-        <QueuedMark ctx={ctx} onCancel={onUnqueue ?? (item.admissionId ? () => void store.cancelQueued(sid, item) : undefined)} />
+        <QueuedMark
+          ctx={ctx}
+          note={!onUnqueue && store.lostOf(sid).length ? t("queued.lost") : undefined}
+          onCancel={onUnqueue ?? (item.admissionId ? () => void store.cancelQueued(sid, item) : undefined)}
+        />
       ) : (
         <div className="flex items-center">
           {item.text && (
@@ -948,6 +952,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
     if (prefill) store.doneRequest(prefill.rev)
   }, [store, prefill])
   const attachments = store.attachmentsOf(sid)
+  const lost = store.lostOf(sid)
   const blocked = !!conn?.needsLogin || !connected || chat.loading
   const send = (how?: "queue") => {
     if (blocked || (!draft.trim() && !attachments.length)) return
@@ -1014,6 +1019,7 @@ export function ChatView({ ctx, store, sid }: { ctx: PluginContext; store: Agent
                 onClarify={(answers) => void store.answerQuestion(sid, q, { answers })}
               />
             ))}
+            {lost.length > 0 && <LostTurnCard ctx={ctx} lost={lost} onDiscard={() => store.discardLost(sid)} onRecheck={() => store.recheckLost(sid)} />}
           </>
         }
         wide={wide}

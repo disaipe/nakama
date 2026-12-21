@@ -8,7 +8,8 @@ import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallPr
 
 import { emptyAcpChat, setConfigValue, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { oneLine } from "@nakama/agent-chat/hermes/commands.ts"
-import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { addUserInput, localId, type Attachment, type CompletionItem, type CompletionToken, type PendingInput, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
+import { lostTurns } from "@nakama/agent-chat/hermes/model.ts"
 import type { ComposerHost } from "@nakama/agent-chat/composer.tsx"
 import { errorCode, type AgentFiles } from "@nakama/agent-chat/files.ts"
 import type { MediaHost } from "@nakama/agent-chat/media-card.tsx"
@@ -809,7 +810,7 @@ export class AgentsStore implements DriverHost {
   statusOf(key: string): SessionStatus {
     const chat = this.chats.get(key)
     return sessionStatus({
-      waiting: !!(chat?.permissions.length || chat?.forms.length || chat?.state.questions.length),
+      waiting: !!(chat?.permissions.length || chat?.forms.length || chat?.state.questions.length || (chat && lostTurns(chat.state).length)),
       running: !!chat?.state.running || (!chat && !!this.session(key)?.running),
       background: this.background(key),
       unread: isUnread(this.marks, key, this.lastActive(key)),
@@ -1514,6 +1515,40 @@ export class AgentsStore implements DriverHost {
     chat.permissions = chat.permissions.filter((p) => p.requestId !== requestId)
     this.changed()
     await this.driverOf(c.id).answerPermission(c, requestId, optionId)
+  }
+
+  /** Ходы сессии, потерянные при перезапуске агента: пока они есть, очередь стоит (карточка в ленте). */
+  lostOf(key: string): PendingInput[] {
+    const chat = this.chats.get(key)
+    return chat ? lostTurns(chat.state) : []
+  }
+
+  /** «Отбросить ход и продолжить»: агент снимает потерянный ход, очередь идёт дальше. */
+  async discardLost(key: string) {
+    const k = splitKey(key)
+    const chat = this.chats.get(key)
+    const driver = k && this.driverOf(k.agent)
+    if (!k || !chat || !driver?.discardLost) return
+    try {
+      await driver.discardLost(this.conn(k.agent), k.sid, chat)
+    } catch (e) {
+      this.toastError(e)
+    }
+    this.changed()
+  }
+
+  /** «Проверить снова»: задача потерянного хода, возможно, ещё идёт; паузу снимет сам агент. */
+  async recheckLost(key: string): Promise<"alive" | "dead" | "unverified"> {
+    const k = splitKey(key)
+    const chat = this.chats.get(key)
+    const driver = k && this.driverOf(k.agent)
+    if (!k || !chat || !driver?.recheckLost) return "unverified"
+    try {
+      return await driver.recheckLost(this.conn(k.agent), k.sid, chat)
+    } catch (e) {
+      this.ctx.ui.toast(this.ctx.i18n.t("lost.recheckFailed", { reason: e instanceof Error ? e.message : String(e) }), { kind: "error" })
+      return "unverified"
+    }
   }
 
   /** Сообщение из очереди агента (`ownQueue`): агент убирает его, пузырь уходит. */

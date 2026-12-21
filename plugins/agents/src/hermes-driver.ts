@@ -23,7 +23,7 @@ import {
   type HermesRequest,
   type ModelProvider,
 } from "@nakama/agent-chat/hermes/client.ts"
-import { addRequest, applyEvent, applySnapshot, emptyChat, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
+import { addRequest, applyEvent, applySnapshot, emptyChat, lostTurns, settleInput, type ChatState, type Question as HermesQuestion } from "@nakama/agent-chat/hermes/model.ts"
 import { HermesCommands } from "@nakama/agent-chat/hermes/commands.ts"
 import { HermesProjects } from "@nakama/agent-chat/hermes/project-ops.ts"
 import { FolderAsk } from "@nakama/agent-chat/hermes/folder-ask.ts"
@@ -619,6 +619,40 @@ export class HermesDriver implements AgentDriver {
   async cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void> {
     if (!item.admissionId) return
     await this.request(c.id)("prompt.cancel", { session_id: sid, admission_id: item.admissionId })
+  }
+
+  /**
+   * Отбросить ходы, потерянные при перезапуске Hermes (`prompt.resolve_unknown`, как «Отбросить» в
+   * Hermes desktop): ввод не повторяется, очередь за ними идёт дальше. Ход, задачу которого Hermes
+   * ещё проверяет (`hold`), не трогается. Потерянные ходы одного пакета Hermes снимает первым же
+   * вызовом: отказ на следующих не ошибка.
+   */
+  async discardLost(c: AgentConn, sid: string, chat: Chat): Promise<void> {
+    const lost = lostTurns(chat.state).filter((p) => !p.hold)
+    if (!lost.length) return
+    const request = this.request(c.id)
+    for (const [i, p] of lost.entries()) {
+      try {
+        await request("prompt.resolve_unknown", { session_id: sid, admission_id: p.admissionId, execution_generation: p.generation ?? 0 })
+      } catch (e) {
+        if (i === 0) throw e
+      }
+    }
+    const gone = new Set(lost.map((p) => p.admissionId))
+    const notice = { kind: "notice" as const, id: `lost-${lost[0].admissionId}`, text: this.ctx.i18n.t("lost.discarded"), tone: "info" as const }
+    chat.state = { ...chat.state, pending: chat.state.pending.filter((p) => !gone.has(p.admissionId)), items: [...chat.state.items, notice] }
+  }
+
+  /** Ещё раз проверить задачу потерянного хода (`prompt.recheck_detached_hold`); снять паузу может только Hermes (событием очереди). */
+  async recheckLost(c: AgentConn, sid: string, chat: Chat): Promise<"alive" | "dead" | "unverified"> {
+    const held = lostTurns(chat.state).find((p) => p.hold)
+    if (!held) return "dead"
+    const r = await this.request(c.id)<{ status?: string }>("prompt.recheck_detached_hold", {
+      session_id: sid,
+      admission_id: held.admissionId,
+      execution_generation: held.generation ?? 0,
+    })
+    return r.status === "alive" || r.status === "dead" ? r.status : "unverified"
   }
 
   async cancel(c: AgentConn, sid: string): Promise<void> {

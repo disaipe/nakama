@@ -238,6 +238,13 @@ export interface AgentDriver {
   /** Убрать сообщение из очереди агента (`ownQueue`): пузырь с отметкой «в очереди». */
   cancelQueued(c: AgentConn, sid: string, item: UserItem): Promise<void>
   /**
+   * Ход, потерянный при перезапуске агента (Hermes: `pending` со статусом `unknown`): отбросить его,
+   * чтобы очередь пошла дальше (ввод не повторяется). Нет метода: агент так не теряет ходы.
+   */
+  discardLost?(c: AgentConn, sid: string, chat: Chat): Promise<void>
+  /** Ещё раз проверить задачу потерянного хода, которая, возможно, ещё идёт; `unverified`: проверка ничего не дала. */
+  recheckLost?(c: AgentConn, sid: string, chat: Chat): Promise<"alive" | "dead" | "unverified">
+  /**
    * Что сделает Enter во время хода (`ownQueue`): `queue`: в очередь, `steer`: поправка к ходу
    * после текущего инструмента, `interrupt`: сообщение ходу на ближайшей границе. Для подсказки поля.
    */

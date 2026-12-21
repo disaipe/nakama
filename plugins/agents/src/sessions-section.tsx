@@ -132,6 +132,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore, qu
           active={active}
           renaming={store.renaming}
           statusOf={(s) => store.statusOf(s.id)}
+          statusHint={(s) => (store.lostOf(s.id).length ? ctx.i18n.t("tree.dot.lost") : null)}
           isOpen={(id) => store.isOpen(id)}
           query={store.query}
           onQuery={(q) => store.setQuery(q)}
