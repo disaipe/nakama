@@ -251,16 +251,17 @@ export function ChatFeed<T extends { id: string; kind: string; text?: string }>(
           {!loading && !error && itemCount === 0 && <p className="text-sm text-muted-foreground">{t("history.empty")}</p>}
         </div>
         <KeptOpen.Provider value={opened}>
-          <div ref={list} className={cn("relative w-full", !ready && "invisible")} style={{ height: virt.getTotalSize() }} {...rowsAttr}>
-            {virt.getVirtualItems().map((v) => (
-              <div
-                key={v.key}
-                data-index={v.index}
-                data-key={v.key}
-                ref={virt.measureElement}
-                className="absolute top-0 left-0 flex w-full flex-col pb-3 empty:hidden"
-                style={{ transform: `translateY(${v.start - headHeight}px)` }}
-              >
+          {/* Строки в обычном потоке, сдвинуты отступом сверху, а не `absolute`: протяжка выделения
+              за левый край текста (поле колонки) ищет позицию среди потоковых детей списка; при
+              абсолютных строках их нет, и WebKit выделял всё до края списка (всю историю). */}
+          <div
+            ref={list}
+            className={cn("w-full", !ready && "invisible")}
+            style={{ height: virt.getTotalSize(), paddingTop: drawn.length ? drawn[0]!.start - headHeight : 0 }}
+            {...rowsAttr}
+          >
+            {drawn.map((v) => (
+              <div key={v.key} data-index={v.index} data-key={v.key} ref={virt.measureElement} className="flex w-full flex-col pb-3 empty:hidden">
                 {renderRow(rows[v.index]!, v.index)}
               </div>
             ))}
