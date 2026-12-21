@@ -1565,6 +1565,10 @@ export type HermesMethod =
   | "prompt.submit"
   | "prompt.cancel"
   | "prompt.receipt"
+  /** Отбросить ход, потерянный при перезапуске Hermes (`pending` со статусом `unknown`): `{session_id, admission_id, execution_generation}`. */
+  | "prompt.resolve_unknown"
+  /** Ещё раз проверить задачу потерянного хода, которая, возможно, ещё идёт (`detached_hold`); ответ `{status: "alive" | "dead" | "unverified"}`. */
+  | "prompt.recheck_detached_hold"
   | "approval.respond"
   | "clarify.respond"
   | "commands.catalog"
