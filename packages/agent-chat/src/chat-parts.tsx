@@ -1,10 +1,10 @@
-import { memo, useState } from "react"
+import { memo, useEffect, useState } from "react"
 import { useFormatDate, useSetting, useT, type PluginContext } from "@nakama/plugin-api"
 import { Spinner, Tip, Tooltip, TooltipContent, TooltipTrigger } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
-import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, ListIcon, MessageCircleQuestionIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
+import { BellIcon, BotIcon, BrainIcon, ChevronRightIcon, ClockIcon, FoldHorizontalIcon, InfoIcon, ListIcon, MessageCircleQuestionIcon, PauseIcon, ShieldQuestionIcon, TerminalIcon, UnfoldHorizontalIcon, WrenchIcon, XIcon } from "lucide-react"
 
-import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type AssistantItem, type ClarifyStage, type Item, type Question, type ToolItem } from "./chat-model.ts"
+import { bareChoice, clarifyAnswers, EMPTY_STAGE, setDraft, toggleChoice, type AssistantItem, type ClarifyStage, type Item, type PendingInput, type Question, type ToolItem } from "./chat-model.ts"
 import type { StepsRun } from "./chat-rows.ts"
 import { contextMeter, kilo } from "./context-meter.ts"
 import { runSummary, type MachineEntry, type MachineRun, type NoticeKind } from "./machine.ts"
@@ -132,11 +132,11 @@ const useClock = (ctx: PluginContext) => {
 }
 
 /** Отметка «в очереди» под своим сообщением, пока агент его не принял; крестик: снять из очереди. */
-export function QueuedMark({ ctx, onCancel }: { ctx: PluginContext; /** Агент умеет снять сообщение из очереди. */ onCancel?: () => void }) {
+export function QueuedMark({ ctx, onCancel, note }: { ctx: PluginContext; /** Агент умеет снять сообщение из очереди. */ onCancel?: () => void; /** Своя подпись вместо «в очереди» (очередь стоит из-за прерванного хода). */ note?: string }) {
   const t = useT(ctx)
   return (
-    <div className="flex items-center gap-1 text-xs text-muted-foreground">
-      <span>{t("queued")}</span>
+    <div className="flex items-center gap-1 text-xs text-muted-foreground" data-queued-note={note ? "" : undefined}>
+      <span>{note ?? t("queued")}</span>
       {onCancel && (
         <Tip content={t("queuedCancel")}>
           <button type="button" className="rounded p-0.5 hover:bg-muted hover:text-foreground" aria-label={t("queuedCancel")} onClick={onCancel}>
@@ -531,6 +531,102 @@ export function QuestionCard({ ctx, q, onAnswer, onClarify }: { ctx: PluginConte
             {t(`question.${c}`)}
           </Button>
         ))}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Ход, потерянный при перезапуске агента (Hermes: `pending` со статусом `unknown`), в конце ленты.
+ * Обычный: «Отбросить ход и продолжить». С `hold`: задача хода, возможно, ещё идёт: отсчёт проверки
+ * Hermes, после него «Проверить снова»; отбросить такой ход нельзя (как в Hermes desktop).
+ */
+export function LostTurnCard({
+  ctx,
+  lost,
+  onDiscard,
+  onRecheck,
+}: {
+  ctx: PluginContext
+  lost: readonly PendingInput[]
+  onDiscard: () => Promise<void>
+  onRecheck: () => Promise<"alive" | "dead" | "unverified">
+}) {
+  const t = useT(ctx)
+  const [busy, setBusy] = useState(false)
+  const [still, setStill] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  const held = lost.find((p) => p.hold)
+  const left = held?.hold ? Math.max(0, held.hold.deadline - now) : 0
+  useEffect(() => {
+    if (!left) return
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(left, 1000))
+    return () => window.clearTimeout(timer)
+  }, [left])
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await action()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const box = "flex flex-col gap-2 rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-sm"
+  if (held?.hold && left > 0) {
+    const seconds = Math.ceil(left / 1000)
+    return (
+      <div data-testid="hermes-lost-turn" data-state="checking" className={box}>
+        <div className="flex items-center gap-2 font-medium">
+          <ClockIcon className="size-4 shrink-0" />
+          {t("lost.checking")}
+          <span className="ml-auto font-normal text-muted-foreground tabular-nums">{t("lost.seconds", { n: seconds })}</span>
+        </div>
+        <progress aria-label={t("lost.checking")} className="h-1 w-full accent-warning" max={held.hold.duration} value={Math.max(0, held.hold.duration - left)} />
+        <p className="text-xs text-muted-foreground">{t("lost.checkingBody")}</p>
+      </div>
+    )
+  }
+  if (held) {
+    return (
+      <div data-testid="hermes-lost-turn" data-state="paused" className={box}>
+        <div className="flex items-center gap-2 font-medium">
+          <PauseIcon className="size-4 shrink-0" />
+          {t("lost.paused")}
+        </div>
+        <p className="text-xs text-muted-foreground" role="status">
+          {still ? t("lost.stillPaused") : t("lost.pausedBody")}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            disabled={busy}
+            data-lost-action="recheck"
+            onClick={() =>
+              void run(async () => {
+                setStill((await onRecheck()) === "unverified")
+              })
+            }
+          >
+            {t("lost.recheck")}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+  const text = lost.find((p) => p.text.trim())?.text.trim() ?? ""
+  return (
+    <div data-testid="hermes-lost-turn" data-state="lost" className={box}>
+      <div className="flex items-center gap-2 font-medium">
+        <PauseIcon className="size-4 shrink-0" />
+        {t("lost.title")}
+      </div>
+      <p className="text-xs text-muted-foreground">{t("lost.body")}</p>
+      {text && <p className="truncate border-l-2 pl-2 text-xs text-muted-foreground">{t("lost.turn", { text: text.length > 160 ? `${text.slice(0, 160)}…` : text })}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={busy} data-lost-action="discard" onClick={() => void run(onDiscard)}>
+          {t("lost.discard")}
+        </Button>
       </div>
     </div>
   )

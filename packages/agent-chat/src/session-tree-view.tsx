@@ -102,6 +102,8 @@ export interface SessionTreeProps<S extends TreeSession> {
   /** Строка в режиме переименования. */
   renaming: string | null
   statusOf: (s: S) => SessionStatus
+  /** Своя причина точки состояния (подсказка вместо общей «ждёт ответа»); нет: общая. */
+  statusHint?: (s: S) => string | null
   /** Открыта во вкладке: в свёрнутой группе видна всегда. */
   isOpen: (id: string) => boolean
   query: string
@@ -269,7 +271,7 @@ export function SessionTree<S extends TreeSession>(p: SessionTreeProps<S>) {
                 {p.renaming === s.id ? (
                   <InlineRename ctx={ctx} initial={s.title} className={deep ? "pl-10" : "pl-6"} attr={{ "data-tree-rename": s.id }} onDone={(v) => actions.rename(s.id, v)} />
                 ) : (
-                  <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} actions={actions} badge={p.rowBadge?.(s)} quiet={p.quiet} stem={stem} deep={deep} />
+                  <SessionItem ctx={ctx} s={s} active={s.id === p.active} status={p.statusOf(s)} hint={p.statusHint?.(s) ?? null} actions={actions} badge={p.rowBadge?.(s)} quiet={p.quiet} stem={stem} deep={deep} />
                 )}
               </li>
             )
@@ -399,13 +401,14 @@ function InlineRename({ ctx, initial, className, attr, onDone }: { ctx: PluginCo
   )
 }
 
-/** Точка состояния: «ждёт ответа» и «новый ответ» (работу показывает крутилка), фон: полое кольцо. */
-function StatusDot({ ctx, status, attr }: { ctx: PluginContext; status: SessionStatus; attr?: Record<string, string> }) {
+/** Точка состояния: «ждёт ответа» и «новый ответ» (работу показывает крутилка), фон: полое кольцо. `hint`: своя причина в подсказке. */
+function StatusDot({ ctx, status, attr, hint }: { ctx: PluginContext; status: SessionStatus; attr?: Record<string, string>; hint?: string | null }) {
   const t = useT(ctx)
   if (status !== "waiting" && status !== "unread" && status !== "background") return null
-  const label = status === "waiting" ? t("tree.dot.waiting") : status === "unread" ? t("tree.dot.unread") : t("tree.dot.background")
+  const label = hint || (status === "waiting" ? t("tree.dot.waiting") : status === "unread" ? t("tree.dot.unread") : t("tree.dot.background"))
   const look = status === "waiting" ? "hm-dot-waiting" : status === "unread" ? "hm-dot-unread" : "border-[1.5px] border-current text-muted-foreground"
-  return <span role="img" aria-label={label} className={cn("size-2 shrink-0 rounded-full", look)} {...attr} />
+  const dot = <span role="img" aria-label={label} className={cn("size-2 shrink-0 rounded-full", look)} data-tree-dot-hint={hint ? "" : undefined} {...attr} />
+  return hint ? <Tip content={hint}>{dot}</Tip> : dot
 }
 
 function SessionItem<S extends TreeSession>({
@@ -413,6 +416,7 @@ function SessionItem<S extends TreeSession>({
   s,
   active,
   status,
+  hint = null,
   actions,
   badge,
   quiet = false,
@@ -423,6 +427,8 @@ function SessionItem<S extends TreeSession>({
   s: S
   active: boolean
   status: SessionStatus
+  /** Своя причина точки «ждёт» (подсказка). */
+  hint?: string | null
   actions: SessionTreeActions
   badge?: ReactNode
   quiet?: boolean
@@ -493,7 +499,7 @@ function SessionItem<S extends TreeSession>({
         иначе точка (ждёт, новый ответ). Значок агента и название не сдвигаются при смене состояния.
       */}
       <span className="grid size-3.5 shrink-0 place-items-center" data-tree-status-slot="">
-        {status === "working" ? <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 text-muted-foreground" data-tree-spinner="" /> : <StatusDot ctx={ctx} status={status} />}
+        {status === "working" ? <Spinner role="img" aria-label={t("tree.dot.running")} className="size-3.5 text-muted-foreground" data-tree-spinner="" /> : <StatusDot ctx={ctx} status={status} hint={hint} />}
       </span>
       {badge}
       {s.pinned && <PinIcon className="size-3 shrink-0 text-muted-foreground" data-tree-pin="" />}

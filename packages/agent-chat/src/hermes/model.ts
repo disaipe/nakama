@@ -109,12 +109,60 @@ export function fromTranscript(rows: unknown[]): Item[] {
   return out
 }
 
+/** Окно проверки задачи потерянного хода (`detached_hold`): отсчёт по часам окна, не gateway. */
+function holdFrom(raw: unknown): PendingInput["hold"] {
+  const h = obj(raw)
+  const left = num(h.remaining_s)
+  if (left == null) return undefined
+  const first = num(h.first_detected_at)
+  const until = num(h.check_deadline_at)
+  const span = first != null && until != null && until > first ? until - first : left
+  return { deadline: Date.now() + left * 1000, duration: Math.max(span, left) * 1000 }
+}
+
 function pendingFrom(info: Record<string, unknown>): PendingInput[] | null {
   if (!Array.isArray(info.pending)) return null
   return info.pending.map((raw) => {
     const p = obj(raw)
-    return { admissionId: str(p.admission_id), inputId: str(p.input_id) || undefined, text: str(p.text), status: str(p.status) }
+    const row: PendingInput = { admissionId: str(p.admission_id), inputId: str(p.input_id) || undefined, text: str(p.text), status: str(p.status) }
+    const generation = num(p.execution_generation)
+    if (generation != null) row.generation = generation
+    const hold = p.detached_hold ? holdFrom(p.detached_hold) : undefined
+    if (hold) row.hold = hold
+    return row
   })
+}
+
+/**
+ * Ходы, потерянные при перезапуске Hermes (`pending` со статусом `unknown`): чем кончились,
+ * неизвестно, и пока их не отбросить (`prompt.resolve_unknown`), очередь сессии стоит.
+ * С `hold`: задача хода, возможно, ещё идёт, Hermes проверяет её сам, отбросить нельзя.
+ */
+export function lostTurns(s: { pending: readonly PendingInput[] }): PendingInput[] {
+  return s.pending.filter((p) => p.status === "unknown")
+}
+
+/**
+ * Очередь за потерянным ходом стоит: сообщения из неё видны пузырями «в очереди», в том числе
+ * отправленные до перезапуска nakama или другим клиентом (в истории их ещё нет).
+ */
+function showStuckQueue(s: ChatState): ChatState {
+  if (!lostTurns(s).length) return s
+  let items = s.items
+  for (const p of s.pending) {
+    if (p.status !== "queued") continue
+    const i = items.findIndex((it) => it.kind === "user" && ((!!p.admissionId && it.admissionId === p.admissionId) || (!!p.inputId && it.inputId === p.inputId)))
+    if (i >= 0) {
+      const u = items[i] as UserItem
+      if (!u.queued) items = replaceItem(items, i, { ...u, queued: true, admissionId: u.admissionId ?? p.admissionId })
+    } else if (p.text && !isMachineText(p.text)) {
+      const { text, images } = splitImageMarkers(p.text)
+      const item: UserItem = { kind: "user", id: localId("u"), text: userDisplayText(text), time: Date.now() / 1000, inputId: p.inputId, admissionId: p.admissionId, queued: true }
+      if (images.length) item.images = images
+      items = [...items, item]
+    }
+  }
+  return items === s.items ? s : { ...s, items }
 }
 
 /** Ход начался: сообщение пользователя этого хода больше не «в очереди» (или появляется, если его прислал другой клиент). */
@@ -240,7 +288,7 @@ export function applyEvent(state: ChatState, ev: HermesEvent): ChatState {
         // Ход закончился: ничего не ждёт в очереди.
         next = { ...next, items: next.items.map((it) => (it.kind === "user" && it.queued ? { ...it, queued: false } : it)) }
       }
-      return next
+      return pending ? showStuckQueue(next) : next
     }
     case "session.title": {
       const title = str(p.title)
@@ -373,10 +421,12 @@ export function settleInput(s: ChatState, inputId: string, result: { admissionId
   const u = s.items[i] as UserItem
   const aid = result.admissionId
   const started = !!aid && s.started.includes(aid)
+  // Очередь стоит и без хода, пока есть потерянный ход: сообщение ждёт решения пользователя.
+  const waits = s.running || lostTurns(s).length > 0
   const items = replaceItem(s.items, i, {
     ...u,
     admissionId: aid ?? u.admissionId,
-    queued: result.error ? false : !!result.queued && s.running && !started,
+    queued: result.error ? false : !!result.queued && waits && !started,
     failed: result.error,
   })
   // Ход начался раньше ответа: сообщение уже добавлено из очереди gateway: оставить одно.
@@ -400,7 +450,7 @@ export function applySnapshot(s: ChatState, snap: Record<string, unknown>): Chat
   const used = num(usage.context_used)
   if (used != null) next = { ...next, usage: { contextTokens: used, contextLength: num(usage.context_max) ?? null } }
   const pending = pendingFrom(snap)
-  if (pending) next = { ...next, pending }
+  if (pending) next = showStuckQueue({ ...next, pending })
   for (const raw of Array.isArray(snap.prompts) ? snap.prompts : []) next = addPrompt(next, obj(raw))
   return next
 }

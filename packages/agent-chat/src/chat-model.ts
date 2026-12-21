@@ -101,6 +101,13 @@ export interface PendingInput {
   inputId?: string
   text: string
   status: string
+  /** Поколение хода (`execution_generation`): нужно, чтобы отбросить потерянный ход. */
+  generation?: number
+  /**
+   * Hermes ещё проверяет, жива ли задача потерянного хода (`detached_hold`): до `deadline`
+   * (миллисекунды по часам окна) идёт отсчёт длиной `duration`.
+   */
+  hold?: { deadline: number; duration: number }
 }
 
 export interface ChatState {
