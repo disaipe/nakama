@@ -177,6 +177,7 @@ pub fn run() {
             git::git_commit,
             git::git_diff,
             git::git_read_file,
+            git::git_open_file,
             git::git_base_text,
             git::git_write_file,
             git::git_list_dir,

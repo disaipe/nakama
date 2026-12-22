@@ -1078,6 +1078,7 @@ function createContext(manifest: PluginManifest, disposers: Dispose[]): PluginCo
       commit: (path, oid) => gitCall("git_commit", { plugin: id, path, oid }),
       diff: (path, query) => gitCall("git_diff", { plugin: id, path, query }),
       readFile: (path, file) => gitCall("git_read_file", { plugin: id, path, file }),
+      openFile: (path, file) => gitCall("git_open_file", { plugin: id, path, file }),
       baseText: (path, file, from) => gitCall("git_base_text", { plugin: id, path, file, from }),
       writeFile: (path, file, content, options) =>
         gitCall("git_write_file", { plugin: id, path, file, content, expectedVersion: options?.expectedVersion ?? null }),

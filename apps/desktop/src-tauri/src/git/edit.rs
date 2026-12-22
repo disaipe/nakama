@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager};
 use super::{
     ErrorCode, GitError, GitState, READ_TIMEOUT, Result, blocking, ensure_git, run_accepting,
 };
-use crate::files::{file_version, write_atomic};
+use crate::files::{file_version, launchable, write_atomic};
 
 /// Больше не редактируем: такой файл не правят в просмотре изменений.
 const MAX_EDIT_BYTES: u64 = 8 << 20;
@@ -214,6 +214,38 @@ pub async fn git_create_file(
     blocking(move || {
         app.state::<GitState>().authorize(&plugin, &path)?;
         create_file(Path::new(&path), &file, &content)
+    })
+    .await
+}
+
+/// Файл рабочего каталога, который можно отдать программе по умолчанию: обычный файл внутри
+/// каталога, не исполняемый (бит `x`, `.desktop`, `.sh` и т. п.: открытие запустило бы его).
+pub(crate) fn openable(tree: &Path, rel: &str) -> Result<PathBuf> {
+    let file = resolve(tree, rel)?;
+    if launchable(&file).map_err(|e| not_found_or_io(&file, e))? {
+        return Err(GitError::new(
+            ErrorCode::Denied,
+            format!("not an openable document: {rel:?}"),
+        ));
+    }
+    Ok(file)
+}
+
+/// Открыть файл рабочего каталога программой по умолчанию.
+#[tauri::command]
+pub async fn git_open_file(
+    app: AppHandle,
+    plugin: String,
+    path: String,
+    file: String,
+) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    blocking(move || {
+        app.state::<GitState>().authorize(&plugin, &path)?;
+        let target = openable(Path::new(&path), &file)?;
+        app.opener()
+            .open_path(target.to_string_lossy(), None::<&str>)
+            .map_err(|e| GitError::new(ErrorCode::Io, e.to_string()))
     })
     .await
 }
@@ -443,6 +475,42 @@ mod tests {
         );
         assert!(!outside.join("x.md").exists());
         assert_eq!(list_dir(&dir, "out").unwrap_err().code, ErrorCode::Invalid);
+    }
+
+    #[test]
+    fn openable_only_plain_files_inside_the_tree() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_d, dir) = tmp();
+        repo_with_commit(&dir);
+        assert_eq!(
+            openable(&dir, "a.txt").unwrap(),
+            dir.canonicalize().unwrap().join("a.txt")
+        );
+        fs::write(dir.join("run.sh"), "echo\n").unwrap();
+        fs::write(dir.join("tool"), "x").unwrap();
+        fs::set_permissions(dir.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir(dir.join("sub")).unwrap();
+        for denied in ["run.sh", "tool"] {
+            assert_eq!(
+                openable(&dir, denied).unwrap_err().code,
+                ErrorCode::Denied,
+                "{denied}"
+            );
+        }
+        let (_o, outside) = tmp();
+        fs::write(outside.join("secret.txt"), "x\n").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("link.txt")).unwrap();
+        for bad in ["sub", "../x", ".git/config", "link.txt", ""] {
+            assert_eq!(
+                openable(&dir, bad).unwrap_err().code,
+                ErrorCode::Invalid,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            openable(&dir, "missing.txt").unwrap_err().code,
+            ErrorCode::NotFound
+        );
     }
 
     #[test]
