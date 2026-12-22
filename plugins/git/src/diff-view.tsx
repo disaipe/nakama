@@ -18,7 +18,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 import { dirName, fileName } from "./changes.ts"
-import { changedRange, countLines, pairedLines, splitRows, type DiffLine, type FileDiff, type Hunk } from "./diff.ts"
+import { changedRange, countLines, lineNumberDigits, pairedLines, splitRows, type DiffLine, type FileDiff, type Hunk } from "./diff.ts"
 import type { DiffStore, DiffTarget } from "./diff-store.ts"
 import type { EditTarget } from "./edit-session.ts"
 import type { EditMode, EditStore } from "./edits.ts"
@@ -263,7 +263,8 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
 
   const tone = (kind?: DiffLine["kind"]) => (kind === "add" ? "git-diff-add" : kind === "del" ? "git-diff-del" : "")
   const sign = (kind?: DiffLine["kind"]) => (kind === "add" ? "+" : kind === "del" ? "−" : "")
-  const num = "w-12 shrink-0 select-none pr-2 text-right text-muted-foreground tabular-nums"
+  // Ширина колонки номеров: `--git-num` блока строк, по числу цифр самого большого номера.
+  const num = "w-(--git-num) shrink-0 select-none pr-2 text-right text-muted-foreground tabular-nums"
 
   function HunkRow({ hunk }: { hunk: Hunk }) {
     const changes = new Set(hunk.lines.filter((l) => l.kind !== "ctx"))
@@ -300,11 +301,12 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     )
   }
 
-  function UnifiedRow({ line, tokens, pair, marks }: { line: DiffLine; tokens?: Token[]; pair?: DiffLine; marks?: Marks }) {
+  /** Строка одной колонки; колонки номеров без единого номера (новый, удалённый файл) не выводятся. */
+  function UnifiedRow({ line, tokens, pair, marks, cols }: { line: DiffLine; tokens?: Token[]; pair?: DiffLine; marks?: Marks; cols: { old: boolean; new: boolean } }) {
     return (
       <div className={cn("flex h-full", tone(line.kind), store.selected.has(line) && "git-diff-selected")} data-kind={line.kind}>
-        <Gutter line={line} value={line.old ?? ""} />
-        <Gutter line={line} value={line.new ?? ""} />
+        {cols.old && <Gutter line={line} value={line.old ?? ""} />}
+        {cols.new && <Gutter line={line} value={line.new ?? ""} />}
         <span className="w-4 shrink-0 select-none text-center text-muted-foreground">{sign(line.kind)}</span>
         <span className="relative isolate mr-4 whitespace-pre">
           <Text line={line} tokens={tokens} pair={pair} marks={marks} />
@@ -501,6 +503,8 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
     // Начала блоков изменений для перехода «следующее/предыдущее».
     const starts = useMemo(() => rows.flatMap((r, i) => (isChange(r) && (i === 0 || !isChange(rows[i - 1])) ? [i] : [])), [rows])
     const segments = useMemo(() => mapSegments(rows.map(mapMarks)), [rows])
+    const digits = useMemo(() => (file ? lineNumberDigits(file) : { old: 0, new: 0 }), [file])
+    const cols = useMemo(() => ({ old: digits.old > 0, new: digits.new > 0 }), [digits])
     const longest = useMemo(() => (file ? Math.max(0, ...file.hunks.flatMap((h) => h.lines.map((l) => l.text.length))) : 0), [file])
     // Точная ширина самой длинной строки в пикселях (табы, эмодзи, широкие символы); до замера по числу символов.
     const [textWidth, setTextWidth] = useState<number | null>(null)
@@ -702,9 +706,12 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
         {text}
       </p>
     )
-    // Ширина под самую длинную строку: номера строк и знак: 7rem в одной колонке, по 4rem в каждой из двух.
+    // Колонка номеров: цифры самого большого номера и отступы по краям (не уже двух цифр).
+    const numWidth = `calc(${Math.max(2, digits.old, digits.new)}ch + 1rem)`
+    // Ширина под самую длинную строку: колонки номеров, знак (1rem) и отступ справа с запасом.
     const text = textWidth === null ? `${longest}ch` : `${Math.ceil(textWidth)}px`
-    const width = split ? `calc(2 * ${text} + 10rem)` : `calc(${text} + 9rem)`
+    const gutters = split ? 2 : Number(cols.old) + Number(cols.new)
+    const width = split ? `calc(2 * ${text} + ${gutters} * ${numWidth} + 4rem)` : `calc(${text} + ${gutters} * ${numWidth} + 3rem)`
     return (
       <section
         ref={root}
@@ -747,7 +754,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
             <div
               ref={list}
               className="relative font-mono text-xs leading-5"
-              style={{ height: rows.length * ROW, minWidth: `max(100%, ${width})`, tabSize: 4 }}
+              style={{ height: rows.length * ROW, minWidth: `max(100%, ${width})`, tabSize: 4, ["--git-num" as string]: numWidth }}
               data-git-diff-lines
             >
               {rows.slice(start, end).map((r, k) => {
@@ -764,6 +771,7 @@ export function createDiffView(ctx: PluginContext, repos: Repos, store: DiffStor
                         tokens={(r.line.kind === "del" ? tokens?.old : tokens?.new)?.get(r.line)}
                         pair={pairs.get(r.line)}
                         marks={marksOf(i, "line")}
+                        cols={cols}
                       />
                     ) : (
                       <div className="flex h-full divide-x">

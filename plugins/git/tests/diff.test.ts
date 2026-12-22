@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changedRange, countLines, headerPath, pairedLines, parseDiff, splitRows, unquote } from "../src/diff.ts"
+import { changedRange, countLines, headerPath, lineNumberDigits, pairedLines, parseDiff, splitRows, unquote } from "../src/diff.ts"
 
 const modified = `diff --git a/src/a.ts b/src/a.ts
 index 1111111..2222222 100644
@@ -99,6 +99,33 @@ Binary files a/img.png and b/img.png differ
   assert.equal(renamed.hunks.length, 0)
   assert.deepEqual([mode.oldMode, mode.newMode, mode.status], ["100644", "100755", "modified"])
   assert.equal(binary.binary, true)
+})
+
+test("line number columns: digits per side, none for a missing version", () => {
+  const [f] = parseDiff(modified)
+  // Старая версия до 10, новая до 11 (ханк `@@ -10 +11,0 @@`).
+  assert.deepEqual(lineNumberDigits(f), { old: 2, new: 1 })
+  const [added, deleted, renamed] = parseDiff(`diff --git a/n.txt b/n.txt
+new file mode 100644
+--- /dev/null
++++ b/n.txt
+@@ -0,0 +1,2 @@
++a
++b
+diff --git a/o.txt b/o.txt
+deleted file mode 100644
+--- a/o.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/a.txt b/b.txt
+similarity index 100%
+rename from a.txt
+rename to b.txt
+`)
+  assert.deepEqual(lineNumberDigits(added), { old: 0, new: 1 })
+  assert.deepEqual(lineNumberDigits(deleted), { old: 1, new: 0 })
+  assert.deepEqual(lineNumberDigits(renamed), { old: 0, new: 0 })
 })
 
 test("quoted paths with escapes and UTF-8 octets", () => {

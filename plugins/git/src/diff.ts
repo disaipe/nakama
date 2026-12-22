@@ -298,6 +298,23 @@ export function countLines(file: FileDiff): { added: number; deleted: number } {
   return { added, deleted }
 }
 
+/**
+ * Колонки номеров строк: число цифр самого большого номера в старой и новой версии, 0: номеров
+ * нет (новый файл без старой версии, удалённый без новой, конфликт), колонка не нужна.
+ */
+export function lineNumberDigits(file: FileDiff): { old: number; new: number } {
+  let old = 0
+  let neu = 0
+  for (const h of file.hunks) {
+    for (const l of h.lines) {
+      if (l.old !== undefined && l.old > old) old = l.old
+      if (l.new !== undefined && l.new > neu) neu = l.new
+    }
+  }
+  const digits = (n: number) => (n > 0 ? String(n).length : 0)
+  return { old: digits(old), new: digits(neu) }
+}
+
 /** Заголовок файла в тексте diff: всё до первого ханка (`diff --git`, `index`, `---`, `+++`). */
 export function fileHeader(text: string): string | null {
   const i = text.search(/^@@ /m)
