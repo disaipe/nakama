@@ -267,6 +267,23 @@ export class Repos extends Observable {
     }
   }
 
+  /** Файл рабочего каталога программой по умолчанию (на старом ядре метода нет: ничего). */
+  async openFile(path: string, file: string) {
+    try {
+      await this.ctx.git.openFile(path, file)
+    } catch (e) {
+      // Рабочий каталог открыт, значит `denied` здесь: исполняемый файл (открытие запустило бы его).
+      if (e instanceof GitError && e.code === "denied")
+        this.ctx.ui.toast(this.ctx.i18n.t("error.openFile"), { kind: "error", description: this.ctx.i18n.t("error.openFileLaunchable") })
+      else this.toastError("error.openFile", e)
+    }
+  }
+
+  /** Ядро умеет открывать файлы программой по умолчанию (старый бинарник: нет). */
+  get canOpenFile() {
+    return typeof this.ctx.git.openFile === "function"
+  }
+
   async copy(text: string, message = "copied") {
     try {
       try {

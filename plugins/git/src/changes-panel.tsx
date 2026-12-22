@@ -9,6 +9,7 @@ import {
   CheckCheckIcon,
   ChevronRightIcon,
   CopyIcon,
+  ExternalLinkIcon,
   FolderIcon,
   ListIcon,
   ListTreeIcon,
@@ -113,6 +114,10 @@ export function createChangesPanel(
     const acts = actionsFor(root, entry.group, [entry])
     return [
       ...acts.filter((a) => !a.danger).map((a) => ({ label: () => a.label, icon: a.icon, onSelect: a.run })),
+      // Удалённого файла на диске нет: открывать нечего.
+      ...(entry.code !== "D" && repos.canOpenFile
+        ? [{ label: t("menu.openExternal"), icon: ExternalLinkIcon, onSelect: () => void repos.openFile(root, path) }]
+        : []),
       { label: t("menu.copyPath"), icon: CopyIcon, onSelect: () => void repos.copy(`${root}/${path}`) },
       { label: t("menu.copyRelative"), icon: CopyIcon, onSelect: () => void repos.copy(path) },
       ...acts
