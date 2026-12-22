@@ -1000,6 +1000,12 @@ export interface PluginGit {
    */
   readFile(path: string, file: string): Promise<GitTextFile>
   /**
+   * Открыть файл рабочего каталога `path` (`file`: путь от его корня) программой по умолчанию.
+   * Только обычный файл внутри каталога, не в `.git`; исполняемые (бит `x`, `.desktop`, `.sh`
+   * и т. п.): `denied`, открытие запустило бы их. Нет файла: `not_found`.
+   */
+  openFile(path: string, file: string): Promise<void>
+  /**
    * Версия файла в индексе (`index`, stage 0) или в HEAD, в виде рабочего каталога (фильтры
    * `.gitattributes`, `core.autocrlf`): для сравнения с файлом на диске. Нет там: `null`.
    */
