@@ -21,7 +21,7 @@ export default definePlugin({
     const lib = (library = new Library(ctx))
     const t = (key: string) => () => ctx.i18n.t(key)
 
-    // Своё пространство «Заметки»: дерево файлов не смешивается с секциями других плагинов.
+    // Своё пространство «Библиотека»: дерево файлов не смешивается с секциями других плагинов.
     ctx.spaces.register({ id: "notes", title: t("space"), icon: NotebookTextIcon, order: 10, page: EDITOR_PAGE })
     ctx.sidebar.addSection({
       id: "tree",
