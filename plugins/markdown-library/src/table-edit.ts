@@ -5,9 +5,10 @@
  */
 import { syntaxTree } from "@codemirror/language"
 import { isolateHistory } from "@codemirror/commands"
-import { EditorSelection, Prec, type EditorState, type Extension } from "@codemirror/state"
+import { EditorSelection, Prec, type EditorState, type Extension, type Text } from "@codemirror/state"
 import { keymap, type EditorView } from "@codemirror/view"
 
+import { docText } from "./doc-text.ts"
 import {
   cellAt,
   deleteColumn,
@@ -75,13 +76,13 @@ export function writeTable(view: EditorView, t: TableContext, model: TableModel,
   const lines = formatTable(model).map((l) => t.prefix + l)
   const first = state.doc.lineAt(t.from).number
   const old = state.doc.lineAt(t.to).number - first + 1
-  const changes: { from: number; to: number; insert: string }[] = []
+  const changes: { from: number; to: number; insert: string | Text }[] = []
   const common = Math.min(old, lines.length)
   for (let i = 0; i < common; i++) {
     const line = state.doc.line(first + i)
     if (line.text !== lines[i]) changes.push({ from: line.from, to: line.to, insert: lines[i] })
   }
-  if (lines.length > old) changes.push({ from: t.to, to: t.to, insert: "\n" + lines.slice(old).join("\n") })
+  if (lines.length > old) changes.push({ from: t.to, to: t.to, insert: docText("\n" + lines.slice(old).join("\n")) })
   else if (lines.length < old) changes.push({ from: state.doc.line(first + lines.length - 1).to, to: t.to, insert: "" })
   if (!select) {
     // Операция над таблицей: свой шаг отмены (не склеивается с набором в ячейке).

@@ -10,6 +10,7 @@ import { EditorView, keymap } from "@codemirror/view"
 import type { MenuItem } from "@nakama/plugin-api"
 
 import { inCodeBlock } from "./block-format.ts"
+import { docText } from "./doc-text.ts"
 import { editorMenu } from "./editor-menu.ts"
 import type { EditorUi } from "./editor-ui"
 import { toggleMark, type Mark } from "./format.ts"
@@ -138,8 +139,8 @@ export function markdownEditing(env: EditingEnv): Extension {
           const { state } = view
           const { from, to } = state.selection.main
           const line = state.doc.lineAt(from)
-          const before = from > line.from ? state.lineBreak + state.lineBreak : ""
-          const insert = before + table.join(state.lineBreak) + state.lineBreak
+          const before = from > line.from ? "\n\n" : ""
+          const insert = docText(`${before}${table.join("\n")}\n`)
           view.dispatch({ changes: { from, to, insert }, selection: EditorSelection.cursor(from + insert.length), scrollIntoView: true, userEvent: "input.paste" })
           return true
         },

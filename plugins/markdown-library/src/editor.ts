@@ -8,6 +8,7 @@ import { EditorState, Prec, type Extension } from "@codemirror/state"
 import { drawSelection, dropCursor, EditorView, keymap, runScopeHandlers, type ViewUpdate } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
 
+import { docText } from "./doc-text"
 import { codeLanguages } from "./languages"
 import { htmlToMarkdown } from "./paste"
 
@@ -166,9 +167,9 @@ function richPaste(): Extension {
       const { state } = view
       const { from, to } = state.selection.main
       const block = md.includes("\n") || /^(#{1,6} |[-*] |\d+\. |\||>)/.test(md)
-      const before = block && from > state.doc.lineAt(from).from ? state.lineBreak : ""
-      const after = block && to < state.doc.lineAt(to).to ? state.lineBreak : ""
-      view.dispatch(state.replaceSelection(before + md + after), { userEvent: "input.paste", scrollIntoView: true })
+      const before = block && from > state.doc.lineAt(from).from ? "\n" : ""
+      const after = block && to < state.doc.lineAt(to).to ? "\n" : ""
+      view.dispatch(state.replaceSelection(docText(before + md + after)), { userEvent: "input.paste", scrollIntoView: true })
       return true
     },
   })
@@ -189,6 +190,8 @@ export function createEditorState(
     doc,
     extensions: [
       lineSeparator ? EditorState.lineSeparator.of(lineSeparator) : [],
+      // Обычная вставка и перетаскивание текста: переводы строк как в файле.
+      EditorView.clipboardInputFilter.of((text, state) => text.replace(/\r\n?|\n/g, state.lineBreak)),
       extra,
       layoutIndependentKeys,
       richPaste(),

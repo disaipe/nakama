@@ -6,6 +6,7 @@
 import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, type ChangeSpec, type EditorState, type Line, type TransactionSpec } from "@codemirror/state"
 
+import { docText } from "./doc-text.ts"
 import { BLOCK_MARK, CONTAINER } from "./slash.ts"
 
 export type BlockKind = "h1" | "h2" | "h3" | "bullet" | "numbered" | "task" | "quote"
@@ -122,8 +123,8 @@ export function wrapCodeBlock(state: EditorState): TransactionSpec {
   const last = lines[lines.length - 1]
   const container = CONTAINER.exec(first.text)![0]
   const fence = container + "```"
-  const open = fence + state.lineBreak
-  const close = state.lineBreak + fence
+  const open = docText(`${fence}\n`)
+  const close = docText(`\n${fence}`)
   // Курсор в конце последней строки остаётся перед закрывающим ограждением.
   const map = (p: number) => p + open.length + (p > last.to ? close.length : 0)
   return {

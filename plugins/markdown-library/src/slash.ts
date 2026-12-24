@@ -8,6 +8,7 @@ import { syntaxTree } from "@codemirror/language"
 import { EditorSelection } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 
+import { docText } from "./doc-text.ts"
 import { codeLanguages } from "./languages.ts"
 import { formatTable, newTable, splitRow } from "./table.ts"
 import { focusCell } from "./table-widget.ts"
@@ -142,7 +143,7 @@ export function insertBlock(
   const anchor = lineStart + container.length + cursor.from
   const head = cursor.to === undefined ? anchor : lineStart + container.length + cursor.to
   view.dispatch({
-    changes: { from, to, insert },
+    changes: { from, to, insert: docText(insert) },
     selection: EditorSelection.range(anchor, head),
     scrollIntoView: true,
     userEvent: "input.slash",

@@ -12,6 +12,7 @@ import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, Facet, Prec, StateEffect, StateField, Transaction, type EditorState, type Extension, type Range } from "@codemirror/state"
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view"
 
+import { docText } from "./doc-text.ts"
 import { attachmentLink, readClip } from "./attachments.ts"
 import type { CellFocus } from "./editor-ui.ts"
 import { toggleWrapText, type Mark } from "./format.ts"
@@ -296,9 +297,9 @@ export function leaveTable(view: EditorView, table: number, dir: -1 | 1) {
   const { doc } = view.state
   if (dir > 0) {
     if (t.to < doc.length) view.dispatch({ selection: EditorSelection.cursor(doc.lineAt(t.to + 1).from), scrollIntoView: true })
-    else view.dispatch({ changes: { from: t.to, insert: "\n" }, selection: EditorSelection.cursor(t.to + 1), scrollIntoView: true })
+    else view.dispatch({ changes: { from: t.to, insert: docText("\n") }, selection: EditorSelection.cursor(t.to + 1), scrollIntoView: true })
   } else if (t.from > 0) view.dispatch({ selection: EditorSelection.cursor(t.from - 1), scrollIntoView: true })
-  else view.dispatch({ changes: { from: 0, insert: "\n" }, selection: EditorSelection.cursor(0), scrollIntoView: true })
+  else view.dispatch({ changes: { from: 0, insert: docText("\n") }, selection: EditorSelection.cursor(0), scrollIntoView: true })
   view.focus()
 }
 

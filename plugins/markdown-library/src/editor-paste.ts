@@ -6,6 +6,7 @@ import { Prec, type Extension } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
 import { attachmentLink, readClip } from "./attachments"
+import { docText } from "./doc-text"
 import { cellPaste } from "./table-widget"
 
 /**
@@ -27,9 +28,9 @@ export function attachmentPaste(save: PasteHandler, docPath: () => string): Exte
           void save(clip).then((paths) => {
             const { state } = view
             // Ничего не сохранили (в буфере не было файла): вставить текст, как обычная вставка.
-            const insert = paths.length ? paths.map((p) => attachmentLink(docPath(), p)).join(state.lineBreak) : clip.plain
+            const insert = paths.length ? paths.map((p) => attachmentLink(docPath(), p)).join("\n") : clip.plain
             if (!insert) return
-            view.dispatch(state.replaceSelection(insert), { userEvent: "input.paste", scrollIntoView: true })
+            view.dispatch(state.replaceSelection(docText(insert)), { userEvent: "input.paste", scrollIntoView: true })
             view.focus()
           })
           return true
