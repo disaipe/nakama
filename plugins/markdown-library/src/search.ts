@@ -1,6 +1,7 @@
 /** Поиск текста в документах и ссылок на файл. Чистые функции. */
 import { markdownLanguage } from "@codemirror/lang-markdown"
 
+import { bodyStart, tagMatches, tagsOf } from "./frontmatter.ts"
 import { resolveRelative, stripUrl } from "./paths.ts"
 import { parseWiki, resolveWiki, WIKI_RE } from "./wiki.ts"
 
@@ -29,6 +30,47 @@ export function findInText(text: string, query: string, limit = 200): Match[] {
     }
   }
   return out
+}
+
+/** Запрос поиска: теги (`tag:имя`, `tag:"имя с пробелами"`) и остальной текст. */
+export interface SearchQuery {
+  tags: string[]
+  text: string
+}
+
+/** Запрос, который находит документы с тегом. */
+export const tagQuery = (tag: string) => (/\s/.test(tag) ? `tag:"${tag.replace(/"/g, "")}"` : `tag:${tag.replace(/"/g, "")}`)
+
+export function parseQuery(query: string): SearchQuery {
+  const tags: string[] = []
+  const text = query.replace(/(^|\s)tag:(?:"([^"]+)"|([^\s"]+))(?=\s|$)/gi, (all, space: string, quoted?: string, plain?: string) => {
+    const tag = (quoted ?? plain ?? "").trim().replace(/^#/, "")
+    if (!tag) return all
+    tags.push(tag)
+    return space
+  })
+  return { tags, text: tags.length ? text.replace(/\s+/g, " ").trim() : query.trim() }
+}
+
+/**
+ * Документ под запрос: `null`, если не подходит. Нужны все теги запроса; без текста совпадения:
+ * сами теги, с текстом: его вхождения. `name`: имя файла для совпадения по имени.
+ */
+export function searchDoc(text: string, name: string, query: SearchQuery, limit = 100): { matches: Match[]; byName: boolean } | null {
+  let tagHits: Match[] = []
+  if (query.tags.length) {
+    const refs = tagsOf(text)
+    if (!query.tags.every((want) => refs.some((r) => tagMatches(r.tag, want)))) return null
+    if (!query.text) {
+      const lines = text.slice(0, bodyStart(text)).split(/\r?\n/)
+      tagHits = refs
+        .filter((r) => query.tags.some((want) => tagMatches(r.tag, want)))
+        .map((r) => ({ line: r.line, col: r.col, length: r.tag.length, text: lines[r.line] }))
+    }
+  }
+  const matches = query.text ? findInText(text, query.text, limit) : tagHits
+  const byName = !!query.text && name.toLocaleLowerCase().includes(query.text.toLocaleLowerCase())
+  return matches.length || byName ? { matches, byName } : null
 }
 
 /** Кусок строки вокруг совпадения: не длиннее `width`, с «…» по обрезанным краям. */

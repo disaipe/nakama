@@ -35,6 +35,15 @@ export function editorMode(ctx: PluginContext): EditorMode {
   return v === "source" || v === "live" ? v : docMode(ctx, "edit") === "source" ? "source" : "live"
 }
 
+/** Ключ состояния «свойства документа свёрнуты»: общий для всех документов, редактора и просмотра. */
+export const PROPS_COLLAPSED = "propsCollapsed"
+
+export const collapsedProps = (ctx: PluginContext) => ({
+  get: () => ctx.state.get<boolean>(PROPS_COLLAPSED, false),
+  set: (v: boolean) => ctx.state.set(PROPS_COLLAPSED, v),
+  subscribe: (fn: () => void) => ctx.state.subscribe(fn),
+})
+
 /** Поля раздела плагина в экране «Настройки» приложения. */
 export function defineSettings(ctx: PluginContext) {
   const t = (key: string) => () => ctx.i18n.t(key)

@@ -1,4 +1,5 @@
 /* Оформление документа библиотеки; подключают style.css плагина и мобильное приложение. */
+@import "@nakama/plugin-api/properties.css";
 
 /* Цвета: токены темы приложения (apps/desktop/src/themes/default.css): --syntax-*, --diff-*,
    состояния. Свои значения цветов плагин не задаёт. */

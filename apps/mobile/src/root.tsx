@@ -11,6 +11,7 @@ import { files } from "./api"
 import { Header, Toasts } from "./app"
 import { createMobileContext } from "./ctx"
 import { t } from "./i18n"
+import { presetSearch } from "./last-search"
 import { MobileLibrary } from "./library"
 import { createNoteEditor } from "./note-editor"
 import { SearchScreen } from "./search"
@@ -59,7 +60,13 @@ export function createApp(root: string) {
   const ctx = createMobileContext()
   // Переход по ссылке или из поиска открывает заметку поверх текущего экрана: выставляет App.
   let openNote: (path: string) => void = () => {}
-  const library = new MobileLibrary(ctx, root, (path) => openNote(path))
+  let openSearch: (query: string) => void = () => {}
+  const library = new MobileLibrary(
+    ctx,
+    root,
+    (path) => openNote(path),
+    (query) => openSearch(query),
+  )
   // Состояние, конфликты, слияние и история: модель библиотеки десктопа; перед заменой файла
   // она дописывает несохранённое открытой заметки.
   const sync = new SyncModel(ctx, (file) => library.flush(file.path))
@@ -94,6 +101,10 @@ export function createApp(root: string) {
 
     useEffect(() => {
       openNote = (path) => push({ kind: "note", path })
+      openSearch = (query) => {
+        presetSearch(query)
+        push({ kind: "search" })
+      }
       openSettings = (page) => {
         setSection("settings")
         setSettingsStack([{ kind: "home" }, { kind: page }])

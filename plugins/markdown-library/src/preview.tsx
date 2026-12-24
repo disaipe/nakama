@@ -30,9 +30,11 @@ import { languageName } from "./languages"
 import type { Library } from "./library"
 import { useObservable } from "./observable"
 import { imageType, isExternal, resolveRelative, stripUrl } from "./paths"
+import { createPropertiesView } from "./properties-view"
+import { parseProperties } from "./properties"
 import { remarkWiki, resolveWiki } from "./wiki"
 
-/** Frontmatter показываем блоком YAML (как «свойства»), а не текстом посреди документа. */
+/** Frontmatter с ошибкой в YAML: блоком кода «Свойства» (разобранный показывает `PropertiesView`). */
 function remarkFrontmatterAsCode() {
   return (tree: { children: { type: string; value?: string }[] }) => {
     tree.children = tree.children.map((node) =>
@@ -43,12 +45,20 @@ function remarkFrontmatterAsCode() {
   }
 }
 
-const basePlugins = [remarkGfm, remarkFrontmatter, remarkFrontmatterAsCode]
+function remarkDropFrontmatter() {
+  return (tree: { children: { type: string }[] }) => {
+    tree.children = tree.children.filter((node) => node.type !== "yaml")
+  }
+}
+
+const basePlugins = [remarkGfm, remarkFrontmatter]
 
 /** Свойства, которые `remarkWiki` кладёт на картинку и ссылку `[[…]]`. */
 type WikiProps = { "data-ml-path"?: string; "data-ml-wiki"?: string }
 
 export function createPreview(ctx: PluginContext, library: Library) {
+  const PropertiesView = createPropertiesView(ctx, library)
+
   /**
    * Картинка из библиотеки (у окна нет прямого доступа к диску): `![](путь)` от папки документа,
    * `![[имя]]`: путь уже найден `remarkWiki`. Загрузка через общий кэш (тот же, что у редактора).
@@ -217,10 +227,12 @@ export function createPreview(ctx: PluginContext, library: Library) {
     const [wiki] = useSetting<boolean>(ctx, "wikiLinks", true)
     useObservable(library.assets)
     const files = wiki ? library.assets.files(root) : null
-    const remarkPlugins = useMemo(
-      () => (wiki ? [...basePlugins, remarkWiki({ resolve: (target) => resolveWiki(target, path, files ?? []) })] : basePlugins),
-      [wiki, files, path],
-    )
+    const model = useMemo(() => parseProperties(text.replace(/\r\n/g, "\n")), [text])
+    const broken = model.error !== null
+    const remarkPlugins = useMemo(() => {
+      const base = [...basePlugins, broken ? remarkFrontmatterAsCode : remarkDropFrontmatter]
+      return wiki ? [...base, remarkWiki({ resolve: (target) => resolveWiki(target, path, files ?? []) })] : base
+    }, [wiki, files, path, broken])
     const components = useMemo<Components>(() => {
       const ref = { root, path }
       return {
@@ -236,6 +248,7 @@ export function createPreview(ctx: PluginContext, library: Library) {
         style={{ fontFamily: "var(--ml-font, inherit)", fontSize: "var(--ml-font-size, var(--content-font-size))" }}
         className="prose prose-neutral dark:prose-invert max-w-none py-2 [&_:is(h1,h2,h3,h4,h5,h6)]:scroll-mt-28"
       >
+        {!broken && <PropertiesView model={model} file={file} wiki={wiki} />}
         <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
           {text}
         </ReactMarkdown>

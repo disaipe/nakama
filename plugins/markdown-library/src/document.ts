@@ -14,7 +14,7 @@ import { createEditorState, lineSeparatorOf } from "./editor"
 import { EditorUi } from "./editor-ui"
 import type { Edit } from "./links"
 import { headingsOf, type Heading } from "./outline"
-import { textStats, type TextStats } from "./stats"
+import { documentStats, textStats, type TextStats } from "./stats"
 import { Observable } from "./observable"
 
 export interface FileRef {
@@ -241,7 +241,7 @@ export class DocSession extends Observable {
     if (!this.state) return null
     const c = this.statsCache
     if (c?.doc !== this.state.doc || c.lang !== lang) {
-      this.statsCache = { doc: this.state.doc, lang, stats: textStats(this.text(), lang) }
+      this.statsCache = { doc: this.state.doc, lang, stats: documentStats(this.text(), lang) }
     }
     return this.statsCache!.stats
   }

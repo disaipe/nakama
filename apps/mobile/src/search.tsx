@@ -5,16 +5,12 @@ import { FileText } from "lucide-react"
 import { snippet } from "../../../plugins/markdown-library/src/search"
 import { Header } from "./app"
 import { t } from "./i18n"
-import type { MobileLibrary, SearchGroup } from "./library"
+import { last, type Result } from "./last-search"
+import type { MobileLibrary } from "./library"
 import { input } from "./ui"
 
 /** Совпадений на заметку в списке; остальные: «ещё N». */
 const PER_NOTE = 3
-
-type Result = { query: string; groups: SearchGroup[]; truncated: boolean }
-
-/** Последний поиск: возврат из заметки «Назад» показывает те же результаты. */
-const last: { query: string; result: Result | null } = { query: "", result: null }
 
 export function SearchScreen({ library, onBack }: { library: MobileLibrary; onBack: () => void }) {
   const [query, setQuery] = useState(last.query)

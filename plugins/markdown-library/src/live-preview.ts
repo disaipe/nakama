@@ -8,6 +8,7 @@ import { syntaxTree } from "@codemirror/language"
 import { type EditorState, type Extension, type Range } from "@codemirror/state"
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view"
 
+import { editableProps, type PropsHost } from "./props-widget.ts"
 import { CALLOUT_TYPES } from "./slash.ts"
 import { editableTables, refreshTables, type TableEnv } from "./table-widget.ts"
 import { parseWiki, WIKI_RE, wikiLabel } from "./wiki.ts"
@@ -18,12 +19,7 @@ import { parseWiki, WIKI_RE, wikiLabel } from "./wiki.ts"
  */
 export const refreshLive = refreshTables
 
-export interface LiveEnv extends Pick<TableEnv, "onCell" | "openLink"> {
-  /** Включён ли живой просмотр (настройка). */
-  on: () => boolean
-  wiki: () => boolean
-  t: (key: string) => string
-}
+export interface LiveEnv extends Pick<TableEnv, "onCell" | "openLink">, PropsHost {}
 
 const hide = Decoration.replace({})
 const linkMark = Decoration.mark({ class: "ml-lp-link" })
@@ -119,13 +115,16 @@ function inlineDecorations(view: EditorView, env: LiveEnv): DecorationSet {
   }
   const lineClass = (pos: number, cls: string) => out.push(Decoration.line({ class: cls }).range(lineOf(pos).from))
   const tree = syntaxTree(state)
+  // Во frontmatter, показанном разметкой, `[[…]]` остаётся текстом YAML.
+  const top = tree.topNode.firstChild
+  const yamlTo = top?.name === "Frontmatter" ? top.to : 0
   for (const { from, to } of view.visibleRanges) {
     // [[wiki]]: lezer их не знает, по строкам; разметку внутри них (`_` в имени) не трогаем.
     const wikis: { from: number; to: number }[] = []
     if (env.wiki()) {
       for (let pos = from; pos <= to; ) {
         const line = lineOf(pos)
-        if (!active.has(line.number) && line.text.includes("[[")) {
+        if (line.from >= yamlTo && !active.has(line.number) && line.text.includes("[[")) {
           for (const m of line.text.matchAll(WIKI_RE)) {
             const a = line.from + m.index
             const b = a + m[0].length
@@ -298,6 +297,7 @@ export function livePreview(env: LiveEnv): Extension {
   )
   return [
     inline,
+    editableProps(env),
     editableTables({ on: env.on, onCell: env.onCell, openLink: env.openLink }),
     EditorView.editorAttributes.of(() => (env.on() ? { class: "ml-live" } : null)),
   ]

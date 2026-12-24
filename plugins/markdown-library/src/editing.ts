@@ -16,12 +16,12 @@ import type { EditorUi } from "./editor-ui"
 import { toggleMark, type Mark } from "./format.ts"
 import { pathSource, wikiSource, type LinkSources } from "./link-complete.ts"
 import { displayUrl, inCode, linkAt, pasteUrlSpec, unescapeLabel, type LinkInfo } from "./link-edit.ts"
-import { livePreview } from "./live-preview.ts"
+import { livePreview, type LiveEnv } from "./live-preview.ts"
 import { codeLanguageSource, slashSource, type GlyphCompletion } from "./slash.ts"
 import { tableKeys } from "./table-edit.ts"
 import { tsvToTable } from "./table.ts"
 
-export interface EditingEnv extends LinkSources {
+export interface EditingEnv extends LinkSources, Pick<LiveEnv, "searchTag" | "tags" | "collapsed"> {
   ui: EditorUi
   t: (key: string, vars?: Record<string, string | number>) => string
   /** Открыть ссылку (Ctrl+клик, «Открыть» в карточке). */
@@ -190,7 +190,11 @@ export function markdownEditing(env: EditingEnv): Extension {
     livePreview({
       on: env.live,
       wiki: env.wiki,
-      t: (k) => env.t(k),
+      t: env.t,
+      open: env.open,
+      searchTag: env.searchTag,
+      tags: env.tags,
+      collapsed: env.collapsed,
       onCell: (cell) => env.ui.setCell(cell),
       openLink: (view, from, to) => openLinkEditorRange(view, env.ui, from, to),
     }),

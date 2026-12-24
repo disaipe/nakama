@@ -18,8 +18,10 @@ import { applyEdits, buildNameIndex, linkEdits, mappedPath, mayLink, oldPathOf, 
 import { activeLines } from "../../../plugins/markdown-library/src/live-preview"
 import { Observable } from "../../../plugins/markdown-library/src/observable"
 import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl } from "../../../plugins/markdown-library/src/paths"
-import { findInText, type Match } from "../../../plugins/markdown-library/src/search"
-import { docMode } from "../../../plugins/markdown-library/src/settings"
+import { parseQuery, searchDoc, tagQuery, type Match } from "../../../plugins/markdown-library/src/search"
+import { collapsedProps, docMode } from "../../../plugins/markdown-library/src/settings"
+import { tagsOf } from "../../../plugins/markdown-library/src/frontmatter"
+import { countTags } from "../../../plugins/markdown-library/src/properties"
 import { resolveWiki } from "../../../plugins/markdown-library/src/wiki"
 
 /** Узел дерева библиотеки, над которым действие (переименовать, перенести, удалить). */
@@ -53,6 +55,8 @@ export function touchLinks(open: (link: LinkInfo) => void, live: () => boolean) 
     const down = (e: PointerEvent) => {
       start = null
       if (e.pointerType !== "touch" || !live()) return
+      // Таблица свойств сама открывает свои ссылки.
+      if ((e.target as Element).closest("[data-ml-props]")) return
       const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
       if (pos === null) return
       const link = linkAt(view.state, pos)
@@ -117,6 +121,8 @@ export class MobileLibrary extends Observable {
     readonly root: string,
     /** Открыть заметку (экран редактора). */
     private navigate: (path: string) => void,
+    /** Открыть экран поиска с запросом. */
+    private navigateSearch: (query: string) => void,
   ) {
     super()
     ctx.i18n.addTranslations(translations)
@@ -152,6 +158,9 @@ export class MobileLibrary extends Observable {
         wiki: () => ctx.settings.get<boolean>("wikiLinks", true),
         live: () => docMode(ctx) === "live",
         open: (link) => void this.openLink(s.file, link),
+        searchTag: (tag) => this.searchTag(tag),
+        tags: () => this.allTags(),
+        collapsed: collapsedProps(ctx),
         contextMenu: () => {},
         attempt: (op) => void op().catch((e) => ctx.ui.toast(ctx.i18n.t("error.action"), { kind: "error", description: String(e) })),
       }),
@@ -442,6 +451,31 @@ export class MobileLibrary extends Observable {
 
   private searchRun = 0
 
+  /** Поиск заметок с тегом (касание плашки в свойствах). */
+  searchTag(tag: string) {
+    this.navigateSearch(tagQuery(tag))
+  }
+
+  /** Теги всех заметок со счётчиками; читаются только заметки, где есть поле `tag…`. */
+  private async allTags() {
+    const notes = (await this.assets.ready(this.root)).filter((p) => fileKind(p) === "note")
+    let paths = notes
+    try {
+      paths = await invoke<string[]>("files_containing", { plugin: PLUGIN, root: this.root, paths: notes, query: "tag" })
+    } catch (e) {
+      this.ctx.log.warn("files_containing", e)
+    }
+    const docs: string[][] = []
+    await this.pool(paths, async (path) => {
+      try {
+        docs.push(tagsOf((await this.ctx.files.readText(this.root, path)).content).map((r) => r.tag))
+      } catch (e) {
+        this.ctx.log.warn("tags", path, e)
+      }
+    })
+    return countTags(docs)
+  }
+
   /**
    * Поиск по всем заметкам (без учёта регистра) и по именам файлов, как на десктопе.
    * `null`: запрос устарел (начат новый). Не больше 1000 совпадений.
@@ -452,12 +486,15 @@ export class MobileLibrary extends Observable {
     if (!q) return { groups: [], truncated: false }
     const notes = (await this.assets.ready(this.root)).filter((p) => fileKind(p) === "note")
     // Какие заметки содержат запрос, отбирает ядро (одним вызовом); страница читает только их
-    // и находит строки тем же `findInText`, что десктоп. Совпадения по имени: без чтения.
+    // и находит строки тем же `searchDoc`, что десктоп. Совпадения по имени: без чтения.
+    // С `tag:имя` кандидаты: заметки, где встречается первый тег; сам тег проверяет `searchDoc`.
+    const parsed = parseQuery(q)
+    const tag = parsed.tags[0]
     const lower = q.toLocaleLowerCase()
-    const byName = (path: string) => nameOf(path).replace(MD_EXT, "").toLocaleLowerCase().includes(lower)
+    const byName = (path: string) => !tag && nameOf(path).replace(MD_EXT, "").toLocaleLowerCase().includes(lower)
     let hits: Set<string>
     try {
-      hits = new Set(await invoke<string[]>("files_containing", { plugin: PLUGIN, root: this.root, paths: notes, query: q }))
+      hits = new Set(await invoke<string[]>("files_containing", { plugin: PLUGIN, root: this.root, paths: notes, query: tag ?? q }))
     } catch (e) {
       // Старое ядро без команды: читать все заметки, как раньше.
       this.ctx.log.warn("files_containing", e)
@@ -472,11 +509,11 @@ export class MobileLibrary extends Observable {
       async (path) => {
         if (run !== this.searchRun || total >= LIMIT) return
         try {
-          const matches = hits.has(path) ? findInText((await this.ctx.files.readText(this.root, path)).content, q, 100) : []
-          const named = byName(path)
-          if (matches.length || named) {
-            groups.push({ path, matches, byName: named })
-            total += matches.length
+          const text = hits.has(path) ? (await this.ctx.files.readText(this.root, path)).content : ""
+          const found = searchDoc(text, nameOf(path).replace(MD_EXT, ""), parsed)
+          if (found) {
+            groups.push({ path, ...found })
+            total += found.matches.length
           }
         } catch (e) {
           this.ctx.log.warn("search", path, e)

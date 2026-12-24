@@ -1,4 +1,5 @@
 /** Сведения о тексте: размер в UTF-8, символы, слова. */
+import { bodyStart } from "./frontmatter.ts"
 
 export interface TextStats {
   /** Размер в байтах UTF-8, совпадает с файлом на диске после сохранения. */
@@ -65,6 +66,13 @@ export function textStats(text: string, lang: string): TextStats {
     if (!isSpace(c)) charsNoSpaces++
   }
   return { bytes, chars, charsNoSpaces, words: countWords(text, lang) }
+}
+
+/** Сведения о документе: размер всего файла, символы и слова без frontmatter. */
+export function documentStats(text: string, lang: string): TextStats {
+  const all = textStats(text, lang)
+  const from = bodyStart(text)
+  return from ? { ...textStats(text.slice(from), lang), bytes: all.bytes } : all
 }
 
 /** 980 Б, 12,4 КБ, 3,1 МБ: по правилам языка. */

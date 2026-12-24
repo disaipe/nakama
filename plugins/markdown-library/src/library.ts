@@ -13,12 +13,14 @@ import { markdownEditing } from "./editing"
 import { headingLine, headingsInText, splitAnchor, type LinkInfo } from "./link-edit"
 import { headingsOf } from "./outline"
 import { resolveWiki } from "./wiki"
-import { findInText, linksTo, type Match } from "./search"
+import { linksTo, type Match, parseQuery, searchDoc, tagQuery } from "./search"
 import { isFavorite, movedFavorites, removedFavorites, toggleFavorite, type Favorite } from "./favorites"
 import { fileKind, isExternal, renamedFileName, resolveRelative, stripUrl, SUPPORTED_EXTENSIONS } from "./paths"
 import { SyncModel } from "./sync"
 import { NavHistory, type NavEntry } from "./nav-history"
-import { docMode, type Layout } from "./settings"
+import { collapsedProps, docMode, type Layout } from "./settings"
+import { tagsOf } from "./frontmatter"
+import { countTags } from "./properties"
 
 export const EDITOR_PAGE = "editor"
 
@@ -114,8 +116,8 @@ export class Library extends Observable {
 
   // ---------- поиск по библиотеке и ссылки на файл ----------
 
-  /** Секция «Поиск» открыта (Ctrl+Shift+F); `focus` меняется: поле ввода получает фокус. */
-  search = { open: false, focus: 0, query: "", running: false, results: [] as ResultGroup[], truncated: false }
+  /** Секция «Поиск» открыта (Ctrl+Shift+F); `focus` меняется: поле ввода получает фокус; `preset`: запрос задан не из поля. */
+  search = { open: false, focus: 0, preset: 0, query: "", running: false, results: [] as ResultGroup[], truncated: false }
   backlinks: { target: FileRef; running: boolean; results: ResultGroup[] } | null = null
   pendingReveal: Reveal | null = null
   private texts = new Map<string, string>()
@@ -124,6 +126,25 @@ export class Library extends Observable {
   openSearch() {
     this.search = { ...this.search, open: true, focus: this.search.focus + 1 }
     this.notify()
+  }
+
+  /** Поиск документов с тегом (щелчок по плашке в свойствах). */
+  searchTag(tag: string) {
+    const query = tagQuery(tag)
+    this.search = { ...this.search, query, preset: this.search.preset + 1 }
+    this.openSearch()
+    void this.runSearch(query)
+  }
+
+  /** Теги всех документов библиотеки со счётчиками, частые первыми. */
+  private async allTags() {
+    const docs: string[][] = []
+    await this.eachDoc(
+      this.roots.map((r) => r.info.path),
+      (_file, text) => void docs.push(tagsOf(text).map((r) => r.tag)),
+      () => true,
+    )
+    return countTags(docs)
   }
 
   closeSearch() {
@@ -161,24 +182,24 @@ export class Library extends Observable {
     )
   }
 
-  /** Поиск текста во всех документах (без учёта регистра) и по именам файлов. */
+  /** Поиск текста во всех документах (без учёта регистра) и по именам файлов; `tag:имя`: по тегам. */
   async runSearch(query: string) {
     const run = ++this.searchRun
     const q = query.trim()
     this.search = { ...this.search, query, running: !!q, results: [], truncated: false }
     this.notify()
     if (!q) return
+    const parsed = parseQuery(q)
     const groups: ResultGroup[] = []
     let total = 0
     const LIMIT = 1000
     await this.eachDoc(
       this.roots.map((r) => r.info.path),
       (file, text) => {
-        const matches = findInText(text, q, 100)
-        const byName = nameOf(file.path).toLocaleLowerCase().includes(q.toLocaleLowerCase())
-        if (matches.length || byName) {
-          groups.push({ file, matches, byName })
-          total += matches.length
+        const found = searchDoc(text, nameOf(file.path), parsed)
+        if (found) {
+          groups.push({ file, ...found })
+          total += found.matches.length
         }
         return total < LIMIT
       },
@@ -654,6 +675,9 @@ export class Library extends Observable {
         wiki: () => this.ctx.settings.get<boolean>("wikiLinks", true),
         live: () => docMode(this.ctx) === "live",
         open: (link, newTab) => void this.openLink(s.file, link, newTab),
+        searchTag: (tag) => this.searchTag(tag),
+        tags: () => this.allTags(),
+        collapsed: collapsedProps(this.ctx),
         contextMenu: (event, items) => this.ctx.ui.contextMenu(event, items),
         attempt: (op) => void this.attempt(op),
       }),

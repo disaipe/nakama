@@ -6,7 +6,7 @@ import { ChevronRightIcon, FileTextIcon } from "lucide-react"
 
 import type { Library, ResultGroup } from "./library"
 import { useObservable } from "./observable"
-import { snippet } from "./search"
+import { parseQuery, snippet, type Match } from "./search"
 import { Spinner } from "@nakama/plugin-api/ui"
 
 const row =
@@ -18,6 +18,8 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
   function Results({ groups, query, testId }: { groups: ResultGroup[]; query?: string; testId: string }) {
     const tr = useT(ctx)
     const [closed, setClosed] = useState<Set<string>>(new Set())
+    // `tag:имя` в тексте документа нет: в просмотре подсвечивается остальной текст запроса или сам тег.
+    const shown = (m: Match) => query && (parseQuery(query).text || m.text.slice(m.col, m.col + m.length))
     const multiRoot = library.roots.length > 1
     return (
       <div className="flex flex-col gap-0.5" data-testid={testId}>
@@ -56,8 +58,8 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
                       type="button"
                       className={cn(row, "pl-8 text-xs text-sidebar-foreground/80")}
                       data-ml-result-line={m.line}
-                      onClick={(e) => library.openAt(g.file, m, query, e.ctrlKey ? "new" : "browse")}
-                      onDoubleClick={() => library.openAt(g.file, m, query, "keep")}
+                      onClick={(e) => library.openAt(g.file, m, shown(m), e.ctrlKey ? "new" : "browse")}
+                      onDoubleClick={() => library.openAt(g.file, m, shown(m), "keep")}
                     >
                       <span className="min-w-0 break-words">
                         {s.before}
@@ -78,13 +80,15 @@ export function createResultPanels(ctx: PluginContext, library: Library) {
   function SearchPanel() {
     const tr = useT(ctx)
     useObservable(library)
-    const { query, running, results, truncated, focus } = library.search
+    const { query, running, results, truncated, focus, preset } = library.search
     const [value, setValue] = useState(query)
     const input = useRef<HTMLInputElement>(null)
     useEffect(() => {
       input.current?.focus()
       input.current?.select()
     }, [focus])
+    // Запрос задали снаружи (щелчок по тегу).
+    useEffect(() => setValue(library.search.query), [preset])
     useEffect(() => {
       if (value === library.search.query) return
       const timer = setTimeout(() => void library.runSearch(value), 250)
