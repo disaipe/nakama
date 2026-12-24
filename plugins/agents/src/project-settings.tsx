@@ -231,6 +231,7 @@ function Swatch({ on, label, onPick, testId, style, children }: { on: boolean; l
         data-on={on || undefined}
         className={cn("inline-flex size-6 items-center justify-center rounded-full border", on && "ring-2 ring-ring ring-offset-1 ring-offset-background")}
       >
+        {/* theme-colors: data (галочка на цвете проекта, одинаковом в обеих темах) */}
         {on && !children ? <CheckIcon className="size-3.5 text-white" /> : children}
       </button>
     </Tip>
