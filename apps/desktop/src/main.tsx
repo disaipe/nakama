@@ -10,6 +10,7 @@ import { startRendering } from "@/lib/rendering";
 import { startWindowFrame } from "@/lib/window-frame";
 import { startFileDrop } from "@/file-page/drop";
 import { startPluginHost } from "@/plugins/host";
+import { installTextUndo } from "@nakama/plugin-api/ui";
 import App from "./App";
 
 logUncaughtErrors();
@@ -17,6 +18,7 @@ startWindowFrame();
 startRendering();
 startAnimationClock();
 startFileDrop();
+installTextUndo();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

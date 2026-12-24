@@ -6,7 +6,7 @@ import { FileIcon, ImageIcon, PaperclipIcon, SendHorizontalIcon, SquareIcon, XIc
 import { Button } from "./ui/button.tsx"
 import { Textarea } from "./ui/textarea.tsx"
 import { applyCompletion, completionToken, isImageName, pastedImageName, type Attachment, type CompletionItem, type CompletionToken } from "./chat-model.ts"
-import { Tip } from "@nakama/plugin-api/ui"
+import { forgetTextUndo, Tip } from "@nakama/plugin-api/ui"
 
 /** Задержка запроса вариантов: печать не должна слать запрос на каждую букву. */
 const COMPLETE_DELAY_MS = 120
@@ -91,6 +91,7 @@ export function Composer({
   const request = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const caretAfter = useRef<number | null>(null)
+  const sent = useRef(false)
 
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), [])
 
@@ -131,9 +132,18 @@ export function Composer({
     if (/[/:]$/.test(c.items[i].text)) lookup(next.text, next.caret)
   }
 
+  // Сообщение ушло и поле очистилось: Ctrl+Z не возвращает отправленное (откат хода: `/undo`).
+  // Старое ядро без общей отмены функцию не отдаёт.
+  useLayoutEffect(() => {
+    if (!sent.current || value) return
+    sent.current = false
+    if (typeof forgetTextUndo === "function") forgetTextUndo(area.current)
+  }, [value])
+
   const send = (how?: "queue") => {
     request.current++
     setCompletion(null)
+    sent.current = true
     onSend(how)
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -292,6 +302,7 @@ export function Composer({
           rows={2}
           placeholder={placeholder}
           onChange={(e) => {
+            sent.current = false
             onChange(e.target.value)
             lookup(e.target.value, e.target.selectionStart)
           }}
