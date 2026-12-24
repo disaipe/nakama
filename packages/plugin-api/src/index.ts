@@ -1859,7 +1859,16 @@ export interface ConfirmOptions {
   cancelLabel?: string
   /** Кнопка подтверждения красная (удаление). */
   danger?: boolean
+  /**
+   * Откуда спросили. Элемент (кнопка, по которой щёлкнули: `event.currentTarget`) или точка
+   * (`{ clientX, clientY }`, само событие мыши): то же подтверждение всплывает поповером у него.
+   * Не задано (пункт контекстного меню, команда) или элемента уже нет в документе: диалог.
+   */
+  anchor?: ConfirmAnchor
 }
+
+/** Опора поповера подтверждения: элемент или точка окна. */
+export type ConfirmAnchor = Element | { clientX: number; clientY: number }
 
 export interface ToastOptions {
   /** По умолчанию `info`. */

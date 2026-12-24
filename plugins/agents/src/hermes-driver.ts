@@ -3,7 +3,7 @@
  * события переводит `@nakama/agent-chat/hermes/model.ts` (тот же код, что у плагина hermes) в общую
  * модель чата; запросы: `@nakama/agent-chat/hermes/client.ts`. Очередь сообщений держит сам Hermes.
  */
-import { AgentError, HermesError, type AgentInfo, type AgentStatus, type HermesConnection, type HermesEvent, type HermesProgram, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
+import { AgentError, HermesError, type AgentInfo, type AgentStatus, type ConfirmAnchor, type HermesConnection, type HermesEvent, type HermesProgram, type HermesRequest as GatewayRequest, type HermesStatus, type PluginContext } from "@nakama/plugin-api"
 
 import { emptyAcpChat, type AcpChat, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { addUserInput, prependHistory, type Attachment, type CompletionItem, type CompletionToken, type Question, type UserItem } from "@nakama/agent-chat/chat-model.ts"
@@ -607,8 +607,8 @@ export class HermesDriver implements AgentDriver {
     return true
   }
 
-  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit"): Promise<void> {
-    return this.commands(c.id).rewindTo(sid, itemId, mode)
+  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit", anchor?: ConfirmAnchor): Promise<void> {
+    return this.commands(c.id).rewindTo(sid, itemId, mode, anchor)
   }
 
   async branchFrom(c: AgentConn, sid: string, itemId: string): Promise<boolean> {

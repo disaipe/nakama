@@ -609,7 +609,7 @@ function UserBubble({ ctx, store, sid, item, busy, onUnqueue }: { ctx: PluginCon
           {item.text && (
             <MessageActions>
               {rewind && (
-                <ActionButton label={t("msg.rewind")} action="rewind" disabled={!canRewind} onClick={() => void store.rewindTo(sid, item.id, "rerun")}>
+                <ActionButton label={t("msg.rewind")} action="rewind" disabled={!canRewind} onClick={(e) => void store.rewindTo(sid, item.id, "rerun", e.currentTarget)}>
                   <RotateCcwIcon className="size-3.5" />
                 </ActionButton>
               )}
@@ -714,12 +714,12 @@ function AssistantBlock({
               <CopyIcon className="size-3.5" />
             </ActionButton>
             {fork && (
-              <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={() => void store.branchFrom(sid, item.id)}>
+              <ActionButton label={t("msg.branch")} action="branch" disabled={busy} onClick={(e) => void store.branchFrom(sid, item.id, e.currentTarget)}>
                 <GitForkIcon className="size-3.5" />
               </ActionButton>
             )}
             {rewind && (
-              <ActionButton label={t("msg.retry")} action="retry" disabled={busy} onClick={() => void store.rewindTo(sid, item.id, "rerun")}>
+              <ActionButton label={t("msg.retry")} action="retry" disabled={busy} onClick={(e) => void store.rewindTo(sid, item.id, "rerun", e.currentTarget)}>
                 <RefreshCwIcon className="size-3.5" />
               </ActionButton>
             )}

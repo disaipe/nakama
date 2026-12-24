@@ -77,6 +77,7 @@
 | Итог действия, ошибка операции, «скопировано» | `ctx.ui.toast(text, { kind, description, action })`: справа сверху; `success` для итогов, `error` (8 с) для сбоев |
 | Ситуация, требующая решения пользователя (конфликт версий, файл удалён, ошибка сохранения с «Повторить») | плашка внутри страницы: `rounded-lg border px-3 py-2 text-sm`, `border-destructive/40 text-destructive` или `border-warning/50 bg-warning/10` (значок: `text-warning`), кнопки `size="sm"` |
 | Удаление и необратимое | `await ctx.ui.confirm({ title, description, danger: true })` |
+| Подтверждение действия кнопки (ветка, откат у сообщения) | `ctx.ui.confirm({ title, description, anchor: e.currentTarget })`: тот же вопрос поповером у кнопки (`anchor`: элемент или точка `{ clientX, clientY }`). Из пункта меню или команды `anchor` не передавать: диалог. Ряд кнопок, видимый при наведении, держать открытым по `has-data-confirm-open:opacity-100` |
 | Подтверждение с подробностями (что запустится, скачается, удалится) | `ctx.ui.confirm({ title, description, details: [{ label, value, mono }], note })`: короткое вступление, таблица «подпись: значение» (пути, команды и суммы `mono`), предупреждение со значком |
 | Ход сохранения | короткий статус в панели инструментов (`text-xs text-muted-foreground`) |
 

@@ -4,7 +4,7 @@
  * драйвер запускает агента, читает его сессии, переводит события в общую модель чата и выполняет
  * действия над сессией. Возможность, которой у драйвера нет, интерфейс не показывает.
  */
-import type { AgentInfo, AgentStatus } from "@nakama/plugin-api"
+import type { AgentInfo, AgentStatus, ConfirmAnchor } from "@nakama/plugin-api"
 
 import type { AcpChat, AcpConfigOption, AcpForm, AcpSession } from "@nakama/agent-chat/acp-chat.ts"
 import type { Attachment, CompletionItem, CompletionToken, Item, Question, UserItem } from "@nakama/agent-chat/chat-model.ts"
@@ -231,8 +231,11 @@ export interface AgentDriver {
   loadOlder(c: AgentConn, sid: string, chat: Chat): Promise<void>
   /** Откат к сообщению и ветка от ответа (Hermes); у ACP только ветка всей сессии (`canFork`). */
   canRewind(agent: string): boolean
-  /** Откат к сообщению: `rerun` отправить заново, `edit` текст в поле; с ответа: «Ответить заново». */
-  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit"): Promise<void>
+  /**
+   * Откат к сообщению: `rerun` отправить заново, `edit` текст в поле; с ответа: «Ответить заново».
+   * `anchor`: кнопка, у которой спросить подтверждение поповером (из меню: диалог).
+   */
+  rewindTo(c: AgentConn, sid: string, itemId: string, mode: "rerun" | "edit", anchor?: ConfirmAnchor): Promise<void>
   /** Ветка от ответа `itemId`; `false`: агент так не умеет (у ACP ветка всей сессии, `fork`). */
   branchFrom(c: AgentConn, sid: string, itemId: string): Promise<boolean>
   /** Убрать сообщение из очереди агента (`ownQueue`): пузырь с отметкой «в очереди». */

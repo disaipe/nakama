@@ -4,7 +4,7 @@
  * настройки). Протокол агента скрыт за драйвером (`driver.ts`): сейчас ACP (`acp-driver.ts`).
  */
 import type { ReactNode } from "react"
-import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type MenuItem, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
+import { AgentError, type AgentCatalogEntry, type AgentInfo, type AgentInstallProgress, type AgentRecord, type ConfirmAnchor, type MenuItem, type PluginContext, type TabOpenMode } from "@nakama/plugin-api"
 
 import { emptyAcpChat, setConfigValue, type AcpConfigOption } from "@nakama/agent-chat/acp-chat.ts"
 import { oneLine } from "@nakama/agent-chat/hermes/commands.ts"
@@ -1626,15 +1626,21 @@ export class AgentsStore implements DriverHost {
     return !!k && this.driverOf(k.agent).canRewind(k.agent)
   }
 
-  rewindTo(key: string, itemId: string, mode: "rerun" | "edit"): Promise<void> {
+  rewindTo(key: string, itemId: string, mode: "rerun" | "edit", anchor?: ConfirmAnchor): Promise<void> {
     const k = splitKey(key)
-    return k ? this.driverOf(k.agent).rewindTo(this.conn(k.agent), k.sid, itemId, mode) : Promise.resolve()
+    return k ? this.driverOf(k.agent).rewindTo(this.conn(k.agent), k.sid, itemId, mode, anchor) : Promise.resolve()
   }
 
-  /** Ветка от ответа; агент так не умеет: ветка всей сессии (ACP `session/fork`). */
-  async branchFrom(key: string, itemId: string): Promise<void> {
+  /**
+   * Ветка от ответа (после подтверждения: у кнопки поповером, из меню диалогом); агент так не умеет:
+   * ветка всей сессии (ACP `session/fork`).
+   */
+  async branchFrom(key: string, itemId: string, anchor?: ConfirmAnchor): Promise<void> {
     const k = splitKey(key)
     if (!k) return
+    const t = this.ctx.i18n.t
+    const ok = await this.ctx.ui.confirm({ title: t("msg.branchTitle"), description: t("msg.branchBody"), confirmLabel: t("msg.branchConfirm"), anchor })
+    if (!ok) return
     if (!(await this.driverOf(k.agent).branchFrom(this.conn(k.agent), k.sid, itemId))) await this.fork(key)
   }
 

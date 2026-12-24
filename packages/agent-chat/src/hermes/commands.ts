@@ -3,7 +3,7 @@
  * hermes и драйвера Hermes плагина agents. Окно (вкладки, поле ввода, окно модели, поиск) отдаёт
  * хост; команды пишут строки ответа (`notice`) в ленту сессии.
  */
-import { HermesError, type HermesEvent } from "@nakama/plugin-api"
+import { HermesError, type ConfirmAnchor, type HermesEvent } from "@nakama/plugin-api"
 
 import type { CompletionItem, Item } from "../chat-model.ts"
 import { describeHermesError, mutateSession, type HermesRequest } from "./client.ts"
@@ -59,7 +59,7 @@ export interface CommandHost {
   interrupt(id: string): Promise<void>
   titleOf(id: string): string
   cwdOf(id: string): string | undefined
-  confirm(options: { title: string; description: string; confirmLabel: string; danger?: boolean }): Promise<boolean>
+  confirm(options: { title: string; description: string; confirmLabel: string; danger?: boolean; anchor?: ConfirmAnchor }): Promise<boolean>
   /** Текст в поле ввода сессии (`/undo`, «Изменить»). */
   prefill(id: string, text: string): void
   /** Окно выбора модели (`/model` без аргумента). */
@@ -340,9 +340,10 @@ export class HermesCommands {
   /**
    * Откат к сообщению человека (кнопка у сообщения): всё после него уходит из разговора;
    * `rerun`: сообщение отправляется заново, `edit`: его текст в поле ввода. С ответа агента то же
-   * от ответа агента («Ответить заново»): откат к вопросу, на который он отвечал.
+   * от ответа агента («Ответить заново»): откат к вопросу, на который он отвечал. `anchor`: кнопка,
+   * у которой спросить подтверждение поповером (из меню: диалог).
    */
-  async rewindTo(id: string, itemId: string, mode: "rerun" | "edit") {
+  async rewindTo(id: string, itemId: string, mode: "rerun" | "edit", anchor?: ConfirmAnchor) {
     const t = this.host.t
     const state = this.host.state(id)
     if (state.running) return
@@ -357,6 +358,7 @@ export class HermesCommands {
       description: t(mode === "rerun" ? "msg.rewindBody" : "msg.rewindEditBody"),
       confirmLabel: t(mode === "rerun" ? "msg.rewindConfirm" : "msg.rewindEditConfirm"),
       danger: true,
+      anchor,
     })
     if (!ok || this.host.state(id).running) return
     try {

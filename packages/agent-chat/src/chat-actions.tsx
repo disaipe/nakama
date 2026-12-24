@@ -2,16 +2,19 @@ import type { MouseEvent, ReactNode } from "react"
 import { Tip } from "@nakama/plugin-api/ui"
 import { cn } from "cn"
 
-/** Кнопки сообщения (как у Hermes): видны при наведении и фокусе, место занимают всегда (лента не прыгает). */
+/**
+ * Кнопки сообщения (как у Hermes): видны при наведении и фокусе, место занимают всегда (лента не прыгает).
+ * Пока у кнопки открыто подтверждение (`data-confirm-open` ставит ядро), ряд тоже виден.
+ */
 export function MessageActions({ children }: { children: ReactNode }) {
   return (
-    <div data-hermes-actions className="flex items-center gap-0.5 text-muted-foreground opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100">
+    <div data-hermes-actions className="flex items-center gap-0.5 text-muted-foreground opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100 has-data-confirm-open:opacity-100">
       {children}
     </div>
   )
 }
 
-export function ActionButton({ label, action, disabled, onClick, children }: { label: string; action: string; disabled?: boolean; onClick: () => void; children: ReactNode }) {
+export function ActionButton({ label, action, disabled, onClick, children }: { label: string; action: string; disabled?: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void; children: ReactNode }) {
   return (
     <Tip content={label}>
       <button
