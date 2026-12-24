@@ -5,12 +5,12 @@ import { Spinner } from "@nakama/plugin-api/ui"
 import { ArchiveIcon, ArchiveRestoreIcon, BotIcon, CopyIcon, EyeIcon, HashIcon, PowerOffIcon } from "lucide-react"
 
 import { copyText } from "@nakama/agent-chat/clipboard.ts"
-import { moveToProjectMenu } from "@nakama/agent-chat/hermes/project-menu.ts"
+import { moveToLaneMenu, moveToProjectMenu } from "@nakama/agent-chat/hermes/project-menu.ts"
 import { projectOf } from "@nakama/agent-chat/session-tree.ts"
 import { SessionTree, type SessionTreeProjects } from "@nakama/agent-chat/session-tree-view.tsx"
 import { AgentIcon } from "@nakama/agent-chat/agent-icon.tsx"
 import { agentIconComponent } from "./agent-icon-menu.ts"
-import { hermesIconTag } from "./hermes-driver.ts"
+import { hermesIconTag, isHermes } from "./hermes-driver.ts"
 import { ProjectSettingsDialog } from "./project-settings.tsx"
 import type { QueueHost } from "./queue/host.ts"
 import { CHAT_PAGE, splitKey, type AgentsStore, type AgentTreeSession } from "./store.ts"
@@ -157,6 +157,7 @@ export function createSessionsSection(ctx: PluginContext, store: AgentsStore, qu
             extraMenu: (id) => [
               ...(store.sessionHooks.menu?.(id) ?? []),
               ...moveToProjectMenu(t, store.projectsFor(id), projectOf(grouping.projects, store.cwdOf(id) ?? "")?.key ?? null, (p) => void store.moveToProject(id, p)),
+              ...(isHermes(splitKey(id)?.agent) ? moveToLaneMenu(t, projectOf(grouping.projects, store.cwdOf(id) ?? "")?.lanes ?? [], store.cwdOf(id) ?? "", (path) => void store.moveToFolder(id, path)) : []),
               ...(store.isArchived(id)
                 ? [{ label: t("menu.unarchive"), icon: ArchiveRestoreIcon, onSelect: () => store.unarchive(id) }]
                 : store.canArchive(id)

@@ -68,11 +68,60 @@ export function projectLanes(tree: unknown): Map<string, Lane[]> {
   return out
 }
 
+/** Рабочий каталог репозитория из `git worktree list`: основной или связанный worktree. */
+export interface RepoWorktree {
+  path: string
+  /** Короткое имя ветки; `null`: detached HEAD. */
+  branch: string | null
+  main: boolean
+}
+
+/** Worktree задач канбана Hermes (`<репозиторий>/.worktrees/t_<hex>`): у Hermes одна общая полоса, её дерево не показывает. */
+const KANBAN_WORKTREE = /\/\.worktrees\/t_[0-9a-f]+\/?$/
+
+const baseName = (path: string) => path.replace(/\/+$/, "").split("/").pop() || path
+
+/**
+ * Полосы проекта и worktree без сессий (как Hermes desktop берёт их из `git worktree list`): Hermes
+ * строит полосы только по папкам сессий. Репозиторий относится к проекту, если его основной каталог
+ * лежит в одной из папок проекта. Связанный worktree без полосы встаёт в конец полосой с именем
+ * своего каталога (id: путь, как у Hermes); основной каталог без полосы: первой полосой с именем
+ * ветки. Нет связанных worktree: полосы как были.
+ */
+export function withWorktreeLanes(lanes: readonly Lane[], folders: readonly string[], repos: readonly (readonly RepoWorktree[])[]): Lane[] {
+  const out = [...lanes]
+  const has = (path: string) => out.some((l) => l.path.replace(/\/+$/, "") === path.replace(/\/+$/, ""))
+  for (const list of repos) {
+    const main = list.find((w) => w.main)
+    if (!main || !folders.some((f) => inside(main.path, f))) continue
+    const linked = list.filter((w) => !w.main && !KANBAN_WORKTREE.test(w.path) && !has(w.path))
+    if (!linked.length) continue
+    if (!has(main.path)) {
+      const branch = main.branch ?? "main"
+      out.unshift({ id: `${main.path}::branch::${branch}`, label: branch, path: main.path, main: true })
+    }
+    for (const w of linked) out.push({ id: w.path, label: baseName(w.path), path: w.path, main: false })
+  }
+  return out
+}
+
 /** Полоса сессии: самая глубокая из полос, внутри которой её папка (worktree внутри репозитория образует свою). */
 export function laneFor(lanes: Lane[], cwd: string): Lane | null {
   let best: Lane | null = null
   for (const l of lanes) if (inside(cwd, l.path) && (!best || l.path.length > best.path.length)) best = l
   return best
+}
+
+/**
+ * Куда перенести сессию внутри проекта: полосы по одной на папку (у основного каталога Hermes делает
+ * полосу на ветку: берётся первая), `current`: полоса папки сессии. Меньше двух папок: пусто.
+ */
+export function laneTargets(lanes: readonly Lane[], cwd: string): (Lane & { current: boolean })[] {
+  const seen = new Set<string>()
+  const targets = lanes.filter((l) => !seen.has(l.path) && !!seen.add(l.path))
+  if (targets.length < 2) return []
+  const current = laneFor(targets, cwd)?.id
+  return targets.map((l) => ({ ...l, current: l.id === current }))
 }
 
 /**

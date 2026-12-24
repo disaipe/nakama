@@ -11,6 +11,7 @@ import {
   CircleSlashIcon,
   CopyIcon,
   EyeOffIcon,
+  FolderGit2Icon,
   FolderIcon,
   FolderInputIcon,
   FolderMinusIcon,
@@ -25,7 +26,7 @@ import {
 } from "lucide-react"
 
 import { colorSwatch, PROJECT_COLORS, PROJECT_ICONS, projectIcon } from "./project-look.tsx"
-import type { Project } from "./projects-model.ts"
+import { laneTargets, type Lane, type Project } from "./projects-model.ts"
 
 /** Место группы среди переставляемых: «Выше»/«Ниже»; `null`: переставлять нельзя (поиск). */
 export interface GroupPlace {
@@ -112,6 +113,13 @@ export function projectMenu(t: (key: string) => string, p: Project, place: Group
 export function moveToProjectMenu(t: (key: string) => string, projects: readonly { id: string; name: string }[], current: string | null, move: (projectId: string) => void): MenuItem[] {
   if (!projects.length) return []
   return [{ label: t("project.move"), icon: FolderInputIcon, items: projects.map((p) => ({ label: p.name, checked: current === p.id, onSelect: () => move(p.id) })) }]
+}
+
+/** «Перенести в worktree» в меню сессии Hermes: полосы её проекта (`laneTargets`), текущая с галочкой. */
+export function moveToLaneMenu(t: (key: string) => string, lanes: readonly Lane[], cwd: string, move: (path: string) => void): MenuItem[] {
+  const targets = laneTargets(lanes, cwd)
+  if (!targets.length) return []
+  return [{ label: t("project.moveToWorktree"), icon: FolderGit2Icon, items: targets.map((l) => ({ label: l.label, checked: l.current, onSelect: () => move(l.path) })) }]
 }
 
 /** Перетаскивание заголовков групп: что тянут и куда упадёт (перед/после группы). */

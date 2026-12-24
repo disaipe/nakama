@@ -21,6 +21,7 @@ import { EMPTY_WORK } from "@nakama/agent-chat/work.ts"
 import type { WorkSource } from "@nakama/agent-chat/work-stack.tsx"
 import { countWork, isUnread, nextMarks, sessionStatus, type ReadMarks, type SessionStatus } from "@nakama/agent-chat/session-status.ts"
 import { patchMeta, toggleHidden, TreeSettings, type SessionMetaMap, type TreeGrouping, type TreeProject, type TreeSession } from "@nakama/agent-chat/session-tree.ts"
+import { withWorktreeLanes, type RepoWorktree } from "@nakama/agent-chat/hermes/projects-model.ts"
 
 import { AcpDriver } from "./acp-driver.ts"
 import { AgentConn, type AgentDriver, type AgentSession, type Chat, type DriverHost, type PreparedPrompt, type SessionExtra } from "./driver.ts"
@@ -223,6 +224,8 @@ export class AgentsStore implements DriverHost {
   private closedQuiet: Record<string, number>
   /** Когда этот экземпляр плагина впервые подключился к агенту: рост времени до него от выхода прежнего процесса. */
   private readonly connectedAt = new Map<string, number>()
+  /** `git worktree list` репозиториев плагина (`ctx.git.repos()`): полосы worktree без сессий в проектах Hermes этого компьютера. */
+  private worktrees = new Map<string, RepoWorktree[]>()
   private readonly ctx: PluginContext
   private readonly driver: AcpDriver
   /** Драйвер Hermes: программа, подключения и профили (карточка Hermes на странице «Агенты»). */
@@ -523,6 +526,28 @@ export class AgentsStore implements DriverHost {
       () => window.removeEventListener("focus", onFocus),
       () => clearInterval(idle),
     )
+    this.watchWorktrees()
+  }
+
+  /** Worktree репозиториев плагина: сейчас и при каждом изменении их списка (`git worktree add/remove`). */
+  private watchWorktrees() {
+    const git = this.ctx.git
+    if (typeof git?.worktrees !== "function") return
+    const load = async (repo: string) => {
+      const list = await git.worktrees(repo).catch(() => null)
+      if (list) this.worktrees.set(repo, list.filter((w) => !w.bare && !w.prunable && w.exists).map((w) => ({ path: w.path, branch: w.branch, main: w.main })))
+      else this.worktrees.delete(repo)
+      this.changed()
+    }
+    void git.repos().then(
+      (repos) => repos.forEach((r) => void load(r.path)),
+      () => {},
+    )
+    this.stop.push(
+      git.onChange((c) => {
+        if (c.what.includes("worktrees")) void load(c.repo)
+      }),
+    )
   }
 
   /** Отметки прочтения и отметка пространства: после пачки изменений, не на каждое событие хода. */
@@ -648,7 +673,14 @@ export class AgentsStore implements DriverHost {
    */
   treeGrouping(): TreeGrouping {
     const projects = new Map<string, TreeProject>()
-    for (const a of this.agents) if (isHermes(a.id)) for (const p of this.conns.get(a.id)?.projects ?? []) projects.set(p.key, p)
+    const repos = [...this.worktrees.values()]
+    for (const a of this.agents)
+      if (isHermes(a.id))
+        for (const p of this.conns.get(a.id)?.projects ?? []) {
+          // Папки удалённого Hermes на этом компьютере не проверить: полосы только от Hermes.
+          const local = a.id === hermesAgent("local") && repos.length
+          projects.set(p.key, local ? { ...p, lanes: withWorktreeLanes(p.lanes, [p.path, ...p.folders], repos) } : p)
+        }
     return { projects: [...projects.values()], splitSources: this.view.splitSources(), byLane: this.view.byLane() }
   }
 
@@ -768,6 +800,13 @@ export class AgentsStore implements DriverHost {
     if (!agent || !isHermes(agent)) return []
     const hidden = this.view.hiddenProjects()
     return (this.conns.get(agent)?.projects ?? []).flatMap((p) => (p.hermes?.primaryPath && !hidden.includes(p.key) ? [{ id: p.key, name: p.name, cwd: p.hermes.primaryPath }] : []))
+  }
+
+  /** Перенести сессию Hermes в другую папку своего проекта: основной каталог или worktree (полоса дерева). */
+  async moveToFolder(key: string, cwd: string) {
+    const c = this.connOf(key)
+    const sid = splitKey(key)?.sid
+    if (c && sid && isHermes(c.id)) await this.hermes.moveToProject(c, sid, cwd)
   }
 
   /** Перенести сессию Hermes в проект (её папка: основная папка проекта). */

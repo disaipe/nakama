@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, shiftProject, toProject } from "../src/hermes/projects-model.ts"
+import { laneFor, projectLanes, splitByLane, moveProject, previewLimit, previewSessions, sessionsShown, shiftProject, toProject, laneTargets, withWorktreeLanes } from "../src/hermes/projects-model.ts"
 
 const nakama = toProject({
   id: "p1",
@@ -109,3 +109,39 @@ test("splitByLane: одна полоса, не группировать; пус�
   assert.deepEqual(splitByLane([s[0]!], lanes)!.map((p) => [p.lane?.label, p.sessions.length]), [["main", 0], ["fx", 1]])
 })
 
+
+const repo = [
+  { path: "/dev/fo", branch: "develop", main: true },
+  { path: "/dev/fo/.worktrees/fx", branch: "fx", main: false },
+  { path: "/dev/fo/.worktrees/empty", branch: "empty", main: false },
+  { path: "/dev/fo/.worktrees/t_0a1b", branch: "t_0a1b", main: false },
+]
+
+test("withWorktreeLanes: worktree без сессий добавляются в конец, kanban и чужие репозитории нет", () => {
+  const lanes = projectLanes(tree).get("p1")!
+  const other = [{ path: "/other", branch: "main", main: true }, { path: "/other-wt", branch: "x", main: false }]
+  const out = withWorktreeLanes(lanes, ["/dev/fo"], [repo, other])
+  assert.deepEqual(
+    out.map((l) => [l.id, l.label, l.main]),
+    [
+      ["/dev/fo::branch::main", "main", true],
+      ["/dev/fo/.worktrees/fx", "fx", false],
+      ["/dev/fo/.worktrees/empty", "empty", false],
+    ],
+  )
+  assert.equal(laneFor(out, "/dev/fo/.worktrees/empty/src")?.label, "empty")
+})
+
+test("withWorktreeLanes: нет полос от Hermes: основной каталог первой полосой по ветке; нет worktree: как было", () => {
+  const out = withWorktreeLanes([], ["/dev/fo"], [repo])
+  assert.deepEqual(out.map((l) => [l.label, l.path, l.main]), [["develop", "/dev/fo", true], ["fx", "/dev/fo/.worktrees/fx", false], ["empty", "/dev/fo/.worktrees/empty", false]])
+  assert.deepEqual(withWorktreeLanes([], ["/dev/fo"], [[repo[0]!]]), [])
+  assert.deepEqual(withWorktreeLanes([], ["/dev/elsewhere"], [repo]), [])
+})
+
+test("laneTargets: по одной полосе на папку, текущая отмечена; меньше двух папок: пусто", () => {
+  const lanes = [...withWorktreeLanes([], ["/dev/fo"], [repo]), { id: "/dev/fo::branch::old", label: "old", path: "/dev/fo", main: true }]
+  assert.deepEqual(laneTargets(lanes, "/dev/fo/app").map((l) => [l.label, l.current]), [["develop", true], ["fx", false], ["empty", false]])
+  assert.deepEqual(laneTargets(lanes, "/dev/fo/.worktrees/empty").map((l) => l.current), [false, false, true])
+  assert.deepEqual(laneTargets([lanes[0]!, lanes[3]!], "/dev/fo"), [])
+})
