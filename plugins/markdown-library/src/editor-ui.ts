@@ -26,6 +26,7 @@ export interface CellFocus {
 export class EditorUi extends Observable {
   link: LinkRequest | null = null
   cell: CellFocus | null = null
+  private queued = false
 
   setCell(cell: CellFocus | null) {
     const same = cell && this.cell && cell.table === this.cell.table && cell.row === this.cell.row && cell.col === this.cell.col
@@ -47,6 +48,13 @@ export class EditorUi extends Observable {
 
   /** Курсор, текст или раскладка редактора изменились: панели пересчитывают положение. */
   changed() {
-    this.notify()
+    // Панель спрашивает координаты текста во время отрисовки, и CodeMirror может сообщить о новой
+    // раскладке прямо из неё: уведомление после неё, одно на все изменения.
+    if (this.queued) return
+    this.queued = true
+    queueMicrotask(() => {
+      this.queued = false
+      this.notify()
+    })
   }
 }
