@@ -1,0 +1,165 @@
+# Релиз по тегу v*: приложение для Linux (rpm, AppImage), архивы плагинов, nakama-server и
+# nakama-host (arm64, amd64). Тег должен совпадать с версией в apps/desktop/src-tauri/tauri.conf.json.
+# Запуск вручную (Actions → Release → Run workflow): те же сборки только в артефактах, без релиза.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  NODE_VERSION: "26"
+  ZIG_VERSION: "0.17.1"
+
+jobs:
+  meta:
+    name: Версия
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Версия приложения и тег
+        run: |
+          version=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::тег $GITHUB_REF_NAME не совпадает с версией v$version в tauri.conf.json"
+            exit 1
+          fi
+
+  desktop:
+    name: Приложение (Linux x64)
+    needs: meta
+    # Самая старая поддерживаемая Ubuntu: AppImage со старой glibc запускается на большем числе систем.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Системные библиотеки
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+            libssl-dev libdbus-1-dev pkg-config build-essential file patchelf libfuse2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop
+      - run: bun install --frozen-lockfile
+      - run: npm run build:release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop
+          path: |
+            bin/*.rpm
+            bin/*.AppImage
+          if-no-files-found: error
+
+  plugins:
+    name: Плагины
+    needs: meta
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      # Сборка каждого плагина: typecheck, тесты, vite build в <плагин>/dist/<id>/.
+      - run: npm run plugin:build
+      - name: Архивы плагинов
+        run: |
+          mkdir -p out
+          for dir in plugins/*/dist/*/; do
+            id=$(basename "$dir")
+            version=$(jq -r .version "$dir/manifest.json")
+            (cd "$(dirname "$dir")" && zip -qr "$GITHUB_WORKSPACE/out/nakama-plugin-$id-$version.zip" "$id")
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins
+          path: out/*.zip
+          if-no-files-found: error
+
+  linux-static:
+    name: Сервер и хост (${{ matrix.arch }})
+    needs: meta
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-unknown-linux-musl
+          - arch: amd64
+            target: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: static-${{ matrix.arch }}
+      - run: bun install --frozen-lockfile
+      # Те же скрипты, что и локально: без каталога rust-cross берут тулчейн из PATH.
+      - run: npm run build:server -- ${{ matrix.arch }}
+      - run: npm run build:host -- ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: static-${{ matrix.arch }}
+          path: |
+            bin/nakama-server-${{ matrix.arch }}
+            bin/nakama-host-${{ matrix.arch }}
+          if-no-files-found: error
+
+  release:
+    name: Релиз GitHub
+    if: github.ref_type == 'tag'
+    needs: [meta, desktop, plugins, linux-static]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Публикация
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          # Повторный запуск того же тега заменяет файлы в уже созданном релизе.
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "Nakama $TAG" --generate-notes
+          fi

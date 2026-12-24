@@ -33,6 +33,7 @@
 | `plugins/terminal/` | встроенный терминал на xterm.js: профили, вкладки, сеансы в ядре |
 | `plugins/agents/` | пространство «Агенты»: агенты ACP (pi, Claude Code, свои команды) и Hermes (`ctx.hermes`, драйвер `hermes-driver.ts`) в одном чате и общем дереве сессий: проекты, подключения и профили Hermes, расписание, модели, файлы из ответов; план: `docs/plans/agent-chat.md` |
 | `scripts/build-app.js` | сборка приложения в `bin/` |
+| `.github/workflows/release.yml` | релиз по тегу `v<версия>` (как в `tauri.conf.json`): rpm/AppImage, архивы плагинов, `nakama-server` и `nakama-host` (arm64, amd64) в GitHub Releases |
 | `bin/` | все собранные бинарники (вне git): `nakama`, пакеты rpm/AppImage, `nakama-server-<arch>`, `nakama-host-<arch>` |
 | `Cargo.toml`, `target/` | один cargo workspace на весь Rust-код: общий `Cargo.lock`, профили сборки, кэш |
 

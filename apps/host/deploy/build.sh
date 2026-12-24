@@ -22,9 +22,12 @@ nice -n 19 npm run build -w apps/host
 
 # Кросс-тулчейн только для этой сборки: не в ~/.cargo/bin, иначе системный cargo
 # находит там заглушки rustup вместо своих cargo-fmt/cargo-clippy.
+# Каталога нет (CI): rustup, zig и cargo-zigbuild уже в PATH.
 cross=${NAKAMA_CROSS:-$HOME/.local/share/rust-cross}
-export RUSTUP_HOME="$cross/rustup"
-export PATH="$cross/bin:$HOME/.local/opt/zig:$PATH"
+if [ -d "$cross" ]; then
+  export RUSTUP_HOME="$cross/rustup"
+  export PATH="$cross/bin:$HOME/.local/opt/zig:$PATH"
+fi
 
 nice -n 19 cargo zigbuild --locked --release -p nakama-host --target "$target"
 out="bin/nakama-host-$arch"
