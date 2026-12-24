@@ -248,6 +248,7 @@
   },
   "file": {
     "title": "File",
+    "properties": "Properties",
     "mode": "View mode",
     "view": "View",
     "source": "Text",

@@ -23,6 +23,8 @@ import { fileKind, fileName, folderOf, joinText, localLink, splitText, type Text
 import { openFile, peekReveal, revealRevision } from "./open"
 import { RenderedFind } from "./rendered-find"
 import { sandboxDocument } from "@nakama/plugin-api"
+import { FileProperties } from "@nakama/plugin-api/properties"
+import { splitProperties } from "@nakama/plugin-api/properties-model"
 import { ImageZoom, Spinner } from "@nakama/plugin-api/ui"
 
 type Mode = "view" | "source"
@@ -332,7 +334,9 @@ function Problem({ path, error }: { path: string; error: FileError }) {
 
 /** Markdown готовым текстом: ссылки на файлы рядом открываются на этой же странице, внешние в браузере; Ctrl+F: поиск. */
 function Rendered({ path, text, focused }: { path: string; text: string; focused: boolean }) {
+  const { t } = useTranslation()
   const root = useRef<HTMLDivElement>(null)
+  const { model, yaml, body } = useMemo(() => splitProperties(text), [text])
   const components = useMemo<Components>(
     () => ({
       a: ({ href, children }) => (
@@ -355,8 +359,20 @@ function Rendered({ path, text, focused }: { path: string; text: string; focused
   return (
     <div className="h-full overflow-auto" data-testid="file-rendered">
       <div ref={root} className="prose prose-sm relative mx-auto max-w-3xl p-4 dark:prose-invert prose-code:before:content-none prose-code:after:content-none">
+        {model && (
+          <FileProperties
+            model={model}
+            yaml={yaml}
+            title={t("file.properties")}
+            link={(link, label) => (
+              <button type="button" className="ml-props-link" title={link.url} onClick={() => void openUrl(link.url)}>
+                {label}
+              </button>
+            )}
+          />
+        )}
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-          {text}
+          {body}
         </ReactMarkdown>
       </div>
       <RenderedFind root={root} content={text} focused={focused} />

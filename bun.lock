@@ -150,6 +150,9 @@
     "packages/plugin-api": {
       "name": "@nakama/plugin-api",
       "version": "0.1.0",
+      "dependencies": {
+        "yaml": "^2.9.1",
+      },
       "peerDependencies": {
         "@tailwindcss/vite": "^4",
         "@vitejs/plugin-react": "^6",
@@ -260,6 +263,7 @@
         "remark-frontmatter": "^5.0.0",
         "remark-gfm": "^4.0.1",
         "turndown": "^7.2.5",
+        "yaml": "^2.9.1",
       },
       "devDependencies": {
         "@nakama/plugin-api": "*",

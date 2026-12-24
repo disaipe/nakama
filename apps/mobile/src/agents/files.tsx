@@ -170,7 +170,7 @@ function FileViewer({ ctx, link, session, pathRef, online, onClose }: { ctx: Plu
         md && !raw ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             <div className="prose prose-sm max-w-none dark:prose-invert">
-              <Markdown ctx={ctx} text={snap.text} />
+              <Markdown ctx={ctx} text={snap.text} file />
             </div>
           </div>
         ) : (

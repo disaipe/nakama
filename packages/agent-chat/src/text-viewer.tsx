@@ -175,7 +175,7 @@ export function TextFileView({
     <div className="relative flex min-h-0 w-full flex-1 flex-col self-stretch">
       <div className="min-h-0 flex-1 overflow-auto" data-hermes-text-view={markdown && mode === "rendered" ? "rendered" : "source"}>
         <div ref={root} className={cn("relative", markdown && mode === "rendered" ? "mx-auto max-w-3xl px-6 py-4 text-sm" : "w-max min-w-full")}>
-          {markdown && mode === "rendered" ? <Markdown ctx={ctx} text={loaded.text} /> : <SourceLines text={loaded.text} path={path} line={line} endLine={endLine} />}
+          {markdown && mode === "rendered" ? <Markdown ctx={ctx} text={loaded.text} file /> : <SourceLines text={loaded.text} path={path} line={line} endLine={endLine} />}
         </div>
       </div>
       <FindMarks ctx={ctx} root={root} find={find} content={`${mode}\0${loaded.text}`} />

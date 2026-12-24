@@ -4,6 +4,7 @@
  * Классы компонентов пакета попадают в CSS плагина через @source ниже.
  * Цвета: только токены темы приложения (apps/desktop/src/themes/default.css).
  */
+@import "@nakama/plugin-api/properties.css";
 @source "./src";
 
 /* Подсветка кода в ответах. */

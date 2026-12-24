@@ -4,6 +4,8 @@
 @import "@fontsource-variable/geist";
 /* Значения токенов (цвета, шрифт, скругление): тема оформления, см. комментарий в файле. */
 @import "./themes/default.css";
+/* Свойства документа (frontmatter) в просмотре Markdown на странице «Файл». */
+@import "@nakama/plugin-api/properties.css";
 /* Классы prose: описание плагина (README.md). */
 @plugin "@tailwindcss/typography";
 /* Компоненты @nakama/plugin-api/ui (ResizeHandle, FindBar) рисует и само приложение: Tailwind

@@ -1,0 +1,48 @@
+/* Свойства документа (frontmatter) таблицей: просмотр (src/properties-table.tsx) и правка в редакторе
+   markdown-library (src/props-widget.ts). Все правила здесь: файл подключают приложение и плагины,
+   и порядок их CSS не должен ничего менять. */
+.ml-props { margin: 0 0 0.75em; padding: 0 0 0.5em 2px; border-bottom: 1px solid var(--border); font-size: 0.9em; line-height: 1.5; cursor: default; }
+/* Документ без свойств: только кнопка, без линии. */
+.ml-props:has(> .ml-props-head[hidden]) { border-bottom: 0; padding-bottom: 0; margin-bottom: 0.25em; }
+.ml-props [hidden] { display: none; }
+.ml-props button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.ml-props :is(button, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.ml-props-head { display: flex; align-items: center; }
+.ml-props :is(.ml-props-toggle, .ml-props-raw, .ml-props-add) { padding: 0.15em 0.4em; border-radius: 6px; color: var(--muted-foreground); }
+.ml-props :is(.ml-props-toggle, .ml-props-add) { margin-left: -0.4em; }
+.ml-props .ml-props-raw { margin-left: auto; }
+.ml-props :is(.ml-props-toggle, .ml-props-raw, .ml-props-add):hover { background: var(--accent); color: var(--accent-foreground); }
+.ml-props-chevron { display: inline-block; width: 1.1em; transition: transform 0.15s; }
+.ml-props-toggle[aria-expanded=false] .ml-props-chevron { transform: rotate(-90deg); }
+.ml-props-row { display: grid; grid-template-columns: minmax(5em, 10em) minmax(0, 1fr) 1.75em; align-items: start; margin-left: -0.4em; border-radius: 6px; }
+.ml-props-row:hover { background: color-mix(in oklch, var(--accent), transparent 50%); }
+.ml-props-key, .ml-props-value { min-width: 0; min-height: 2em; padding: 0.25em 0.4em; border-radius: 6px; overflow-wrap: anywhere; }
+.ml-props-key { color: var(--muted-foreground); }
+.ml-props-key[data-placeholder]:empty::before { content: attr(data-placeholder); opacity: 0.6; }
+.ml-props [data-ml-field] { cursor: text; caret-color: var(--foreground); outline: none; white-space: pre-wrap; }
+.ml-props [data-ml-field]:focus { background: var(--background); box-shadow: inset 0 0 0 2px var(--ring); }
+/* Справа от ссылки всегда есть место для щелчка, который начинает правку. */
+.ml-props-value.ml-props-linked { padding-right: 2em; cursor: text; }
+.ml-props .ml-props-link { display: inline; color: var(--syntax-link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.ml-props .ml-props-complex { color: var(--muted-foreground); font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+.ml-props .ml-props-del { padding: 0.25em 0; text-align: center; color: var(--muted-foreground); opacity: 0; }
+.ml-props-row:hover .ml-props-del, .ml-props .ml-props-del:focus-visible { opacity: 1; }
+.ml-props-value[data-kind=list] { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3em; }
+.ml-props-chip { display: inline-flex; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--muted); font-size: 0.92em; }
+.ml-props .ml-props-chip > :first-child { padding: 0 0.3em 0 0.65em; }
+.ml-props .ml-props-chip > :only-child { padding-right: 0.65em; }
+.ml-props-chip > [data-ml-tag]:hover { text-decoration: underline; }
+.ml-props .ml-props-chip-del { padding: 0 0.55em 0 0.1em; color: var(--muted-foreground); }
+.ml-props :is(.ml-props-chip-del, .ml-props-del):hover { color: var(--foreground); }
+.ml-props .ml-props-input { width: 7em; border: 0; background: none; color: inherit; font: inherit; font-size: 0.92em; outline: none; }
+.ml-props-input::placeholder { color: var(--muted-foreground); opacity: 0.8; }
+.ml-props-menu { position: absolute; top: 100%; left: 0; z-index: 5; min-width: 13em; max-width: 100%; max-height: 14em; overflow-y: auto; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 8px 24px -8px color-mix(in oklch, var(--overlay) 25%, transparent); }
+.ml-props .ml-props-menu button { display: flex; justify-content: space-between; gap: 1em; width: 100%; padding: 0.25em 0.6em; border-radius: 6px; }
+.ml-props .ml-props-menu button:is(:hover, [aria-selected=true]) { background: var(--accent); color: var(--accent-foreground); }
+.ml-props-menu span { color: var(--muted-foreground); }
+.ml-props-note, .ml-props-error { margin: 0; padding: 0.25em 0; font-size: 0.9em; color: var(--warning); }
+/* Касание: кнопка удаления видна всегда. */
+@media (hover: none) { .ml-props .ml-props-del { opacity: 1; } }
+/* YAML с ошибкой: текст как в файле. */
+.ml-props-title { color: var(--muted-foreground); }
+.ml-props .ml-props-yaml { margin: 0.25em 0 0; padding: 0.5em 0.75em; border-radius: 8px; background: var(--muted); color: inherit; font-family: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, monospace; font-size: 0.9em; white-space: pre-wrap; overflow-wrap: anywhere; }

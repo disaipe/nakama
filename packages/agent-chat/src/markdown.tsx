@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type MouseEvent, type ReactNode } from "react"
+import { memo, useMemo, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import { useT, type PluginContext } from "@nakama/plugin-api"
 import { CheckIcon, CopyIcon, PlayIcon, SquareTerminalIcon } from "lucide-react"
 import ReactMarkdown, { type Components } from "react-markdown"
@@ -12,6 +12,8 @@ import { mediaFromHref, renderMediaTags } from "./media.ts"
 import { MediaFile, PathLink, type MediaHost } from "./media-card.tsx"
 import { pathFromHref, pathRef } from "./path-links.ts"
 import { isShellBlock, shellCommand } from "./shell-block.ts"
+import { FileProperties } from "@nakama/plugin-api/properties"
+import { splitProperties } from "@nakama/plugin-api/properties-model"
 import { Tip } from "@nakama/plugin-api/ui"
 import { TipBody } from "./tip-body.tsx"
 
@@ -85,7 +87,21 @@ function CodeBlock({ ctx, code, info, terminal }: { ctx: PluginContext; code: st
  * Ответ агента в Markdown (GFM: таблицы, списки задач). Ссылки не открываются в окне
  * приложения: щелчок копирует адрес, Ctrl+щелчок открывает в браузере; картинки показываются ссылкой.
  */
-export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: PluginContext; text: string; /** Ответ агента: `MEDIA:` в тексте ссылкой на файл. */ media?: MediaHost }) {
+export const Markdown = memo(function Markdown({
+  ctx,
+  text,
+  media,
+  file = false,
+}: {
+  ctx: PluginContext
+  text: string
+  /** Ответ агента: `MEDIA:` в тексте ссылкой на файл. */
+  media?: MediaHost
+  /** Текст файла, а не сообщение: frontmatter в начале показать таблицей свойств. */
+  file?: boolean
+}) {
+  const t = useT(ctx)
+  const doc = useMemo(() => (file ? splitProperties(text) : null), [file, text])
   const components = useMemo<Components>(
     () => ({
       pre: ({ children }) => <>{children}</>,
@@ -203,11 +219,14 @@ export const Markdown = memo(function Markdown({ ctx, text, media }: { ctx: Plug
     }),
     [ctx, media],
   )
+  // Ссылки в свойствах ведут себя как в тексте.
+  const Anchor = components.a as ComponentType<{ href: string; children: ReactNode }>
   const plugins = useMemo(() => (media?.commits ? [remarkGfm, remarkCommits] : [remarkGfm]), [media])
   return (
     <div className="prose prose-sm max-w-none min-w-0 break-words dark:prose-invert prose-pre:my-0 prose-p:my-1.5 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0.5 prose-headings:mt-3 prose-headings:mb-1.5 prose-code:before:content-none prose-code:after:content-none">
+      {doc?.model && <FileProperties model={doc.model} yaml={doc.yaml} title={t("properties")} link={(link, label) => <Anchor href={link.url}>{label}</Anchor>} />}
       <ReactMarkdown remarkPlugins={plugins} components={components}>
-        {media ? renderMediaTags(text) : text}
+        {media ? renderMediaTags(text) : (doc?.body ?? text)}
       </ReactMarkdown>
     </div>
   )
